@@ -2143,9 +2143,12 @@ All notable changes to ComfyUI-AusBoss are documented here.
   your prompt, so the prompt describes a real backdrop instead of the gray
   fill. The Krea 2 Outpaint and Krea 2 Rotate + Outpaint examples are wired
   this way. The `original` output also shows see-through parts as white
-  instead of black, which fixes the Klein 9B Outpaint prompt as well. A part
-  counts as see-through when it is less than 90% solid. Pictures without
-  such parts come out exactly as before.
+  instead of black, which fixes the Klein 9B Outpaint prompt as well. Load
+  Image + Pad does the same for a picture it loads from a file, with every
+  fill: the see-through parts take the fill color instead of black, the
+  mask marks them, and the edge, edge pixel, mirror and pillarbox fills are
+  no longer built from black. A part counts as see-through when it is less
+  than 90% solid. Pictures without such parts come out exactly as before.
 - **Save Image, Select Frame, Mask Refine and LaMa Inpaint keep their size in
   Nodes 2.0.** They grew to fit the picture they showed and covered the node
   below them, and after a run the picture showed twice. Now it fits inside
