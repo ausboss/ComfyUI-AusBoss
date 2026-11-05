@@ -9,6 +9,7 @@ import {
   isStillImage,
   mediaInfo,
   splitMediaName,
+  videoPathPattern,
 } from "../js/shared/video_preview.mjs";
 
 test("media names split across Windows and POSIX separators", () => {
@@ -80,4 +81,13 @@ test("video metadata readout is compact and complete", () => {
     frame_count: 188,
     duration: 188 / 24,
   }), "576×1024 · 24 fps · 188 frames · 0:07.8");
+});
+
+test("save path preview leaves the counter and wired names unresolved until the run", () => {
+  assert.equal(videoPathPattern(" clips\\pier ", "mp4 h265 nvenc"), "output/clips/pier_#####_.mp4");
+  assert.equal(videoPathPattern("{linked prefix}", "{format}"), "output/{linked prefix}_#####_.{format}");
+  assert.equal(videoPathPattern("clips/%width%", "webp"), "output/clips/%width%_#####_.webp");
+  for (const prefix of ["/outside", "../outside", "C:/outside"]) {
+    assert.equal(videoPathPattern(prefix, "gif"), "Choose a relative output name");
+  }
 });

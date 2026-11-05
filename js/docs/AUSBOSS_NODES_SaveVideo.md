@@ -4,6 +4,10 @@ Saves your frames as a video file in the output folder and plays the result
 on the node. The workflow is saved inside the file, so an mp4 dragged back
 into ComfyUI restores the graph that made it.
 
+Above the player, **Path preview** shows the output folder and filename pattern.
+The five number signs stand for the counter assigned when you run. **Saved**
+shows the actual file, including its number.
+
 The player on the node shows the saved video's size, fps, frame count and
 duration, shows a tall video whole, and has a **LOOP** control. `gif` and
 `webp` are shown as pictures with just the file name, since a video player

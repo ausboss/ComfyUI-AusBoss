@@ -3,7 +3,7 @@ import { api } from "../../../scripts/api.js";
 import { app } from "../../../scripts/app.js";
 import { isForeignRun, outputKey } from "../shared/prompt_scope.mjs";
 import { chainCallback, keepDomWidgetWidthAuto, notifyAusbossChange } from "../shared/index.mjs";
-import { installNameTokens } from "../shared/name_tokens.mjs";
+import { installNameTokens, previewName } from "../shared/name_tokens.mjs";
 import { fillNodeHeight } from "../shared/panel_layout.mjs";
 import { addStepConsumer, mountStepOverlay, showsStepsOn, stepRun, stopStepRun, watchSteps } from "../shared/step_preview.mjs";
 import {
@@ -12,6 +12,7 @@ import {
   mediaInfo,
   mediaViewQuery,
   responsivePreviewHeight,
+  videoPathPattern,
 } from "../shared/video_preview.mjs";
 import {
   VIDEO_MIN_WIDTH,
@@ -83,12 +84,31 @@ function setReady(state, text) {
   state.status.textContent = text;
 }
 
+function showPath(state, meta) {
+  const { node, pathLabel, pathValue } = state;
+  const setting = (name) => node.widgets?.find((item) => item.name === name)?.value;
+  const linked = (name) => node.inputs?.some((slot) => slot.name === name && slot.link != null);
+  let path;
+  if (meta?.filename) {
+    path = [meta.type || "output", meta.subfolder, meta.filename].filter(Boolean).join("/");
+  } else {
+    const raw = linked("filename_prefix") ? "{linked prefix}" : previewName(setting("filename_prefix"), app);
+    const format = linked("format") ? "{format}" : String(setting("format") || "mp4");
+    path = videoPathPattern(raw, format);
+  }
+  pathLabel.textContent = meta?.filename ? "Saved" : "Path preview";
+  pathValue.textContent = path;
+  pathValue.title = path;
+  pathValue.classList.toggle("is-saved", Boolean(meta?.filename));
+}
+
 function loadMetadata(state, meta) {
   if (!meta?.filename) {
     setEmpty(state, "No saved video was returned");
     return;
   }
   state.meta = { ...meta };
+  showPath(state, meta);
   setEmpty(state, `Loading ${meta.filename}…`);
   const url = api.apiURL(`/view?${mediaViewQuery(meta, "output")}`);
   const still = isStillImage(meta.filename);
@@ -135,7 +155,12 @@ function buildPreview(node) {
   tools.classList.add("ausboss-steps-tools");
   tools.append(stopButton, loopButton);
   stage.append(video, image, status, tools);
-  root.append(stepsButton, stage);
+  const pathRow = document.createElement("div");
+  pathRow.className = "ausboss-video-path";
+  const pathLabel = document.createElement("span");
+  const pathValue = document.createElement("code");
+  pathRow.append(pathLabel, pathValue);
+  root.append(stepsButton, pathRow, stage);
 
   const widget = node.addDOMWidget(PREVIEW_WIDGET, "ausboss_video", root, {
     serialize: false,
@@ -156,11 +181,20 @@ function buildPreview(node) {
   const abort = new AbortController();
   const state = node.__ausbossSaveVideo = {
     node, root, stage, video, image, status, tools, loopButton,
-    widget, abort, meta: null,
+    widget, abort, meta: null, pathLabel, pathValue,
     stepsWidget: node.widgets?.find((item) => item?.name === "step_preview") ?? null,
     stepsButton, stopButton,
     stepOverlay: mountStepOverlay(stage),
   };
+  const refreshPath = () => showPath(state);
+  for (const name of ["filename_prefix", "format"]) {
+    const target = node.widgets?.find((item) => item.name === name);
+    if (target) chainCallback(target, "callback", refreshPath);
+  }
+  chainCallback(node, "onConnectionsChange", (type, index) => {
+    if (type === 1 && ["filename_prefix", "format"].includes(node.inputs?.[index]?.name)) queueMicrotask(refreshPath);
+  });
+  refreshPath();
   // Under the tools, so they stay on top of the picture.
   stage.insertBefore(state.stepOverlay.root, tools);
   if (!state.stepsWidget) stepsButton.style.display = "none";
@@ -255,7 +289,7 @@ app.registerExtension({
       queueMicrotask(() => {
         const state = buildPreview(this);
         suppressCoreVideoPreview(this);
-        if (state) syncSteps(state);
+        if (state) { syncSteps(state); showPath(state, state.meta); }
       });
     });
     chainCallback(nodeType.prototype, "onExecuted", function (message) {

@@ -37,6 +37,15 @@ export function splitMediaName(nameValue) {
     : { filename: normalized.slice(slash + 1), subfolder: normalized.slice(0, slash) };
 }
 
+// Save Video gets the actual counter from ComfyUI when it writes the file.
+export function videoPathPattern(prefix, format) {
+  const raw = prefix.trim().replaceAll("\\", "/");
+  const parts = raw.split("/").filter((part) => part && part !== ".");
+  if (raw.startsWith("/") || raw.includes(":") || parts.includes("..")) return "Choose a relative output name";
+  const extension = format.split(" ")[0];
+  return `output/${parts.join("/") || "."}_#####_.${extension}`;
+}
+
 export function mediaViewQuery(metaValue, fallbackType = "output") {
   const meta = typeof metaValue === "string"
     ? { ...splitMediaName(metaValue), type: fallbackType }
