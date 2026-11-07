@@ -424,6 +424,41 @@
       }
     }
   },
+  "AUSBOSS_NODES_H3UpscaleLatent": {
+    "display_name": "H3 潜空间放大 🆎",
+    "description": "为 MiniMax H3 片段的第二遍处理在潜空间里放大。把片段的帧经 VAE 编码后接进来，选好短边，它就用 H3 潜空间放大模型放大，保持画面比例。接上片段的声音和音频 VAE，声音会被锁定：采样器只重画画面，声音原样保留，口型保持同步。宽度、高度和帧数直接输出给 H3 条件节点。采样器请用低降噪，例如 0.3。",
+    "inputs": {
+      "latent": {
+        "name": "潜空间"
+      },
+      "upscale_model": {
+        "name": "放大模型"
+      },
+      "short_edge": {
+        "name": "短边"
+      },
+      "audio": {
+        "name": "音频"
+      },
+      "audio_vae": {
+        "name": "音频 VAE"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "潜空间"
+      },
+      "1": {
+        "name": "宽度"
+      },
+      "2": {
+        "name": "高度"
+      },
+      "3": {
+        "name": "帧数"
+      }
+    }
+  },
   "AUSBOSS_NODES_ImageCropRotatePad": {
     "display_name": "图像裁剪 + 旋转 + 扩边 🆎",
     "description": "加载一张图像，在画面上直接旋转、裁剪和扩边。遮罩标出要生成的部分：新扩出的边、旋转后空出的角，以及图中半透明的部分（不透明度低于 90%），这些部分会像扩边一样被填充，除非 painted_area 设置为保留原图。还可以按百万像素预算缩放结果（与核心 Scale Image to Total Pixels 相同：保持比例，尺寸取整到 resolution_steps）。",
