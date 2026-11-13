@@ -337,7 +337,16 @@ app.registerExtension({
   commands: [
     { id: "AusBoss.ReplaceMissing", label: "AusBoss: " + COMMAND_LABEL, function: run },
   ],
+  // The canvas menu offers the entry only when a node here can be swapped,
+  // so it never sits in the menu doing nothing. The command palette entry
+  // stays and answers with a toast when there is nothing to replace.
   getCanvasMenuItems() {
+    try {
+      const rows = planReplacements(collectCandidates(app.graph), {});
+      if (!rows.some((row) => row.tier === "swap")) return [];
+    } catch (_error) {
+      return [];
+    }
     return [{ content: COMMAND_LABEL, callback: run }];
   },
 });
