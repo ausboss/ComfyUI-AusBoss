@@ -20,6 +20,8 @@ export function ensurePanelControls() {
 .ausboss-compact-action:hover:enabled{color:${T.ink};background:${T.fillHover}}
 .ausboss-compact-action.active{color:${T.brandInk};background:${T.brandSoft}}
 .ausboss-compact-action:disabled{opacity:.5;cursor:default}
+.ausboss-clear-action{box-sizing:border-box;flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:1px solid ${T.danger};border-radius:${RADIUS_XS}px;background:${T.dangerSoft};color:${T.dangerInk};font:700 14px/1 ${controlFont};cursor:pointer;pointer-events:auto}
+.ausboss-clear-action:hover{background:${T.danger};color:${T.inkHover}}
 .ausboss-panel-switch{display:inline-flex;align-items:center;gap:6px;align-self:flex-end;flex:none;box-sizing:border-box;min-height:20px;margin-left:auto;padding:0 2px;background:transparent;border:0;color:${T.label};font:600 11px/1 ${controlFont};cursor:pointer;user-select:none;pointer-events:auto}
 .ausboss-panel-switch i{position:relative;width:24px;height:13px;border-radius:7px;background:${T.switchOff}}
 .ausboss-panel-switch i::after{content:"";position:absolute;top:2px;left:2px;width:9px;height:9px;border-radius:50%;background:${T.inkSoft}}
@@ -29,7 +31,7 @@ export function ensurePanelControls() {
 .ausboss-primary-action:hover:enabled{filter:brightness(1.12)}
 .ausboss-primary-action.quiet{background:${T.fill};color:${T.inkSoft}}
 .ausboss-primary-action:disabled{opacity:.6;cursor:default}
-.ausboss-compact-action:focus-visible,.ausboss-primary-action:focus-visible,.ausboss-panel-switch:focus-visible{outline:2px solid ${T.brand};outline-offset:1px}
+.ausboss-compact-action:focus-visible,.ausboss-clear-action:focus-visible,.ausboss-primary-action:focus-visible,.ausboss-panel-switch:focus-visible{outline:2px solid ${T.brand};outline-offset:1px}
 `;
   document.head.append(style);
 }
@@ -41,6 +43,19 @@ export function compactAction(label, title = "") {
   button.className = "ausboss-compact-action";
   button.textContent = label;
   button.title = title;
+  return button;
+}
+
+// A small red × that empties a picked file: the picture loaders' clear.
+// The word lives in the tooltip and the accessible name, not on the face.
+export function clearAction(title = "") {
+  ensurePanelControls();
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "ausboss-clear-action";
+  button.textContent = "\u00d7";
+  button.title = title;
+  button.setAttribute("aria-label", "Clear");
   return button;
 }
 
