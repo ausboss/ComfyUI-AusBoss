@@ -1093,6 +1093,16 @@ def grid_batches(sides=GRID_SIDES, batch: int = GRID_BATCH) -> tuple:
     return tuple(batches)
 
 
+def grid_stage_ends(sides=GRID_SIDES, batch: int = GRID_BATCH) -> tuple:
+    """Where each grid ends in grid_batches: the number of batches up to and
+    including its last one."""
+    ends, total = [], 0
+    for side in sides:
+        total += -(-side * side // batch)
+        ends.append(total)
+    return tuple(ends)
+
+
 def grid_keep(logits: torch.Tensor, quality: torch.Tensor, present: torch.Tensor) -> torch.Tensor:
     """Which answers of a grid batch are worth offering as pieces (N x 3).
 

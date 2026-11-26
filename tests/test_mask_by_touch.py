@@ -412,7 +412,7 @@ class NameTests(TouchCase):
         self.assertEqual(FakeEncode.calls, ["hand:16"], "up to 16 matches: a bare word returns one")
         (call,) = FakeSam.calls
         self.assertEqual((call["text"], call["clip"], call["model"]), ("hand:16", "sam3 clip", "sam3 model"))
-        self.assertEqual((call["threshold"], call["passes"], call["individual"], call["frames"]), (0.5, 2, True, 1))
+        self.assertEqual((call["threshold"], call["passes"], call["individual"], call["frames"]), (0.5, 0, True, 1), "a word reads no crops")
 
     def test_of_two_of_a_kind_the_one_at_the_point_is_taken(self):
         left = self.run_node(touches(name("hand", 45, 73)))
@@ -907,13 +907,12 @@ class GridTests(TouchCase):
         note = self.look()
         self.assertEqual(asked("points"), [], "every point went in a batch")
         self.assertEqual(len(self.grid_calls), len(node_module.grid_batches()))
-        self.assertEqual(asked("word"), list(WORDS_FIRST) + list(WORDS_MORE), "the words come after, to name things")
-        poster = [entry for entry in note["pieces"]["list"] if entry["share"] == share(POSTER)]
-        self.assertEqual(len(poster), 1)
-        self.assertEqual((poster[0]["kind"], poster[0]["level"]), ("point", poster[0]["level"]))
-        self.assertIn(poster[0]["level"], (0, 1, 2))
-        named = {entry["name"] for entry in note["pieces"]["list"] if entry["kind"] == "name"}
-        self.assertTrue({"person", "face", "eyeglasses", "cup"} <= named, "words take the place of the grid's pieces")
+        self.assertEqual(asked("word"), [], "no word is asked that nobody typed")
+        self.assertEqual(note["pieces"]["words"], [len(self.grid_calls), len(self.grid_calls)], "how far along the grid is")
+        self.assertIs(note["pieces"]["grid"], True)
+        found = {entry["share"] for entry in note["pieces"]["list"]}
+        self.assertTrue({share(POSTER), share(GLASSES), share(FACE), share(PERSON), share(MUG)} <= found)
+        self.assertTrue(all(entry["kind"] == "point" and entry["level"] in (0, 1, 2) for entry in note["pieces"]["list"]))
 
     def test_a_tap_on_a_grid_piece_gives_exactly_that_piece_and_asks_nothing(self):
         self.short_looks(len(node_module.grid_batches()))
@@ -940,6 +939,19 @@ class GridTests(TouchCase):
             self.assertTrue(torch.equal(self.area(out), shown[index]), entry)
             self.assertEqual(len(self.grid_calls[-1]), 1, "one point, asked on its own")
         self.assertEqual(asked("points"), [])
+
+    def test_a_look_hands_back_after_the_coarse_grid_and_asks_no_words(self):
+        coarse, fine = node_module.grid_stage_ends()
+        first = self.note(self.run_node(touches(tap(*WALL), key=None), ask="scope"))
+        self.assertEqual(len(self.grid_calls), coarse)
+        self.assertEqual(asked("word"), [], "no word before the run answers")
+        self.assertIs(first["pieces"]["grid"], False)
+        self.assertIs(first["pieces"]["more"], True)
+        second = self.note(self.run_node("", ask="scope"))
+        self.assertEqual(len(self.grid_calls), fine)
+        self.assertIs(second["pieces"]["grid"], True)
+        self.assertIs(second["pieces"]["more"], False, "the grid is the whole look")
+        self.assertEqual(asked("word"), [])
 
     def test_where_many_points_cannot_be_asked_at_once_they_are_asked_one_by_one(self):
         self.swap_session("everything", lambda *_args: None)
@@ -1504,7 +1516,7 @@ class AllTests(TouchCase):
         self.assertTrue(torch.equal(self.area(out), (HAND_LEFT + HAND_RIGHT).bool()))
         self.assertEqual(self.note(out)["items"], [{"ok": True, "share": share(HAND_LEFT + HAND_RIGHT), "as": "thing", "count": 2}])
         (call,) = FakeSam.calls
-        self.assertEqual((call["text"], call["threshold"], call["passes"], call["individual"]), ("hand:16", 0.5, 2, True), "asked as the list's words are")
+        self.assertEqual((call["text"], call["threshold"], call["passes"], call["individual"]), ("hand:16", 0.5, 0, True), "asked as the list's words are")
 
     def test_things_inside_each_other_are_joined_and_counted(self):
         out = self.run_node(touches(every("window")))

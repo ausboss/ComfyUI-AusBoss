@@ -20,11 +20,11 @@ for the whole workflow.
 
 The first time the pointer rests on a picture, the node looks at it. A
 button under the picture shows how far along it is, **❚❚ Pause · looking
-40/104**, filling up as it goes. First it finds every thing it can in one
-go: things light up after a few seconds on a graphics card, and after about
-15 seconds on the processor alone (30 for all of them). Then it reads the
-words that name what it found; until a thing has a name it lights up and
-can be picked without one.
+4/20**, filling up as it goes. It finds every thing it can in one go:
+things light up in under a second on a graphics card, and after about 15
+seconds on the processor alone (30 for all of them). Things found this way
+have no name: they light up and are picked as "thing". To pick by name,
+type the name under the picture.
 
 You do not have to wait for that. Whatever is lit under the pointer can be
 picked: a click takes it at once, also while the node is still looking.
@@ -39,7 +39,7 @@ line under the picture says **your click is in**, and it is taken as soon as the
 found the thing there. One click waits at a time; more clicks on spots with
 nothing lit are not taken until then.
 
-A thing lights up with its name when the node is sure of the name. When it
+A thing you found by typing its name lights up with that name when the node is sure of it. When it
 is not sure, the thing still lights up and can be picked, without a name.
 
 ## When it picked the wrong thing
@@ -492,8 +492,7 @@ Each picture of a batch is worked out once per run, however long the batch.
   64 at a time: 16 by 16 points first, then 32 by 32. Each point gives three
   sizes (a part, a bigger part, the whole thing), and a size is kept when
   SAM 3 rates it 0.7 or better and its edge stays put when the cut moves.
-  Then come 40 everyday words and 64 more, to name what the grid found.
-  Measured on a 1024 x 1024 picture on the processor alone: the grid took
+  No word is asked unless you type it. Measured on a 1024 x 1024 picture on the processor alone: the grid took
   about 30 seconds in all, where the earlier way (one point at a time, about
   500 questions) took 26 minutes.
 - A click on a thing from the grid stores which of the three sizes it was,

@@ -45,6 +45,7 @@ from ._mask_by_touch_helpers import (
     Memory,
     grid_batches,
     grid_keep,
+    grid_stage_ends,
     PieceSieve,
     WorkView,
     apply_item,
@@ -89,11 +90,16 @@ UI_KEY = "ausboss_mask_by_touch"
 # for SAM 3 Detect.
 SURENESS = 0.5
 REFINE_PASSES = 2
+# A word is asked without SAM 3 Detect's clean-up passes: each pass reads a
+# crop around every match as a new picture, so a word with five matches read
+# eleven pictures. Measured on the processor: three saved picks by name took
+# 22 picture reads and six minutes; without the passes, three.
+WORD_REFINE_PASSES = 0
 
 # Finding the pieces for hovering (a look) works through one list of
 # questions per picture (_scope_queue): batches of grid points, asked many
-# at once from one reading of the picture, then words, which name what the
-# grid found. A SAM 3 that cannot be asked many points at once gets the
+# at once from one reading of the picture. Words are asked only when someone
+# types one. A SAM 3 that cannot be asked many points at once gets the
 # older list instead: words, then points one at a time. One run goes
 # through the whole list. It stops early only when another job waits in
 # ComfyUI's queue, so a click never waits for a look; the next look goes on
@@ -321,14 +327,11 @@ def _scope_plan(width: int, height: int) -> tuple:
 
 def _scope_queue(width: int, height: int, grid: bool = False) -> tuple:
     """Every question asked of a picture for its pieces, in asking order.
-    On a grid: the grid's batches, then the words. Point by point: the
-    first words, the first points, the other words, the other points."""
+    On a grid: the grid's batches, and nothing else (a word is asked only
+    when someone types it). Point by point: the first words, the first
+    points, the other words, the other points."""
     if grid:
-        return (
-            tuple(("grid", batch) for batch in grid_batches())
-            + tuple(("word", word) for word in WORDS_FIRST)
-            + tuple(("word", word) for word in WORDS_MORE)
-        )
+        return tuple(("grid", batch) for batch in grid_batches())
     points = _scope_plan(width, height)
     return (
         tuple(("word", word) for word in WORDS_FIRST)
@@ -595,7 +598,7 @@ class _Session:
             image=frame,
             conditioning=what,
             threshold=SURENESS,
-            refine_iterations=REFINE_PASSES,
+            refine_iterations=WORD_REFINE_PASSES,
             individual_masks=True,
         )
         masks, boxes = output.result[0], output.result[1]
@@ -1126,10 +1129,9 @@ class AusBossMaskByTouch:
         """Find a picture's pieces for hovering.
 
         The picture is asked about a grid of points, many at once, each
-        answered at three sizes, and then about everyday words (every thing
-        SAM 3 calls by a word is a piece with that name, and takes the place
-        of the grid's piece of the same area). A SAM 3 that cannot be asked
-        many points at once is asked words and single points instead, and
+        answered at three sizes. A SAM 3 that cannot be asked many points at
+        once is asked everyday words and single points instead (every thing
+        SAM 3 calls by a word is a piece with that name), and
         there the pointer's place, when given, is asked first, so what the
         person points at lights up first. A look works through the whole list of
         questions, from where the last one stopped. It ends early only when
@@ -1144,6 +1146,7 @@ class AusBossMaskByTouch:
         view = self._view(frame, key)
         grid = pieces.get("plan") == "grid"
         queue = _scope_queue(width, height, grid)
+        stage_ends = grid_stage_ends() if grid else ()
         sieve = pieces["sieve"]
         fresh = {}  # (name or None, point) -> (area, is it tidy and remembered)
         started = told = time.perf_counter()
@@ -1225,6 +1228,11 @@ class AusBossMaskByTouch:
                 advance_progress(progress_bar(len(queue)), pieces["next"], len(queue))
             if tell is not None and time.perf_counter() - told >= LOOK_TELL_SECONDS:
                 say()
+            if grid and pieces["next"] in stage_ends:
+                # A grid look hands back after the coarse grid, so the run
+                # that brings the picks and the first things lit is short;
+                # the fine grid comes in the next look.
+                break
         self._settle(session, frame, key, pieces, fresh)
         return pieces
 
@@ -1376,9 +1384,10 @@ class AusBossMaskByTouch:
             "words": [pieces["words"], pieces["words_total"]],
         }
         if pieces.get("plan") == "grid":
-            # The grid is asked first: once it is done, every thing that
-            # lights up has lit up, and the words only name things.
-            note["grid"] = pieces["next"] >= len(grid_batches())
+            # How far along the grid is, where the face shows how far along
+            # the words are. Once it is done every thing has lit up.
+            note["words"] = [pieces["next"], pieces["total"]]
+            note["grid"] = pieces["next"] >= pieces["total"]
         return note
 
     def _areas_note(self, key: str, stamp: str, things: list, small_width: int, small_height: int):

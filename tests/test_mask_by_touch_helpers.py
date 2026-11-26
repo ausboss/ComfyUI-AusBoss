@@ -173,6 +173,8 @@ class TouchesTests(unittest.TestCase):
         self.assertEqual([len(batch) for batch in batches], [4, 6, 6, 4])
         self.assertEqual(batches[0], ((0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)))
         self.assertEqual(sum(len(batch) for batch in helpers.grid_batches()), 16 * 16 + 32 * 32)
+        self.assertEqual(helpers.grid_stage_ends((2, 4), 6), (1, 4))
+        self.assertEqual(helpers.grid_stage_ends(), (4, 20))
 
     def test_a_grid_answer_is_kept_when_sure_and_steady(self):
         logits = torch.full((2, 3, 8, 8), -5.0)
