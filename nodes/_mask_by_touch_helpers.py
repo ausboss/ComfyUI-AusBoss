@@ -29,6 +29,11 @@ from ._mask_by_name_helpers import NEEDS_SAM3 as _NAME_NEEDS_SAM3
 from ._mask_by_name_helpers import NOT_SAM3 as _NAME_NOT_SAM3
 from ._mask_helpers import blur_mask, fill_mask_holes, grow_shrink_mask, smooth_mask
 
+try:
+    from scipy.ndimage import label as _scipy_label
+except ImportError:  # pragma: no cover - scipy ships with ComfyUI
+    _scipy_label = None
+
 # What the touches text may hold. It arrives from the workflow or the API,
 # so every size is checked before any work is done with it.
 ITEMS_MAX = 200
@@ -181,7 +186,7 @@ NO_TEXT_READER = f"{NOT_SAM3} Nothing is wired into clip."
 
 @dataclass(frozen=True)
 class Item:
-    """One touch. `kind` is "tap", "name", "all", "find", "paint",
+    """One touch. `kind` is "tap", "name", "all", "find", "paint", "fill",
     "subject", "background", or None for a kind this version does not know
     (it is skipped, and still counted in the answer). `quiet` is a `name`
     touch whose word the node's face did not show, because SAM 3 was not
@@ -308,7 +313,7 @@ def _plain_item(entry) -> Item:
     if not isinstance(entry, dict):
         raise ValueError(NOT_TOUCHES)
     kind = entry.get("t")
-    if kind not in ("tap", "name", "all", "find", "paint", "subject", "background"):
+    if kind not in ("tap", "name", "all", "find", "paint", "fill", "subject", "background"):
         return Item()
     op = entry.get("op", 1)
     if op not in (0, 1):
@@ -334,6 +339,8 @@ def _plain_item(entry) -> Item:
     radius = entry.get("r", 0)
     if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not math.isfinite(radius) or radius < 0:
         raise ValueError(NOT_TOUCHES)
+    if kind == "fill":  # a hole or a notch a click filled: its spot, and how wide a notch it closes
+        return Item("fill", add, _whole(entry.get("x")), _whole(entry.get("y")), r=float(min(radius, RADIUS_MAX)))
     points = entry.get("pts")
     if not isinstance(points, (list, tuple)) or not points:
         raise ValueError(NOT_TOUCHES)
@@ -883,6 +890,44 @@ def object_boxes(masks: torch.Tensor) -> list:
         x0, y0, x1, y1 = box_of(mask > (0.5 / 255.0))
         boxes.append({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
     return boxes
+
+
+def _joined(mask: torch.Tensor, x: int, y: int) -> torch.Tensor:
+    """The pixels of `mask` joined to (x, y), at a side or a corner (H x W bool)."""
+    if _scipy_label is not None:
+        labels, _count = _scipy_label(mask.cpu().numpy(), structure=[[1, 1, 1], [1, 1, 1], [1, 1, 1]])
+        labels = torch.from_numpy(labels).to(mask.device)
+    else:
+        labels = _islands(mask)
+    return labels == labels[y, x]
+
+
+def gap_at(selection: torch.Tensor, x: int, y: int, reach: float) -> torch.Tensor:
+    """What a fill touch at (x, y) fills on what is picked before it (H x W
+    bool): the hole there, when the picked area closes all the way round it;
+    else the notch there that a band `reach` pixels wide closes, as on a
+    ragged outline. Neither may reach the picture's edge. Nothing when the
+    spot is picked or lies open to the rest of the picture. The face works
+    out the same (gapAt in touch_math.mjs)."""
+    solid = selection >= 0.5 if selection.dtype != torch.bool else selection
+    height, width = solid.shape
+    nothing = torch.zeros_like(solid)
+    if not (0 <= x < width and 0 <= y < height) or bool(solid[y, x]):
+        return nothing
+
+    def enclosed(area):
+        return not bool(area[0].any() or area[-1].any() or area[:, 0].any() or area[:, -1].any())
+
+    hole = _joined(~solid, x, y)
+    if enclosed(hole):
+        return hole
+    steps = int(round(reach))
+    closed = grow_shrink_mask(grow_shrink_mask(solid[None].to(torch.float32), steps), -steps)[0] >= 0.5
+    notch = closed & ~solid
+    if not bool(notch[y, x]):
+        return nothing
+    notch = _joined(notch, x, y)
+    return notch if enclosed(notch) else nothing
 
 
 def apply_item(selection: torch.Tensor, area: torch.Tensor, add: bool) -> torch.Tensor:
@@ -1445,6 +1490,7 @@ __all__ = [
     "drop_specks",
     "fill_small_holes",
     "find_points",
+    "gap_at",
     "finish_mask",
     "inner_point",
     "keep_touched",

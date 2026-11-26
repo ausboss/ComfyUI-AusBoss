@@ -46,7 +46,6 @@ import {
   brushStroke,
   candidatesAt,
   chipGroups,
-  wheelTarget,
   chipLabel,
   cleanWord,
   composeEdge,
@@ -58,6 +57,8 @@ import {
   fineMade,
   fineMask,
   goesBehind,
+  fillSpot,
+  gapAt,
   growMask,
   hardMask,
   joinMasks,
@@ -73,7 +74,6 @@ import {
   paintStroke,
   paintTint,
   pieceAt,
-  addablePieces,
   pieceMask,
   pieceOverlaps,
   pieceRanks,
@@ -477,6 +477,15 @@ function localMask(pic, item) {
   return brushStroke(pic.pw, pic.ph, points, item.r * pic.scale, item.s ?? 0);
 }
 
+// What a fill touch fills on what is picked before it. It is kept, so its
+// chip knows it later.
+function fillArea(pic, raw, item) {
+  const at = pixelOf(pic, [item.x, item.y]);
+  const area = gapAt(raw, pic.pw, pic.ph, at, item.r * pic.scale) ?? new Uint8Array(pic.pw * pic.ph);
+  keepArea(pic, areaKey(item), area);
+  return area;
+}
+
 // The area one touch stands for by itself, as far as the face knows it:
 // worked out here, or as the node sent it with an answer.
 function itemArea(pic, item) {
@@ -541,7 +550,7 @@ function resolve(face) {
   let raw = base;
   let exact = true;
   for (let index = from; index < items.length; index += 1) {
-    const own = localMask(pic, items[index]);
+    const own = items[index].t === "fill" ? fillArea(pic, raw, items[index]) : localMask(pic, items[index]);
     if (!own) { exact = false; continue; }
     raw = joinMasks(raw, own, items[index].op);
     if (exact) remember(pic, face.stamps[index], raw);
@@ -1218,7 +1227,7 @@ function syncLine(face) {
     // A pick that takes away says so, with the sign of its button.
     readout.textContent = `${choice.op ? "" : "\u2212 "}${choice.candidates[choice.current].label} · ${choice.current + 1} of ${choice.candidates.length}`;
     readout.classList.remove("quiet", "warn");
-    readout.title = "The arrows swap this pick for the next thing it could mean. The wheel over the pick steps to a bigger or smaller thing.";
+    readout.title = "The arrows swap this pick for the next thing it could mean.";
     return;
   }
   let only = null;
@@ -2046,13 +2055,6 @@ function pieceUnder(face, point, adding) {
   const x = clamp(Math.floor(point[0] * pic.scale), 0, pic.pw - 1);
   const y = clamp(Math.floor(point[1] * pic.scale), 0, pic.ph - 1);
   const at = y * pic.pw + x;
-  if (adding && face.wheelHover) {
-    // The wheel chose another thing here: it stays lit for as long as the
-    // pointer is over the same things and a click can still add it.
-    const held = face.wheelHover;
-    if (held.pieces === pic.pieces && held.key === candidatesAt(pic.pieces.planes, at).join() && wheelPieces(face, point)?.under.includes(held.piece)) return held.piece;
-    face.wheelHover = null;
-  }
   if (adding) return pieceAt(pic.pieces.planes, at, { sizes: pic.pieces.sizes, inside: face.inside, ranks: pic.pieces.ranks });
   // Taking away from a spot that is not picked: never a thing that holds a
   // whole pick somewhere else (the person, for the sweater picked on them).
@@ -2088,12 +2090,9 @@ function settled(pic, candidate, op) {
     return entry.label ? { t: "name", op, w: entry.name, x: entry.x, y: entry.y } : { t: "name", op, w: entry.name, x: entry.x, y: entry.y, q: 1 };
   };
   const called = (piece) => pic.pieces.list[piece]?.label || "thing";
-  // How big the thing is, so the wheel can step to a bigger or smaller one.
-  // Only things that were found have a size.
-  const size = (piece) => pic.pieces.sizes?.[piece] ?? 0;
-  if (candidate.kind === "piece") return { label: called(candidate.piece), items: [one(candidate.piece)], size: size(candidate.piece) };
+  if (candidate.kind === "piece") return { label: called(candidate.piece), items: [one(candidate.piece)] };
   if (candidate.kind === "pair") {
-    return { label: candidate.pieces.map(called).join(" + "), items: candidate.pieces.map(one), size: candidate.pieces.reduce((sum, piece) => sum + size(piece), 0) };
+    return { label: candidate.pieces.map(called).join(" + "), items: candidate.pieces.map(one) };
   }
   if (candidate.kind === "spot") return { label: "this spot", items: [{ t: "tap", op, x: candidate.x, y: candidate.y }] };
   return { label: candidate.item.t === "find" ? "what the stroke finds" : "your paint", items: [{ ...candidate.item, op }] };
@@ -2114,7 +2113,6 @@ function pick(face, list, current, op) {
   face.rim = rim;
   face.choice = candidates.length > 1 ? { candidates, current, start, count: items.length, op, pic } : null;
   syncReadout(face);
-  tellWheel(face);
   return true;
 }
 
@@ -2160,105 +2158,6 @@ function swapTo(face, next) {
   syncTools(face);
 }
 
-// ---- the wheel over a pick ----------------------------------------------
-//
-// Over the pick the arrows belong to, the wheel steps it to the next bigger
-// thing at its spot (wheel up) or the next smaller one (wheel down): the
-// window, then the house. Over anything else that lights up, it steps what
-// is lit the same way, and a click takes that. It stops at the biggest and
-// the smallest. Over a thing that is picked already it does nothing. Where
-// there is no thing at all the wheel zooms the graph as over any node, and
-// Ctrl + wheel (a pinch) and a sideways swipe always do.
-
-// How far the wheel turns for one step: one notch of a mouse wheel; a
-// trackpad's small turns add up to it.
-const WHEEL_STEP = 50;
-
-// Whether the pointer is on the pick the arrows belong to.
-function onChoice(face, point) {
-  const pic = face.pic;
-  if (!point || !choiceLive(face)) return false;
-  const choice = face.choice;
-  // Worked out once per candidate, not on every turn of a trackpad.
-  if (choice.areasOf !== choice.current) {
-    choice.areas = choice.candidates[choice.current].items.map((item) => itemArea(pic, item)).filter(Boolean);
-    choice.areasOf = choice.current;
-  }
-  const at = pixelOf(pic, point);
-  return choice.areas.some((area) => area[at] >= 0.5);
-}
-
-// The things lit under a point that the wheel can step through, or null.
-function wheelPieces(face, point) {
-  const pic = face.pic;
-  if (!pic?.pieces || !point || !face.snap || face.away) return null;
-  const at = pixelOf(pic, point);
-  const under = addablePieces(pic.pieces.planes, at, { sizes: pic.pieces.sizes, inside: face.inside, ranks: pic.pieces.ranks });
-  return under.length ? { at, under } : null;
-}
-
-function onWheel(face, event) {
-  // A pinch (Ctrl or Meta) and a sideways swipe are the graph's, as ComfyUI
-  // reads them.
-  if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || !face.pic || face.stroke || face.adjust) {
-    face.wheelTurn = 0;
-    return;
-  }
-  const point = pointOf(face, event);
-  // Over the newest pick the wheel steps the pick; over anything else that
-  // lights up it steps what is lit, and a click takes that. Elsewhere it
-  // zooms the graph.
-  const onPick = onChoice(face, point);
-  const lit = onPick ? null : wheelPieces(face, point);
-  if (!onPick && !lit) {
-    face.wheelTurn = 0;
-    // Over a thing that is picked already the wheel has nothing to step,
-    // and still does not zoom the graph out from under the pointer.
-    if (face.pic.pieces && point && candidatesAt(face.pic.pieces.planes, pixelOf(face.pic, point)).length) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-    return;
-  }
-  // The wheel is the picture's here, even at either end: the graph does not
-  // start to zoom in the middle of a turn.
-  event.preventDefault();
-  event.stopPropagation();
-  const lines = event.deltaMode === 1 ? WHEEL_STEP : event.deltaMode === 2 ? WHEEL_STEP * 10 : 1;
-  face.wheelTurn = (face.wheelTurn ?? 0) + event.deltaY * lines;
-  if (Math.abs(face.wheelTurn) < WHEEL_STEP) return;
-  const up = face.wheelTurn < 0;
-  face.wheelTurn = 0;
-  const atEnd = () => setNote(face, up ? "This is the biggest thing here." : "This is the smallest thing here.", { life: 1400 });
-  if (onPick) {
-    const next = wheelTarget(face.choice.candidates, face.choice.current, up);
-    if (next < 0) atEnd();
-    else swapTo(face, next);
-    return;
-  }
-  const sizes = face.pic.pieces.sizes;
-  const current = pieceUnder(face, point, true);
-  const next = wheelTarget(lit.under.map((piece) => ({ size: sizes[piece] })), lit.under.indexOf(current), up);
-  if (next < 0) {
-    atEnd();
-    return;
-  }
-  face.quietAt = null;
-  face.wheelHover = { pieces: face.pic.pieces, key: candidatesAt(face.pic.pieces.planes, lit.at).join(), piece: lit.under[next] };
-  setHover(face, lit.under[next]);
-  drawInk(face);
-}
-
-// Says once per node what the wheel does, the first time it can step a pick.
-function tellWheel(face) {
-  const choice = face.choice;
-  if (face.wheelTold || !choice) return;
-  const steps = wheelTarget(choice.candidates, choice.current, true) >= 0 || wheelTarget(choice.candidates, choice.current, false) >= 0;
-  if (!steps) return;
-  face.wheelTold = true;
-  setNote(face, "Turn the wheel over it: up for the bigger thing here, down for smaller.", { life: 4000 });
-}
-
 // Everything a stroke in Pick could mean: the named thing it lies in, a pair
 // it crosses, what SAM 3 finds along it; the paint itself is always last.
 function strokeCandidates(pic, op, radius, pts) {
@@ -2301,7 +2200,6 @@ function openChoice(face, index) {
   face.choice = candidates.length < 2 || current < 0
     ? null
     : { candidates, current, start: index, count: 1, op: item.op, pic: face.pic, reopened: true, stepped: false };
-  tellWheel(face);
 }
 
 function setHover(face, piece, away = false) {
@@ -2360,7 +2258,7 @@ function addItem(face, item) {
 // paints joins a chip: the selected one; else the area it touches; else the
 // newest area that was painted, so loose paint shares one chip.
 
-function chipFor(face, area) {
+function chipFor(face, area, fill = false) {
   const pic = face.pic;
   const chips = chipGroups(face.items).filter((chip) => !chip.away);
   if (face.active) {
@@ -2382,13 +2280,14 @@ function chipFor(face, area) {
       if (best) return { chip: best };
     }
   }
+  // A hole always lies in a pick: the newest, while what each chip covers
+  // is not known yet.
+  if (fill && chips.length) return { chip: chips[chips.length - 1] };
   const loose = chips.filter((chip) => chip.paint).pop();
   return loose ? { chip: loose } : { g: nextGroup(face.items) };
 }
 
-function addMark(face, mark) {
-  const pic = face.pic;
-  const area = localMask(pic, mark);
+function addMark(face, mark, area = localMask(face.pic, mark)) {
   if (mark.op === 0) {
     if (face.exact && !meets(area, face.raw)) {
       setNote(face, "Nothing is picked there to erase.", { life: 1800 });
@@ -2397,7 +2296,7 @@ function addMark(face, mark) {
     addItem(face, mark);
     return;
   }
-  const target = chipFor(face, area);
+  const target = chipFor(face, area, mark.t === "fill");
   // A chip whose touches were saved without a number gets one now.
   const numbered = target.chip ? numberChip(face.items, target.chip, face.fresh) : { items: face.items, g: target.g };
   const own = { ...mark, g: numbered.g };
@@ -2443,8 +2342,8 @@ function undo(face) {
 // SAM 3 finds right there) is offered last when no piece came from a point.
 function pickAt(face, x, y, op) {
   const pic = face.pic;
+  if (op === 1 && fillAt(face, x, y)) return;
   const lit = pieceUnder(face, [x, y], op === 1);
-  face.wheelHover = null;
   const spot = { kind: "spot", x: Math.round(x), y: Math.round(y) };
   const pieces = pic.pieces ? candidatesAt(pic.pieces.planes, pixelOf(pic, [x, y]), pic.pieces.ranks) : [];
   const candidates = pieces.map((piece) => ({ kind: "piece", piece }));
@@ -2478,6 +2377,27 @@ function pickAt(face, x, y, op) {
   if (current >= 0) pick(face, candidates, current, op);
   else if (op === 0) setNote(face, "No whole thing to take away here. Erase rubs it out with the brush.", { life: 2800 });
   else if (face.raw?.[pixelOf(pic, [x, y])] >= 0.5) setNote(face, "This is picked already. Ctrl-click takes it away.", { life: 2400 });
+}
+
+// A click on a spot a pick closes all the way round (a hole in it), or on a
+// notch in its outline no wider than the brush, fills that spot into the
+// pick around it. A click a few screen pixels off a small hole still hits it.
+const FILL_NEAR = 6;
+
+function fillAt(face, x, y) {
+  const pic = face.pic;
+  if (!face.exact || !face.raw) return false;
+  const shown = face.frame.getBoundingClientRect().width;
+  const near = shown > 0 ? (FILL_NEAR * pic.pw) / shown : 0;
+  const r = brushRadius(face);
+  const found = fillSpot(face.raw, pic.pw, pic.ph, pixelOf(pic, [x, y]), r * pic.scale, near);
+  if (!found) return false;
+  const spotX = found.at % pic.pw;
+  const spotY = (found.at - spotX) / pic.pw;
+  const item = { t: "fill", op: 1, x: Math.min(pic.width - 1, Math.floor((spotX + 0.5) / pic.scale)), y: Math.min(pic.height - 1, Math.floor((spotY + 0.5) / pic.scale)), r };
+  addMark(face, item, found.area);
+  setNote(face, "Filled in. Undo takes it back out.", { life: 1800 });
+  return true;
 }
 
 // ---- a click that waits for the first look --------------------------------
@@ -2694,6 +2614,10 @@ function finishStroke(face, event, cancelled) {
     if (stroke.soft > 0) mark.s = stroke.soft;
     addMark(face, mark);
   } else if (!stroke.moved) {
+    if (op === 1 && !face.pending.length && fillAt(face, x, y)) {
+      drawInk(face);
+      return;
+    }
     if (op === 1 && waitForLook(face, x, y)) {
       refreshHover(face);
       drawInk(face);
@@ -2814,12 +2738,6 @@ function installPointer(face, signal) {
     drawInk(face);
   }, { signal });
   frame.addEventListener("pointerup", (event) => { finishStroke(face, event, false); finishAdjust(face, event, false); }, { signal });
-  // On the window, in the capture phase: Nodes 2.0 takes the wheel on its
-  // way down to the node to zoom the graph, so a listener on the picture
-  // itself never hears it there. Only a turn over this picture is looked at.
-  window.addEventListener("wheel", (event) => {
-    if (frame.contains(event.target)) onWheel(face, event);
-  }, { signal, passive: false, capture: true });
   frame.addEventListener("pointercancel", (event) => { finishStroke(face, event, true); finishAdjust(face, event, true); }, { signal });
   // The keys work while the pointer is anywhere on the node's panel: they
   // are listened to from when it comes onto the panel until it is off it.
@@ -2844,8 +2762,6 @@ function installPointer(face, signal) {
   }, { signal });
   frame.addEventListener("pointerleave", () => {
     clearTimeout(face.dwell);
-    face.wheelTurn = 0;
-    face.wheelHover = null;
     if (face.stroke || face.adjust) return;
     face.pointer = null;
     face.flipKey = false;

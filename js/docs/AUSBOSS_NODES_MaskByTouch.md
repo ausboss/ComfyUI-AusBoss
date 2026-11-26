@@ -21,8 +21,9 @@ for the whole workflow.
 The first time the pointer rests on a picture, the node looks at it. A
 button under the picture shows how far along it is, **❚❚ Pause · looking
 4/20**, filling up as it goes. It finds every thing it can in one go:
-things light up in under a second on a graphics card, and after about 15
-seconds on the processor alone (30 for all of them). Things found this way
+things light up in under a second on a graphics card. On the processor
+alone it takes about 15 seconds, and it looks only for the bigger things
+there, so the processor is free again sooner. Things found this way
 have no name: they light up and are picked as "thing". To pick by name,
 type the name under the picture.
 
@@ -49,15 +50,6 @@ The node takes the most likely one and shows its name with two arrows, like
 **‹ jacket · 1 of 3 ›**. Press an arrow to swap the pick for the next thing
 at that spot.
 
-- Or turn the mouse wheel with the pointer on the pick: **up** takes the
-  next bigger thing at that spot (the window, then the house), **down** the
-  next smaller one. It stops at the biggest and the smallest.
-- The wheel works before a click too: over anything that lights up, it
-  steps what is lit from smaller to bigger, and a click takes it. Over a
-  thing that is picked already it does nothing. Off the things in the
-  picture the wheel zooms the graph as usual, and Ctrl + wheel or a
-  sideways swipe always moves the graph.
-
 - A stroke over a thing works too, and takes the thing the stroke lies in.
   A stroke across two things, like both shoes, takes both.
 - Did the thing not light up at all? Type its name into the field under the
@@ -66,6 +58,14 @@ at that spot.
   a person you picked? Click the **+** in front of that field so it shows
   **−**, type "face" and press Enter. Or hold Ctrl and click the face.
 - When nothing fits, switch to **Paint** and paint the area yourself.
+
+## Holes and ragged edges
+
+In **Pick**, click a hole in a pick, like a dark window in a house, and it
+is filled in as part of that pick. A notch in a pick's outline fills the
+same way when it is no wider than the brush: make the brush larger with
+**]** for a wider one. Paint in anything else with **Paint**. **Undo** takes
+a fill back out.
 
 ## The whole subject, or the background
 
@@ -363,7 +363,8 @@ no browser:
   {"t": "all",   "op": 1, "w": "bird"},
   {"t": "subject", "op": 1},
   {"t": "find",  "op": 1, "r": 30, "pts": [[150, 1240], [230, 1010]]},
-  {"t": "paint", "op": 0, "r": 45, "pts": [[640, 120], [760, 170]]}
+  {"t": "paint", "op": 0, "r": 45, "pts": [[640, 120], [760, 170]]},
+  {"t": "fill",  "op": 1, "x": 600, "y": 820, "r": 32}
 ]}
 ```
 
@@ -403,6 +404,10 @@ no browser:
   the stroke touches are kept. Over empty space the stroke's own paint is
   used.
 - **`paint`**: exactly the stroke's own area. SAM 3 is not asked.
+- **`fill`**: the hole at that point in what is picked before it, or a
+  notch in its outline no wider than `2 × r`. A spot that is picked, or
+  open to the picture's edge, fills nothing. It is kept exactly, as paint
+  is. SAM 3 is not asked.
 - **`key`** names the picture the picks were made on: its size and a
   fingerprint of every pixel. Picks made on another picture are moved onto
   the one that came in, scaled from the size in their key to its size, and

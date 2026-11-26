@@ -30,6 +30,8 @@ import {
   fineEdgeLabel,
   fineMade,
   fineMask,
+  fillSpot,
+  gapAt,
   goesBehind,
   growMask,
   loaderSignature,
@@ -41,7 +43,6 @@ import {
   paintStroke,
   paintTint,
   pieceAt,
-  addablePieces,
   pieceMask,
   pieceOverlaps,
   pieceRanks,
@@ -61,7 +62,7 @@ import {
   thinStroke,
   touchFits,
 } from "../js/shared/touch_math.mjs";
-import { OUT_OF_MEMORY, goesBehind as goesBehindAgain, piecesHolding, stopMessage, typedName, wheelTarget } from "../js/shared/touch_math.mjs";
+import { OUT_OF_MEMORY, goesBehind as goesBehindAgain, piecesHolding, stopMessage, typedName } from "../js/shared/touch_math.mjs";
 import {
   GROUP_MAX,
   areaKey,
@@ -363,15 +364,6 @@ test("the pointer lights the smallest piece that would still add something", () 
   assert.equal(pieceAt(packed, centre, { sizes, inside: piecesInside(packed, 26, middle) }), 17);
   assert.equal(pieceAt(packed, 0, { sizes, inside: nothing }), -1, "nothing there");
   assert.equal(pieceAt(packed, 1 * width + 25, { sizes, inside: nothing }), 25, "a piece on the second plane");
-});
-
-test("the wheel steps only through the pieces a click could still add", () => {
-  const { width, small, packed } = nested();
-  const sizes = pieceSizes(packed, 26);
-  const centre = 14 * width + 14;
-  assert.deepEqual(addablePieces(packed, centre, { sizes, inside: piecesInside(packed, 26, null) }), [0, 9, 17]);
-  assert.deepEqual(addablePieces(packed, centre, { sizes, inside: piecesInside(packed, 26, small) }), [9, 17], "the picked one is left out");
-  assert.deepEqual(addablePieces(packed, 0, { sizes, inside: piecesInside(packed, 26, null) }), [], "nothing there");
 });
 
 test("taking away, the pointer lights the smallest piece with picked area in it", () => {
@@ -1145,27 +1137,39 @@ test("looks at a picture the node no longer has are taken out of the queue befor
   assert.equal(goesBehindAgain([{ ask: "scope", queued: true, epoch: 1 }], "scope", 2), true);
 });
 
+test("a click fills a hole in a pick, or a notch no wider than the brush", () => {
+  const square = (side, from, to) => {
+    const mask = new Uint8Array(side * side);
+    for (let y = from; y < to; y += 1) for (let x = from; x < to; x += 1) mask[y * side + x] = 1;
+    return mask;
+  };
+  const on = (mask, side) => [...mask.keys()].filter((at) => mask[at]).map((at) => [at % side, Math.floor(at / side)]);
+  const holed = square(12, 2, 10);
+  holed[5 * 12 + 5] = 0;
+  holed[5 * 12 + 6] = 0;
+  assert.deepEqual(on(gapAt(holed, 12, 12, 5 * 12 + 5, 1), 12), [[5, 5], [6, 5]]);
+  assert.equal(gapAt(holed, 12, 12, 0, 1), null, "open to the edge");
+  assert.equal(gapAt(holed, 12, 12, 3 * 12 + 3, 1), null, "picked already");
+  const notched = square(16, 2, 14);
+  for (let y = 10; y < 14; y += 1) for (let x = 7; x < 9; x += 1) notched[y * 16 + x] = 0;
+  assert.equal(on(gapAt(notched, 16, 16, 13 * 16 + 7, 1), 16).length, 8);
+  assert.equal(gapAt(notched, 16, 16, 13 * 16 + 7, 0), null, "no band, no notch");
+  assert.equal(gapAt(notched, 16, 16, 1 * 16 + 7, 3), null, "the strip out to the edge is no notch");
+  const near = fillSpot(holed, 12, 12, 6 * 12 + 7, 1, 2);
+  assert.equal(near.at, 5 * 12 + 6, "a click beside a small hole finds it");
+  assert.deepEqual(on(near.area, 12), [[5, 5], [6, 5]]);
+  assert.equal(fillSpot(holed, 12, 12, 8 * 12 + 8, 1, 2), null, "nothing to fill near a smooth part");
+  assert.equal(fillSpot(holed, 12, 12, 0, 1, 2), null, "the open picture is no hole");
+  assert.equal(on(fillSpot(notched, 16, 16, 12 * 16 + 6, 1, 1).area, 16).length, 8, "a notch beside the click");
+  assert.deepEqual(cleanItem({ t: "fill", op: 1, x: 3.4, y: 2, r: 30, g: 2 }), { t: "fill", op: 1, x: 3, y: 2, r: 30, g: 2 });
+  assert.equal(cleanItem({ t: "fill", op: 1, x: 3 }), null);
+  assert.equal(areaKey({ t: "fill", op: 1, x: 3, y: 2, r: 30 }), "fill|3,2,30");
+});
+
 test("a full graphics card is said in one plain line, anything else as it came", () => {
   const comfy = "Allocation on device 0 would exceed allowed memory. (out of memory)\nCurrently allocated     : 2.07 GiB\nRequested               : 40.50 MiB";
   assert.equal(stopMessage(comfy), OUT_OF_MEMORY);
   assert.equal(stopMessage("torch.OutOfMemoryError: CUDA"), OUT_OF_MEMORY);
   assert.equal(stopMessage("Nothing is picked on this picture."), "Nothing is picked on this picture.");
   assert.equal(stopMessage(null), "");
-});
-
-test("the wheel steps a pick to the next bigger or smaller thing and stops at the ends", () => {
-  // As a click on a window offers them: the window, the house, this spot.
-  const candidates = [{ size: 400 }, { size: 9000 }, { size: undefined }];
-  assert.equal(wheelTarget(candidates, 0, true), 1, "window, wheel up: the house");
-  assert.equal(wheelTarget(candidates, 1, false), 0, "house, wheel down: the window");
-  assert.equal(wheelTarget(candidates, 1, true), -1, "nothing bigger than the house");
-  assert.equal(wheelTarget(candidates, 0, false), -1, "nothing smaller than the window");
-  // Offered out of size order (a part behind its whole): the wheel goes by size.
-  const shuffled = [{ size: 9000 }, { size: 400 }, { size: 2000 }];
-  assert.equal(wheelTarget(shuffled, 1, true), 2);
-  assert.equal(wheelTarget(shuffled, 2, true), 0);
-  assert.equal(wheelTarget(shuffled, 0, false), 2);
-  // From "this spot", which has no size, wheel up starts at the smallest.
-  assert.equal(wheelTarget(candidates, 2, true), 0);
-  assert.equal(wheelTarget(candidates, 2, false), -1);
 });

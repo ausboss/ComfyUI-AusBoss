@@ -24,6 +24,8 @@ if "nodes" in sys.modules and not hasattr(sys.modules["nodes"], "__path__"):
     del sys.modules["nodes"]
 
 from nodes import node_mask_by_touch as node_module  # noqa: E402
+
+GRID_SIDES_OF_COMFY = node_module._grid_sides
 from nodes._mask_by_name_helpers import IF_NOTHING  # noqa: E402
 from nodes._mask_by_touch_helpers import (  # noqa: E402
     MOVED_NOTHING,
@@ -382,6 +384,16 @@ class PickTests(TouchCase):
         self.assertTrue(torch.equal(self.area(person_without_face), PERSON.bool() & ~FACE.bool()))
         face_back = self.run_node(touches(tap(60, 45, op=0), tap(50, 100)))
         self.assertTrue(torch.equal(self.area(face_back), PERSON.bool()))
+
+    def test_a_fill_puts_a_hole_back_into_the_pick_around_it(self):
+        holed = touches(tap(50, 100), tap(60, 45, op=0))
+        self.assertTrue(torch.equal(self.area(self.run_node(holed)), PERSON.bool() & ~FACE.bool()))
+        fill = {"t": "fill", "op": 1, "x": 60, "y": 45, "r": 4, "g": 1}
+        out = self.run_node(touches(tap(50, 100), tap(60, 45, op=0), fill))
+        self.assertTrue(torch.equal(self.area(out), PERSON.bool()))
+        self.assertEqual(self.note(out)["items"][2], {"ok": True, "share": share(FACE), "as": "paint"})
+        outside = self.run_node(touches(tap(50, 100), {"t": "fill", "op": 1, "x": 5, "y": 5, "r": 4}))
+        self.assertTrue(torch.equal(self.area(outside), PERSON.bool()), "a spot open to the edge fills nothing")
 
     def test_the_edge_settings_shape_the_mask(self):
         exact = self.run_node(touches(tap(130, 90)))["result"][0][0]
@@ -898,10 +910,23 @@ class GridTests(TouchCase):
 
         self.swap_session("can_grid", lambda _session: True)
         self.swap_session("everything", everything)
+        self.swap("_grid_sides", lambda: node_module.GRID_SIDES)
 
     def swap_session(self, attribute, value):
         self.addCleanup(setattr, node_module._Session, attribute, getattr(node_module._Session, attribute))
         setattr(node_module._Session, attribute, value)
+
+    def test_on_the_processor_alone_a_look_asks_only_the_coarse_grid(self):
+        def sides_on(kind):
+            self.swap("_model_management", lambda: types.SimpleNamespace(get_torch_device=lambda: torch.device(kind)))
+            return GRID_SIDES_OF_COMFY()
+
+        self.assertEqual(sides_on("cpu"), node_module.GRID_SIDES[:1])
+        self.assertEqual(sides_on("cuda"), node_module.GRID_SIDES)
+        self.swap("_grid_sides", lambda: node_module.GRID_SIDES[:1])
+        note = self.look()
+        self.assertEqual(len(self.grid_calls), node_module.grid_stage_ends()[0])
+        self.assertIs(note["pieces"]["grid"], True, "the look is done after the coarse grid")
 
     def test_a_look_starts_with_the_grid_and_asks_no_single_point(self):
         note = self.look()

@@ -178,7 +178,6 @@ test("only the listed parts of the pack listen for the wheel", () => {
     "shared/discard_prompt.mjs backdrop", // the keep or discard question
     "shared/h3_cast_chips.mjs window", // closes a chip's job list when the graph moves
     "shared/media_picker.mjs window", // closes its list when the graph moves
-    "shared/touch_stage.mjs window", // Mask by Touch: over the newest pick only, steps it bigger or smaller
     "shared/transform_editor.mjs canvas", // the full-screen editor zooms its picture
     "shared/widget_card.mjs area", // a text box scrolls its own text first
     "workflow_note/index.js overlay", // the note editor, a window over the page

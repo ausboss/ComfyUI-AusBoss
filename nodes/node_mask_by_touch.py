@@ -42,6 +42,7 @@ from ._mask_by_touch_helpers import (
     START_OVER,
     WORDS_FIRST,
     WORDS_MORE,
+    GRID_SIDES,
     Memory,
     grid_batches,
     grid_keep,
@@ -55,6 +56,7 @@ from ._mask_by_touch_helpers import (
     edge_mask,
     find_points,
     finish_mask,
+    gap_at,
     match_points,
     match_under,
     item_chips,
@@ -325,13 +327,25 @@ def _scope_plan(width: int, height: int) -> tuple:
     return scope_points(int(width), int(height), count)
 
 
+def _grid_sides() -> tuple:
+    """The grids a look asks about. Where SAM 3 runs on the processor alone,
+    only the coarse one: the fine one keeps every core busy for about half a
+    minute more, for a few small things."""
+    management = _model_management()
+    try:
+        on_cpu = management is not None and management.get_torch_device().type == "cpu"
+    except Exception:  # noqa: BLE001 - another ComfyUI: the usual grids
+        on_cpu = False
+    return GRID_SIDES[:1] if on_cpu else GRID_SIDES
+
+
 def _scope_queue(width: int, height: int, grid: bool = False) -> tuple:
     """Every question asked of a picture for its pieces, in asking order.
     On a grid: the grid's batches, and nothing else (a word is asked only
     when someone types it). Point by point: the first words, the first
     points, the other words, the other points."""
     if grid:
-        return tuple(("grid", batch) for batch in grid_batches())
+        return tuple(("grid", batch) for batch in grid_batches(_grid_sides()))
     points = _scope_plan(width, height)
     return (
         tuple(("word", word) for word in WORDS_FIRST)
@@ -1189,7 +1203,7 @@ class AusBossMaskByTouch:
         view = self._view(frame, key)
         grid = pieces.get("plan") == "grid"
         queue = _scope_queue(width, height, grid)
-        stage_ends = grid_stage_ends() if grid else ()
+        stage_ends = grid_stage_ends(_grid_sides()) if grid else ()
         sieve = pieces["sieve"]
         fresh = {}  # (name or None, point) -> (area, is it tidy and remembered)
         started = told = time.perf_counter()
@@ -1526,7 +1540,11 @@ class AusBossMaskByTouch:
             for item, chip in zip(items, chips):
                 raise_if_interrupted()
                 try:
-                    area, used, which = self._area(session, frame, frame_key, item, strokes)
+                    if item.kind == "fill":
+                        # Filled on what is picked so far, and kept as it is, as paint is.
+                        area, used, which = gap_at(selection, item.x, item.y, item.r), "paint", ()
+                    else:
+                        area, used, which = self._area(session, frame, frame_key, item, strokes)
                 except Exception as error:  # noqa: BLE001
                     # The subject could not be asked for (no model file, an
                     # older ComfyUI). A run of the workflow stops with the
@@ -1541,7 +1559,7 @@ class AusBossMaskByTouch:
                     item_notes.append({"ok": used != "none", "share": share, "as": used})
                     if item.kind == "all":
                         item_notes[-1]["count"] = len(which)
-                    if area is not None and item.add and item.kind != "paint" and len(things) < AREAS_MAX:
+                    if area is not None and item.add and item.kind not in ("paint", "fill") and len(things) < AREAS_MAX:
                         things.append((len(item_notes) - 1, area))
                     # A word the face did not show (SAM 3 was not sure of
                     # it) is not given out as a name either.

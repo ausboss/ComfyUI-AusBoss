@@ -674,6 +674,31 @@ class PieceTests(unittest.TestCase):
         self.assertEqual(PIECES_MAX, 120)
 
 
+class FillTests(unittest.TestCase):
+    def test_a_fill_touch_reads_its_spot_and_reach(self):
+        item = parse_touches('{"items": [{"t": "fill", "op": 1, "x": 5, "y": 6, "r": 12, "g": 2}]}').items[0]
+        self.assertEqual((item.kind, item.add, item.x, item.y, item.r, item.group), ("fill", True, 5, 6, 12.0, 2))
+
+    def test_a_hole_is_filled_and_an_open_or_picked_spot_is_not(self):
+        solid = torch.zeros(12, 12, dtype=torch.bool)
+        solid[2:10, 2:10] = True
+        solid[5, 5:7] = False
+        self.assertEqual(helpers.gap_at(solid, 5, 5, 1).nonzero().tolist(), [[5, 5], [5, 6]])
+        self.assertEqual(helpers.gap_at(solid.float(), 6, 5, 0).nonzero().tolist(), [[5, 5], [5, 6]], "a hole needs no band")
+        self.assertFalse(helpers.gap_at(solid, 0, 0, 1).any(), "open to the edge")
+        self.assertFalse(helpers.gap_at(solid, 3, 3, 1).any(), "picked already")
+
+    def test_a_notch_no_wider_than_the_band_is_filled(self):
+        solid = torch.zeros(16, 16, dtype=torch.bool)
+        solid[2:14, 2:14] = True
+        solid[10:14, 7:9] = False
+        notch = torch.zeros_like(solid)
+        notch[10:14, 7:9] = True
+        self.assertTrue(torch.equal(helpers.gap_at(solid, 7, 13, 1), notch))
+        self.assertFalse(helpers.gap_at(solid, 7, 13, 0).any(), "no band, no notch")
+        self.assertFalse(helpers.gap_at(solid, 7, 1, 3).any(), "the strip out to the edge is no notch")
+
+
 class EdgeTests(unittest.TestCase):
     def test_a_pinhole_is_closed_and_a_ring_stays_a_ring(self):
         blob = block(200, 200, 40, 40, 120, 120).float()
