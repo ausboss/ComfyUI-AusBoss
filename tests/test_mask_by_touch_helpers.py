@@ -674,6 +674,20 @@ class PieceTests(unittest.TestCase):
         self.assertEqual(PIECES_MAX, 120)
 
 
+class PinholeTests(unittest.TestCase):
+    def test_a_things_pinholes_close_and_a_real_opening_stays(self):
+        thing = torch.zeros(60, 60, dtype=torch.bool)
+        thing[5:55, 5:55] = True
+        thing[45, 20] = False
+        thing[30:32, 40:42] = False
+        thing[10:30, 10:30] = False
+        thing[10:30, 10] = True
+        closed = helpers.fill_pinholes(thing)
+        self.assertTrue(bool(closed[45, 20]) and bool(closed[30:32, 40:42].all()), "pinholes close")
+        self.assertFalse(bool(closed[15:25, 15:25].any()), "an opening of 380 pixels in a 2,100 pixel thing stays")
+        self.assertEqual(int(helpers.fill_pinholes(torch.zeros(8, 8, dtype=torch.bool)).sum()), 0)
+
+
 class FillTests(unittest.TestCase):
     def test_a_fill_touch_reads_its_spot_and_reach(self):
         item = parse_touches('{"items": [{"t": "fill", "op": 1, "x": 5, "y": 6, "r": 12, "g": 2}]}').items[0]

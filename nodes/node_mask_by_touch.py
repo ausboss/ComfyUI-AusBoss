@@ -53,6 +53,7 @@ from ._mask_by_touch_helpers import (
     box_of,
     choose_found,
     drop_specks,
+    fill_pinholes,
     edge_mask,
     find_points,
     finish_mask,
@@ -1067,7 +1068,7 @@ class AusBossMaskByTouch:
                     raw = self._sized(view, asked[0][0, level]) if float(asked[2][0]) > 0 else torch.zeros(view.work_height, view.work_width, dtype=torch.bool)
             if raw is None:
                 raw = session.ask(view.frame, [spot])
-            answer = drop_specks(raw, spot)
+            answer = fill_pinholes(drop_specks(raw, spot))
             answer = answer if bool(answer.any()) else None
             _MEMORY.put(key, answer)
         return answer
@@ -1323,7 +1324,7 @@ class AusBossMaskByTouch:
                 if not tidy:
                     # What a tap at this point gives: the same answer, tidied
                     # the same way, remembered so the tap asks nothing.
-                    answer = drop_specks(answer, view.point(point))
+                    answer = fill_pinholes(drop_specks(answer, view.point(point)))
                     _MEMORY.put((session.token, key, _tap_key(point, levels.get(point) if name is None else None)), answer)
                 sure = sieve.sure_of(name, point)
                 entry = {

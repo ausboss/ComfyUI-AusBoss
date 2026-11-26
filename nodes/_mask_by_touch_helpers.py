@@ -760,6 +760,17 @@ def _from_cells(keep: torch.Tensor, factor: int, height: int, width: int) -> tor
     return keep.repeat_interleave(factor, dim=0).repeat_interleave(factor, dim=1)[:height, :width]
 
 
+def fill_pinholes(answer: torch.Tensor) -> torch.Tensor:
+    """One thing's answer with its pinholes closed (H x W, bool): SAM 3
+    answers at a quarter of the picture's size and leaves small holes in
+    a solid thing, as in a house's chimney. A hole up to 1 % of the thing's
+    pixels is closed; a bigger opening, as between an arm and a body, stays."""
+    answer = answer.bool()
+    if not bool(answer.any()):
+        return answer
+    return fill_small_holes(answer[None].to(torch.float32))[0] >= 0.5
+
+
 def drop_specks(answer: torch.Tensor, point=None) -> torch.Tensor:
     """An answer without its stray specks (H x W, bool).
 
@@ -977,7 +988,7 @@ def tidy_matches(masks: torch.Tensor, scores) -> list:
     """What SAM 3 found for one word, tidied: [(H x W bool, sureness), ...],
     the surest first.
 
-    Each match loses its stray specks. A match that is nearly the same area
+    Each match loses its stray specks and pinholes. A match that is nearly the same area
     as a surer match of the same word is one thing found twice, and goes.
     Every use of a word's matches starts from this list, so what lights up
     for a word and what a click on it takes are the same areas.
@@ -985,7 +996,7 @@ def tidy_matches(masks: torch.Tensor, scores) -> list:
     order = sorted(range(len(scores)), key=lambda index: -float(scores[index]))
     kept, outlines = [], []
     for index in order:
-        mask = drop_specks(masks[index])
+        mask = fill_pinholes(drop_specks(masks[index]))
         if not bool(mask.any()):
             continue
         cells, size, _ = _outline(mask)
@@ -1488,6 +1499,7 @@ __all__ = [
     "choose_found",
     "clean_word",
     "drop_specks",
+    "fill_pinholes",
     "fill_small_holes",
     "find_points",
     "gap_at",
