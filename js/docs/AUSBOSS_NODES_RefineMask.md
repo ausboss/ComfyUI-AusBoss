@@ -49,7 +49,7 @@ run the workflow again. The switch is the node's optional `preview` input.
   person, pet or object you left unpainted stays as it is. `0`, the default,
   fills every hole whatever its size. It only matters while **Fill holes** is
   on.
-- **Remove specks** (`remove_specks`): Drops loose dots and bits of the mask
+- **Clear specks** (`remove_specks`): Drops loose dots and bits of the mask
   up to this size, in percent of the picture. `0.1` clears the stray dots a
   detector or a quick brush leaves; `0`, the default, keeps everything.
   Anything joined to a bigger part stays.

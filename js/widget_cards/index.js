@@ -299,7 +299,7 @@ const CARDS = {
       { widget: "fill_holes", label: "Fill holes", group: "advanced" },
       { widget: "max_hole_size", label: "Max hole size", suffix: "%", group: "advanced",
         mute: (values) => values.fill_holes !== true, muteTitle: "Used only while Fill holes is on." },
-      { widget: "remove_specks", label: "Remove specks", suffix: "%", group: "advanced" },
+      { widget: "remove_specks", label: "Clear specks", suffix: "%", group: "advanced" },
       { widget: "close_gaps", label: "Close gaps", suffix: "px", group: "advanced" },
       { widget: "smooth", label: "Smooth", suffix: "px", group: "advanced" },
       { widget: "grow_frames", label: "Grow in time", suffix: "fr", group: "advanced" },
