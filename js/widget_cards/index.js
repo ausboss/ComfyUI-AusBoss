@@ -289,8 +289,9 @@ const CARDS = {
     // value where preview now sits; it loads on, the node's default. One
     // saved by 2.x before Max hole size existed holds the card's there; it
     // loads 0, no limit, as the node ran then. detail_range and fix_threshold
-    // came later still; older saves hold the card's value there.
-    resetUnknown: { preview: true, max_hole_size: 0, detail_range: 12, fix_threshold: 0.01 },
+    // came later still, and Remove specks, Close gaps and the two time rows
+    // after them; older saves hold the card's value there.
+    resetUnknown: { preview: true, max_hole_size: 0, detail_range: 12, fix_threshold: 0.01, remove_specks: 0, close_gaps: 0, grow_frames: 0, smooth_frames: 0 },
     rows: [
       { widget: "expand", label: "Expand", suffix: "px" },
       { widget: "blur", label: "Blur" },
@@ -298,7 +299,11 @@ const CARDS = {
       { widget: "fill_holes", label: "Fill holes", group: "advanced" },
       { widget: "max_hole_size", label: "Max hole size", suffix: "%", group: "advanced",
         mute: (values) => values.fill_holes !== true, muteTitle: "Used only while Fill holes is on." },
+      { widget: "remove_specks", label: "Remove specks", suffix: "%", group: "advanced" },
+      { widget: "close_gaps", label: "Close gaps", suffix: "px", group: "advanced" },
       { widget: "smooth", label: "Smooth", suffix: "px", group: "advanced" },
+      { widget: "grow_frames", label: "Grow in time", suffix: "fr", group: "advanced" },
+      { widget: "smooth_frames", label: "Smooth in time", suffix: "fr", group: "advanced" },
       { widget: "black_point", label: "Black point", group: "advanced" },
       { widget: "white_point", label: "White point", group: "advanced" },
       { widget: "edge_refine", label: "Edge", kind: "segment", labels: { "guided filter": "guided" }, group: "advanced" },

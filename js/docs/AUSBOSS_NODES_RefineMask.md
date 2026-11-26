@@ -49,6 +49,13 @@ run the workflow again. The switch is the node's optional `preview` input.
   person, pet or object you left unpainted stays as it is. `0`, the default,
   fills every hole whatever its size. It only matters while **Fill holes** is
   on.
+- **Remove specks** (`remove_specks`): Drops loose dots and bits of the mask
+  up to this size, in percent of the picture. `0.1` clears the stray dots a
+  detector or a quick brush leaves; `0`, the default, keeps everything.
+  Anything joined to a bigger part stays.
+- **Close gaps** (`close_gaps`): Joins parts that nearly touch and closes
+  thin cracks, up to about twice this many pixels wide. Outlines with no
+  gap nearby end where they were. `0` is off.
 - **Smooth** (`smooth`): Melts staircase jaggies by this many pixels while keeping a
   hard edge — the mask is binarized, blurred, and re-binarized, so nothing
   is feathered. `0` is off. Use this on blocky segmentation output; use
@@ -58,6 +65,13 @@ run the workflow again. The switch is the node's optional `preview` input.
   become fully white; the range between rescales linearly. Raise
   `black_point` a little to clear gray haze, lower `white_point` to solidify
   the core. The defaults (`0.0` / `1.0`) change nothing.
+- **Grow in time** (`grow_frames`): For video. Each frame's mask also covers
+  where the mask is this many frames before and after, so the edge of a
+  moving thing stops flickering in and out, and a frame where the mask
+  dropped a piece gets it back. `0` is off; a single picture is left as it is.
+- **Smooth in time** (`smooth_frames`): For video. Each frame's mask is
+  averaged with this many frames before and after it, so edges change
+  gently from frame to frame. `0` is off.
 - **Edge** (`edge_refine`): `off`, **guided** (`guided filter`), or
   `matting`. Both refinements snap the mask edge to the connected
   **guide_image** and run per frame, so video batches stay interruptible:
@@ -99,8 +113,9 @@ the missing package; the rest of the node is unaffected.
 - **mask**: The refined BHW mask.
 - **mask_inverted**: `1 - mask`, for operations that target the background.
 
-Operations run in a fixed order — expand, fill holes, smooth, blur, edge
-refine, black/white point — so feathered edges are never re-hardened by a
+Operations run in a fixed order — close gaps, remove specks, expand, fill
+holes, smooth, grow in time, blur, smooth in time, edge refine, black/white
+point — so feathered edges are never re-hardened by a
 later step and the levels remap always cleans the final result.
 
 ## Technical details

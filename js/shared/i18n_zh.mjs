@@ -20,7 +20,7 @@ export const ZH = {
   "Context": "上下文", "Stay in picture": "不出画面", "Blend": "混合", "Grow": "扩大", "Blur": "模糊",
   "Target size, extend": "目标尺寸与外扩", "Extra context": "额外上下文", "Target width": "目标宽度", "Target height": "目标高度",
   "Rescale": "重新缩放", "Extend left": "向左外扩", "Extend right": "向右外扩", "Extend up": "向上外扩", "Extend down": "向下外扩",
-  "Expand": "扩张", "Fill holes": "填补孔洞", "Max hole size": "最大孔洞", "Smooth": "平滑", "Black point": "黑场", "White point": "白场",
+  "Expand": "扩张", "Fill holes": "填补孔洞", "Max hole size": "最大孔洞", "Remove specks": "去除杂点", "Close gaps": "闭合缝隙", "Grow in time": "跨帧扩张", "Smooth in time": "跨帧平滑", "Smooth": "平滑", "Black point": "黑场", "White point": "白场",
   "Detail range": "细节范围", "Fix threshold": "修正阈值",
   "Upscaler": "放大器", "Creativity": "创造力", "Colour fix": "颜色校正", "Video": "视频",
   "From": "来源", "Folder": "文件夹", "Subfolders": "子文件夹", "Order": "排序", "Run": "运行", "Picture": "图片",
