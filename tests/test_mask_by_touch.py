@@ -261,6 +261,8 @@ class TouchCase(unittest.TestCase):
         """What the node's face stores for a click on a lit piece."""
         if entry["kind"] == "name":
             return name(entry["name"], entry["x"], entry["y"])
+        if "level" in entry:
+            return {**tap(entry["x"], entry["y"]), "l": entry["level"]}
         return tap(entry["x"], entry["y"])
 
 
@@ -867,6 +869,83 @@ class PiecesTests(TouchCase):
         for index in (0, 23, 24, 119):
             entry = pieces["list"][index]
             self.assertTrue(torch.equal(self.area(self.run_node(touches(self.touch_for(entry)))), shown[index]))
+
+
+class GridTests(TouchCase):
+    """A SAM 3 that can be asked many points at once: a look starts with a
+    grid, every point answered at three sizes."""
+
+    def setUp(self):
+        super().setUp()
+        self.grid_calls = []
+        test = self
+
+        def everything(_session, frame, _key, places):
+            test.grid_calls.append(list(places))
+            height, width = int(frame.shape[1]), int(frame.shape[2])
+            logits = torch.full((len(places), 3, height, width), -5.0)
+            present = torch.full((len(places),), -1.0)
+            for index, (across, down) in enumerate(places):
+                x, y = min(width - 1, int(across * width)), min(height - 1, int(down * height))
+                holding = [answered for _name, where, answered in SCENE if float(where[y, x]) > 0]
+                if not holding:
+                    continue
+                present[index] = 1.0
+                holding.sort(key=lambda thing: float(thing.sum()))
+                for level in range(3):
+                    logits[index, level] = torch.where(holding[min(level, len(holding) - 1)] > 0, 5.0, -5.0)
+            return logits, torch.full((len(places), 3), 0.9), present
+
+        self.swap_session("can_grid", lambda _session: True)
+        self.swap_session("everything", everything)
+
+    def swap_session(self, attribute, value):
+        self.addCleanup(setattr, node_module._Session, attribute, getattr(node_module._Session, attribute))
+        setattr(node_module._Session, attribute, value)
+
+    def test_a_look_starts_with_the_grid_and_asks_no_single_point(self):
+        note = self.look()
+        self.assertEqual(asked("points"), [], "every point went in a batch")
+        self.assertEqual(len(self.grid_calls), len(node_module.grid_batches()))
+        self.assertEqual(asked("word"), list(WORDS_FIRST) + list(WORDS_MORE), "the words come after, to name things")
+        poster = [entry for entry in note["pieces"]["list"] if entry["share"] == share(POSTER)]
+        self.assertEqual(len(poster), 1)
+        self.assertEqual((poster[0]["kind"], poster[0]["level"]), ("point", poster[0]["level"]))
+        self.assertIn(poster[0]["level"], (0, 1, 2))
+        named = {entry["name"] for entry in note["pieces"]["list"] if entry["kind"] == "name"}
+        self.assertTrue({"person", "face", "eyeglasses", "cup"} <= named, "words take the place of the grid's pieces")
+
+    def test_a_tap_on_a_grid_piece_gives_exactly_that_piece_and_asks_nothing(self):
+        self.short_looks(len(node_module.grid_batches()))
+        note = self.note(self.run_node("", ask="scope"))
+        grid = [index for index, entry in enumerate(note["pieces"]["list"]) if "level" in entry]
+        self.assertGreater(len(grid), 3)
+        shown = self.pieces_of(note)
+        calls = len(self.grid_calls)
+        for index in grid:
+            out = self.run_node(touches(self.touch_for(note["pieces"]["list"][index]), key=note["key"]))
+            self.assertTrue(torch.equal(self.area(out), shown[index]))
+        self.assertEqual(len(self.grid_calls), calls)
+        self.assertEqual(asked("points"), [])
+
+    def test_a_grid_tap_that_is_not_remembered_is_asked_again_at_its_own_size(self):
+        self.short_looks(len(node_module.grid_batches()))
+        note = self.note(self.run_node("", ask="scope"))
+        shown = self.pieces_of(note)
+        for index, entry in enumerate(note["pieces"]["list"]):
+            if "level" not in entry:
+                continue
+            node_module._MEMORY.clear()
+            out = self.run_node(touches(self.touch_for(entry), key=note["key"]))
+            self.assertTrue(torch.equal(self.area(out), shown[index]), entry)
+            self.assertEqual(len(self.grid_calls[-1]), 1, "one point, asked on its own")
+        self.assertEqual(asked("points"), [])
+
+    def test_where_many_points_cannot_be_asked_at_once_they_are_asked_one_by_one(self):
+        self.swap_session("everything", lambda *_args: None)
+        note = self.look()
+        self.assertGreater(len(asked("points")), 100)
+        self.assertTrue(all("level" not in entry for entry in note["pieces"]["list"]))
 
 
 class RoundTests(TouchCase):

@@ -164,6 +164,24 @@ class TouchesTests(unittest.TestCase):
         picked = parse_touches('{"items": [{"t": "lasso", "pts": "whatever"}, {"t": "tap", "x": 1, "y": 2}]}')
         self.assertEqual([item.kind for item in picked.items], [None, "tap"])
 
+    def test_a_tap_keeps_the_size_of_its_grid_piece(self):
+        taps = parse_touches('{"items": [{"t": "tap", "x": 1, "y": 2, "l": 2}, {"t": "tap", "x": 1, "y": 2, "l": 3}, {"t": "tap", "x": 1, "y": 2, "l": true}, {"t": "tap", "x": 1, "y": 2}]}').items
+        self.assertEqual([item.level for item in taps], [2, None, None, None])
+
+    def test_the_grid_comes_in_batches_coarse_first(self):
+        batches = helpers.grid_batches((2, 4), 6)
+        self.assertEqual([len(batch) for batch in batches], [4, 6, 6, 4])
+        self.assertEqual(batches[0], ((0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)))
+        self.assertEqual(sum(len(batch) for batch in helpers.grid_batches()), 16 * 16 + 32 * 32)
+
+    def test_a_grid_answer_is_kept_when_sure_and_steady(self):
+        logits = torch.full((2, 3, 8, 8), -5.0)
+        logits[:, :, 2:6, 2:6] = 5.0
+        logits[0, 1, 0:2, :] = 0.5  # a wide band that comes and goes with the cut: not steady
+        quality = torch.tensor([[0.9, 0.9, 0.5], [0.9, 0.9, 0.9]])
+        present = torch.tensor([1.0, -1.0])
+        self.assertEqual(helpers.grid_keep(logits, quality, present).tolist(), [[True, False, False], [False, False, False]])
+
     def test_numbers_are_whole_pixels(self):
         tap = parse_touches('{"items": [{"t": "tap", "x": 10.6, "y": 3.2}]}').items[0]
         self.assertEqual((tap.x, tap.y, tap.add), (11, 3, True), "op left out adds")

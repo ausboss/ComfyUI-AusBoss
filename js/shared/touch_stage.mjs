@@ -420,6 +420,8 @@ async function loadPieces(entry, pieces) {
       return {
         x: Math.round(Number(piece.x)),
         y: Math.round(Number(piece.y)),
+        // A grid piece: which of SAM 3's three sizes at its point it is.
+        level: !name && Number.isInteger(piece.level) ? piece.level : undefined,
         share,
         kind: name ? "name" : "point",
         name,
@@ -1935,6 +1937,9 @@ async function takeNote(face, note, { restored = false, interim = false } = {}) 
     entry.words = [Number(words[0]) || 0, Number(words[1]) || 0];
     entry.wordsDone = entry.words[1] > 0 && entry.words[0] >= entry.words[1];
   }
+  // A grid look: once its grid is asked, everything that lights up is lit,
+  // and the words only name things.
+  if (note.pieces?.grid === true) entry.gridDone = true;
   const jobs = [];
   if (!entry.image || entry.file !== note.picture.filename) {
     jobs.push(loadImage(viewUrl(note.picture, note.key)).then((image) => {
@@ -2070,7 +2075,7 @@ function pixelOf(pic, point) {
 function settled(pic, candidate, op) {
   const one = (piece) => {
     const entry = pic.pieces.list[piece];
-    if (entry.kind !== "name") return { t: "tap", op, x: entry.x, y: entry.y };
+    if (entry.kind !== "name") return entry.level === undefined ? { t: "tap", op, x: entry.x, y: entry.y } : { t: "tap", op, x: entry.x, y: entry.y, l: entry.level };
     // A word that was not shown stays unsaid: the pick carries it, marked quiet.
     return entry.label ? { t: "name", op, w: entry.name, x: entry.x, y: entry.y } : { t: "name", op, w: entry.name, x: entry.x, y: entry.y, q: 1 };
   };
@@ -2153,8 +2158,9 @@ function swapTo(face, next) {
 // thing at its spot (wheel up) or the next smaller one (wheel down): the
 // window, then the house. Over anything else that lights up, it steps what
 // is lit the same way, and a click takes that. It stops at the biggest and
-// the smallest. Where nothing lights up the wheel zooms the graph as over any
-// node, and Ctrl + wheel (a pinch) and a sideways swipe always do.
+// the smallest. Over a thing that is picked already it does nothing. Where
+// there is no thing at all the wheel zooms the graph as over any node, and
+// Ctrl + wheel (a pinch) and a sideways swipe always do.
 
 // How far the wheel turns for one step: one notch of a mouse wheel; a
 // trackpad's small turns add up to it.
@@ -2198,6 +2204,12 @@ function onWheel(face, event) {
   const lit = onPick ? null : wheelPieces(face, point);
   if (!onPick && !lit) {
     face.wheelTurn = 0;
+    // Over a thing that is picked already the wheel has nothing to step,
+    // and still does not zoom the graph out from under the pointer.
+    if (face.pic.pieces && point && candidatesAt(face.pic.pieces.planes, pixelOf(face.pic, point)).length) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
     return;
   }
   // The wheel is the picture's here, even at either end: the graph does not
@@ -2457,6 +2469,7 @@ function pickAt(face, x, y, op) {
   const current = lit >= 0 ? pieces.indexOf(lit) : candidates.indexOf(spot);
   if (current >= 0) pick(face, candidates, current, op);
   else if (op === 0) setNote(face, "No whole thing to take away here. Erase rubs it out with the brush.", { life: 2800 });
+  else if (face.raw?.[pixelOf(pic, [x, y])] >= 0.5) setNote(face, "This is picked already. Ctrl-click takes it away.", { life: 2400 });
 }
 
 // ---- a click that waits for the first look --------------------------------
@@ -2494,7 +2507,7 @@ function namedAt(pic, x, y) {
 
 // Whether the looks so far are all a click on this picture gets.
 function lookedEnough(pic) {
-  if (pic.scoped || pic.wordsDone || pic.scopeAsks >= SCOPE_ROUNDS) return true;
+  if (pic.scoped || pic.wordsDone || pic.gridDone || pic.scopeAsks >= SCOPE_ROUNDS) return true;
   return !pic.words && (pic.looks ?? 0) >= PENDING_LOOKS;
 }
 

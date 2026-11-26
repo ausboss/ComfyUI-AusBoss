@@ -751,6 +751,8 @@ test("a chip gets a number the moment something joins it", () => {
 
 test("the chip a touch is in is kept, and only for a touch that adds", () => {
   assert.deepEqual(cleanItem({ t: "tap", op: 1, x: 1, y: 2, g: 3 }), { t: "tap", op: 1, x: 1, y: 2, g: 3 });
+  assert.deepEqual(cleanItem({ t: "tap", op: 1, x: 1, y: 2, l: 2 }), { t: "tap", op: 1, x: 1, y: 2, l: 2 }, "a grid piece's size stays");
+  assert.deepEqual(cleanItem({ t: "tap", op: 1, x: 1, y: 2, l: 3 }), { t: "tap", op: 1, x: 1, y: 2 });
   assert.deepEqual(cleanItem({ t: "name", op: 1, w: "cup", x: 1, y: 2, q: 1, g: 3 }), { t: "name", op: 1, w: "cup", x: 1, y: 2, q: 1, g: 3 });
   assert.deepEqual(cleanItem({ t: "all", op: 1, w: "cup", g: 3 }), { t: "all", op: 1, w: "cup", g: 3 });
   assert.deepEqual(cleanItem({ t: "subject", op: 1, g: 3 }), { t: "subject", op: 1, g: 3 });

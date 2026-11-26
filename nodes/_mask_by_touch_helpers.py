@@ -119,6 +119,16 @@ PIECE_MAX_SHARE = 0.9
 # Measured on 22 pictures: of 39 named pieces over 40% of a picture, the 15
 # right ones were all 0.958 sure or more, the 24 wrong ones all 0.898 or less.
 BIG_NAME_SURE = 0.95
+# A look first asks SAM 3 about a grid of points, GRID_SIDES points along
+# each side (the coarse grid first, so things light up soon), GRID_BATCH
+# points at a time. Each point is answered at three sizes: a small part, a
+# bigger part, the whole thing. An answer is kept when SAM 3 rates it
+# GRID_SURE or better and it hardly changes when its edge is moved
+# (GRID_STEADY: the share of it that stays when the cut moves inward).
+GRID_SIDES = (16, 32)
+GRID_BATCH = 64
+GRID_SURE = 0.7
+GRID_STEADY = 0.85
 # Two answers that share this much of their joint area are one piece.
 PIECE_SAME = 0.8
 # Pieces are told apart on a grid about this many cells along the long side.
@@ -188,6 +198,7 @@ class Item:
     quiet: bool = False
     soft: float = 0.0
     group: int = 0
+    level: int | None = None
 
 
 @dataclass(frozen=True)
@@ -306,7 +317,10 @@ def _plain_item(entry) -> Item:
     if kind in ("subject", "background"):  # the picture's main subject, or everything but it: no point, no word
         return Item(kind, add)
     if kind == "tap":
-        return Item("tap", add, _whole(entry.get("x")), _whole(entry.get("y")))
+        # `l`: which of SAM 3's three sizes at the point a grid piece was.
+        level = entry.get("l")
+        level = level if isinstance(level, int) and not isinstance(level, bool) and 0 <= level <= 2 else None
+        return Item("tap", add, _whole(entry.get("x")), _whole(entry.get("y")), level=level)
     if kind in ("name", "all"):
         word = entry.get("w")
         if not isinstance(word, str):
@@ -1068,6 +1082,27 @@ def box_of(mask: torch.Tensor) -> list:
 
 
 @functools.lru_cache(maxsize=16)
+def grid_batches(sides=GRID_SIDES, batch: int = GRID_BATCH) -> tuple:
+    """The grid's points as places from 0 to 1 across and down the picture,
+    in batches to ask at once: every grid in turn, the coarse one first."""
+    batches = []
+    for side in sides:
+        steps = [(index + 0.5) / side for index in range(side)]
+        points = [(x, y) for y in steps for x in steps]
+        batches.extend(tuple(points[start:start + batch]) for start in range(0, len(points), batch))
+    return tuple(batches)
+
+
+def grid_keep(logits: torch.Tensor, quality: torch.Tensor, present: torch.Tensor) -> torch.Tensor:
+    """Which answers of a grid batch are worth offering as pieces (N x 3).
+
+    `logits` is N x 3 x h x w (SAM 3's three sizes at each point), `quality`
+    N x 3 (how good SAM 3 rates each), `present` N (above 0: SAM 3 sees a
+    thing at the point at all)."""
+    steady = (logits > 1.0).flatten(2).sum(2) / (logits > -1.0).flatten(2).sum(2).clamp(min=1)
+    return (present.reshape(-1, 1) > 0) & (quality > GRID_SURE) & (steady > GRID_STEADY)
+
+
 def scope_points(width: int, height: int, count: int) -> tuple:
     """About `count` points over the picture, in the order to ask them.
 

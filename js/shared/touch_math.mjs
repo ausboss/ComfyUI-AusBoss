@@ -122,7 +122,10 @@ export function cleanItem(raw) {
   const op = raw.op === 0 ? 0 : 1;
   if (raw.t === "tap") {
     if (!finite(raw.x) || !finite(raw.y)) return null;
-    return withGroup({ t: "tap", op, x: Math.round(raw.x), y: Math.round(raw.y) }, raw);
+    const item = { t: "tap", op, x: Math.round(raw.x), y: Math.round(raw.y) };
+    // `l`: which of SAM 3's three sizes at its point a grid piece was.
+    if (Number.isInteger(raw.l) && raw.l >= 0 && raw.l <= 2) item.l = raw.l;
+    return withGroup(item, raw);
   }
   // The picture's main subject, or everything but it: no point and no word.
   if (raw.t === "subject" || raw.t === "background") return withGroup({ t: raw.t, op }, raw);
