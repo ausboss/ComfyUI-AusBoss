@@ -287,6 +287,51 @@ _NO_ORIGINAL_NOTE = (
 )
 
 
+_SEAMLESS_HINT = (
+    "Stitch Inpaint: seamless_edges needs OpenCV (the opencv-python package); "
+    "pasting without it."
+)
+# Room left around the crop for OpenCV's solver, which fails on a paste
+# mask that touches the picture's edge.
+_SEAMLESS_PAD = 2
+
+
+def seamless_patch(patch: torch.Tensor, region: torch.Tensor, alpha: torch.Tensor) -> torch.Tensor:
+    """``patch`` with its colours solved to meet ``region`` along the paste edge.
+
+    A Poisson blend (OpenCV's seamlessClone): inside the paste mask the
+    patch keeps its own detail, while its colour and brightness bend so
+    they match the picture right at the mask's edge, and a seam with a
+    tone step disappears. Only the colours change; any see-through channel
+    is kept. The caller still blends the result with the feathered mask, so
+    pixels outside it stay bit-identical. Without OpenCV the patch comes
+    back unchanged and the console says so once.
+    """
+    try:
+        import cv2
+    except ImportError:
+        warn_once(_SEAMLESS_HINT, _warned)
+        return patch
+    pad = _SEAMLESS_PAD
+    out = patch.clone()
+    for index in range(patch.shape[0]):
+        inside = alpha[min(index, alpha.shape[0] - 1)] > 0
+        mask = inside.cpu().numpy().astype(np.uint8) * 255
+        if not mask.any():
+            continue
+        to_bytes = lambda image: (image[..., :3].clamp(0.0, 1.0).cpu().numpy() * 255.0).round().astype(np.uint8)
+        source = cv2.copyMakeBorder(to_bytes(patch[index]), pad, pad, pad, pad, cv2.BORDER_REFLECT)
+        target = cv2.copyMakeBorder(to_bytes(region[min(index, region.shape[0] - 1)]), pad, pad, pad, pad, cv2.BORDER_REFLECT)
+        mask = cv2.copyMakeBorder(mask, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+        x, y, width, height = cv2.boundingRect(mask)
+        # seamlessClone centres the mask's bounding box on this point; its
+        # own centre keeps the patch exactly where it lies.
+        solved = cv2.seamlessClone(source, target, mask, (x + width // 2, y + height // 2), cv2.NORMAL_CLONE)
+        solved = torch.from_numpy(solved[pad:-pad, pad:-pad].astype(np.float32) / 255.0)
+        out[index, ..., :3] = solved.to(device=out.device, dtype=out.dtype)
+    return out
+
+
 def _foreground_estimator():
     """pymatting's multi-level foreground estimator, or None when absent."""
     try:
@@ -637,6 +682,7 @@ def apply_stitch(
     fix_edge_halo: bool = False,
     color_match: float = 0.0,
     seam: str = SEAM_CLASSIC,
+    seamless: bool = False,
 ) -> torch.Tensor:
     """Blend the inpainted crop back and return the original-size image.
 
@@ -671,6 +717,10 @@ def apply_stitch(
     colour as painted. ``fix_edge_halo`` does not apply. A Crop For Inpaint
     stitcher has no such edge and is stitched the classic way, with a
     one-time console note.
+
+    ``seamless`` (classic only) runs :func:`seamless_patch` last, so the
+    patch's colours meet the picture along the paste edge before the
+    feathered blend; the zero-blend guarantee holds as before.
     """
     if not isinstance(stitcher, dict) or stitcher.get("kind") != STITCHER_KIND:
         raise ValueError(
@@ -809,6 +859,8 @@ def apply_stitch(
         patch = torch.cat([spread_edge_colors(patch[..., :3], alpha), patch[..., 3:]], dim=-1)
     weights = alpha.unsqueeze(-1)
     region = out[:, cy : cy + ch, cx : cx + cw, :]
+    if seamless:
+        patch = seamless_patch(patch, region, alpha)
     # canvas + blend * (inpainted - canvas): identical input reproduces the
     # canvas bitwise; the where-guard pins the zero-blend region regardless
     # of what the sampler returned.
@@ -2011,6 +2063,7 @@ __all__ = [
     "blend_in_weight",
     "seam_plan",
     "seam_ramps",
+    "seamless_patch",
     "build_canvas_stitcher",
     "build_transform_stitcher",
     "paste_on_original",

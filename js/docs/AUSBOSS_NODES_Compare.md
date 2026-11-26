@@ -27,6 +27,10 @@ picks what the panel does, and its marker slides to your choice:
 - **Erase**: mix the two pictures by hand. One picture is on top; paint on
   it and it rubs away, so the other one shows through. Then save the mix.
   See **Erase** below.
+- **Diff**: show only what changed. B turns dim gray and every pixel that
+  differs from A lights up in teal, brighter the more it changed, so a
+  small change is easy to spot. The caption says how much of the picture
+  changed. When B is a different size, it is stretched to A's size first.
 
 A picture with see-through parts shows them over a checkerboard, as an
 editor does.

@@ -1305,7 +1305,8 @@
       "color_match",
       "seam",
       "paste_onto",
-      "follow_changes"
+      "follow_changes",
+      "seamless_edges"
     ],
     "outputs": [
       [
