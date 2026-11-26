@@ -12,6 +12,7 @@ import { brushAdjusts, brushFlips, brushKey, brushWords, toolKey } from "./brush
 import { keepKeyInField } from "./canvas_passthrough.mjs";
 import { makeScrubInput } from "./scrub_input.mjs";
 import { makeSlideSwitch } from "./slide_switch.mjs";
+import { diffOverlay } from "./compare.mjs";
 import { extendStroke } from "./touch_math.mjs";
 import {
   CHECKER,
@@ -53,6 +54,9 @@ const SOFT_PROPERTY = "ausboss_compare_soft";
 const TOP_PROPERTY = "ausboss_compare_top";
 const LAYERS_PROPERTY = "ausboss_compare_layers";
 const NAME_PROPERTY = "ausboss_compare_name";
+const DIFF_PROPERTY = "ausboss_compare_erase_diff";
+// The Diff overlay is worked out at most this big on its longest side.
+const DIFF_SIDE = 2048;
 // A floppy disk, drawn here: the corner cut off, the label, the shutter.
 const SAVE_ICON = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">'
   + '<path d="M2.5 2.5h8.4l2.6 2.6v8.4h-11z"/><path d="M5.2 2.7v3.3h4.6V2.7"/><path d="M4.9 13.3V9.6h6.2v3.7"/></svg>';
@@ -195,6 +199,24 @@ function setProperty(er, name, value) {
   er.node.properties[name] = value;
 }
 
+// Where A and B differ, as a teal layer at the picture's shape. Worked out
+// once per pair of pictures, the first time Diff is on.
+function diffLayer(er) {
+  if (er.diffFor === er.picturesVersion) return er.diff;
+  const scale = Math.min(1, DIFF_SIDE / Math.max(er.width, er.height));
+  const width = Math.max(1, Math.round(er.width * scale));
+  const height = Math.max(1, Math.round(er.height * scale));
+  const read = (image) => {
+    const ctx = sized(er.diffRead, width, height);
+    ctx.drawImage(image, 0, 0, width, height);
+    return ctx.getImageData(0, 0, width, height).data;
+  };
+  const pixels = diffOverlay(read(er.imageA), read(er.imageB));
+  sized(er.diff, width, height).putImageData(new ImageData(pixels, width, height), 0, 0);
+  er.diffFor = er.picturesVersion;
+  return er.diff;
+}
+
 // The mask from every kept stroke, drawn afresh.
 function rebuildMask(er) {
   const scale = er.maskScale = previewScale(er.width, er.height);
@@ -304,6 +326,18 @@ function draw(er) {
   ctx.drawImage(under, fit.left, fit.top, width, height);
   ctx.drawImage(er.cut, fit.left, fit.top);
 
+  // Diff on: what still differs from the picture on top, lit in teal. Paint
+  // over a spot and its glow goes, since you have taken the other picture
+  // there; paint it back and the glow returns.
+  if (er.node.properties?.[DIFF_PROPERTY] === true) {
+    const glow = sized(er.glow, width, height);
+    glow.globalCompositeOperation = "copy";
+    glow.drawImage(diffLayer(er), 0, 0, width, height);
+    glow.globalCompositeOperation = "destination-out";
+    glow.drawImage(mask, 0, 0, width, height);
+    ctx.drawImage(er.glow, fit.left, fit.top);
+  }
+
   // The brush around the pointer: its shape as a tint (the solid middle and
   // the soft edge), and a ring at its full size. While a stroke is drawn
   // only the ring stays, so the paint is not hidden.
@@ -399,6 +433,7 @@ function syncTools(er) {
   er.topSwitch.set(top);
   const layers = er.node.properties?.[LAYERS_PROPERTY] === true;
   er.layersSwitch.set(layers ? "on" : "off");
+  er.diffSwitch.set(er.node.properties?.[DIFF_PROPERTY] === true ? "on" : "off");
   const aligned = Boolean(er.refs?.aligned);
   er.alignButton.disabled = !ready || er.aligning;
   er.alignButton.textContent = er.aligning ? "Aligning" : "Align";
@@ -777,6 +812,10 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
     live: document.createElement("canvas"),
     cut: document.createElement("canvas"),
     dab: document.createElement("canvas"),
+    diff: document.createElement("canvas"),
+    diffRead: document.createElement("canvas"),
+    glow: document.createElement("canvas"),
+    diffFor: -1,
     dabKey: "",
     maskScale: 1,
     refs: null, picturesVersion: 0, width: 0, height: 0, fit: null,
@@ -879,6 +918,21 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
     },
   });
   const topField = labelled("On top", TOP_HELP, er.topSwitch.root).wrap;
+  const DIFF_HELP = "On: what still differs between the two pictures glows teal. Paint over a glowing spot to take the other picture there, and the glow goes. Saving never includes the glow.";
+  er.diffSwitch = makeSlideSwitch({
+    label: "Show what differs",
+    offLeft: true,
+    options: [{ value: "off", label: "off", title: DIFF_HELP }, { value: "on", label: "on", title: DIFF_HELP }],
+    value: "off",
+    signal,
+    onChange: (value) => {
+      setProperty(er, DIFF_PROPERTY, value === "on");
+      notifyAusbossChange();
+      syncTools(er);
+      schedule(er);
+    },
+  });
+  const diffField = labelled("Diff", DIFF_HELP, er.diffSwitch.root).wrap;
   // Align, Undo and Clear stay together at the right end, also on a second line.
   const steps = document.createElement("div");
   steps.className = "ausboss-compare-steps";
@@ -900,7 +954,7 @@ export function makeEraser({ node, root, stage, imageA, imageB, signal, onSaved,
   });
   er.alignButton = click(compactAction("Align", ""), () => align(er));
   steps.append(er.alignButton, er.undoButton, er.clearButton);
-  er.bar.append(er.kindSwitch.root, sizeField, softField, topField, steps);
+  er.bar.append(er.kindSwitch.root, sizeField, softField, topField, diffField, steps);
 
   // The save row under the picture: the name, the layers choice, and Save
   // at the right end, where the eye ends up.

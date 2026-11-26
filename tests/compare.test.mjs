@@ -11,6 +11,7 @@ import {
   compareSizeLabel,
   compareSwitchValue,
   diffLabel,
+  diffOverlay,
   diffPixels,
   findCompareImages,
   findComparePairs,
@@ -282,4 +283,13 @@ test("diff caption reads as a share of the picture", () => {
   assert.equal(diffLabel(0.0004), "<0.1% changed");
   assert.equal(diffLabel(0.0345), "3.5% changed");
   assert.equal(diffLabel(0.4), "40% changed");
+});
+
+test("erase's diff overlay is clear where the pictures match", () => {
+  const a = new Uint8ClampedArray([50, 50, 50, 255, 0, 0, 0, 255, 100, 100, 100, 255]);
+  const b = new Uint8ClampedArray([55, 50, 50, 255, 255, 255, 255, 255, 120, 100, 100, 255]);
+  const out = diffOverlay(a, b);
+  assert.deepEqual([...out.slice(0, 4)], [0, 0, 0, 0], "a change under the threshold stays clear");
+  assert.deepEqual([...out.slice(4, 8)], [69, 214, 203, 178], "a full change glows at the overlay's strength");
+  assert.ok(out[11] > 0 && out[11] < 178, "a small change glows partly");
 });

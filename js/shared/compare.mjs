@@ -237,3 +237,21 @@ export function diffLabel(changed) {
   const percent = changed * 100;
   return `${percent < 0.1 ? "<0.1" : percent.toFixed(percent < 10 ? 1 : 0)}% changed`;
 }
+
+// Erase's Diff overlay: teal over every pixel where A and B differ, more
+// opaque the more it changed, and clear where they match. Same threshold
+// and gain as the Diff view, so both light up the same places.
+export const DIFF_OVERLAY_ALPHA = 0.7;
+
+export function diffOverlay(a, b) {
+  const out = new Uint8ClampedArray(a.length);
+  for (let i = 0; i < a.length; i += 4) {
+    const delta = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+    if (delta <= DIFF_THRESHOLD) continue;
+    out[i] = DIFF_INK[0];
+    out[i + 1] = DIFF_INK[1];
+    out[i + 2] = DIFF_INK[2];
+    out[i + 3] = 255 * DIFF_OVERLAY_ALPHA * Math.min(1, (delta * DIFF_GAIN) / 255);
+  }
+  return out;
+}

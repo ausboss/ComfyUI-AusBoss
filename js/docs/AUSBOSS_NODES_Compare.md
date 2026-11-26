@@ -74,6 +74,11 @@ Pick **Erase** on the switch. A row of tools opens above the picture:
   the unit, to change the value. Click the number to type one.
 - **On top: A | B** is the picture you start from. Pick the other and it
   goes on top instead. Your paint stays where it is.
+- **Diff: off | on** lights up in teal what still differs between the two
+  pictures, so you can see where to paint. Paint over a glowing spot and
+  the glow goes, since that spot now shows the other picture; paint it
+  back and the glow returns. The glow is only on screen: Save and Copy
+  never include it.
 - **ALIGN** lines B up with A. Edit models often draw the picture a few
   pixels to the side or a little zoomed in, so the edges of your paint
   show a step. Click it and B is moved back over A; Save and Copy use the
