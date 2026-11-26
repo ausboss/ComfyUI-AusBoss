@@ -46,6 +46,12 @@ The node takes the most likely one and shows its name with two arrows, like
 **‹ jacket · 1 of 3 ›**. Press an arrow to swap the pick for the next thing
 at that spot.
 
+- Or turn the mouse wheel with the pointer on the pick: **up** takes the
+  next bigger thing at that spot (the window, then the house), **down** the
+  next smaller one. It stops at the biggest and the smallest. This works on
+  the pick the arrows belong to; anywhere else the wheel zooms the graph as
+  usual, and Ctrl + wheel always zooms.
+
 - A stroke over a thing works too, and takes the thing the stroke lies in.
   A stroke across two things, like both shoes, takes both.
 - Did the thing not light up at all? Type its name into the field under the

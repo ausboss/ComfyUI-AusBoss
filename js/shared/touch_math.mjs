@@ -964,6 +964,20 @@ export function pieceRanks(list, sizes, pixels, overlaps = null) {
   return ranks;
 }
 
+// The candidate the wheel steps to from the current one, or -1 for none.
+// `up` is bigger. Candidates without a size (this spot, the paint) are
+// left to the arrows.
+export function wheelTarget(candidates, current, up) {
+  const sized = candidates
+    .map((candidate, index) => ({ index, size: candidate.size ?? 0 }))
+    .filter((entry) => entry.size > 0)
+    .sort((a, b) => a.size - b.size || a.index - b.index);
+  const at = sized.findIndex((entry) => entry.index === current);
+  if (at < 0) return up && sized.length ? sized[0].index : -1;
+  const next = sized[at + (up ? 1 : -1)];
+  return next ? next.index : -1;
+}
+
 // Every piece that covers pixel `index`, in the order they are offered.
 export function candidatesAt(planes, index, ranks) {
   const found = [];

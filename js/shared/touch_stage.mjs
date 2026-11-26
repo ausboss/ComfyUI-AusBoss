@@ -46,6 +46,7 @@ import {
   brushStroke,
   candidatesAt,
   chipGroups,
+  wheelTarget,
   chipLabel,
   cleanWord,
   composeEdge,
@@ -1210,7 +1211,7 @@ function syncLine(face) {
     // A pick that takes away says so, with the sign of its button.
     readout.textContent = `${choice.op ? "" : "\u2212 "}${choice.candidates[choice.current].label} · ${choice.current + 1} of ${choice.candidates.length}`;
     readout.classList.remove("quiet", "warn");
-    readout.title = "The arrows swap this pick for the next thing it could mean.";
+    readout.title = "The arrows swap this pick for the next thing it could mean. The wheel over the pick steps to a bigger or smaller thing.";
     return;
   }
   let only = null;
@@ -2066,8 +2067,13 @@ function settled(pic, candidate, op) {
     return entry.label ? { t: "name", op, w: entry.name, x: entry.x, y: entry.y } : { t: "name", op, w: entry.name, x: entry.x, y: entry.y, q: 1 };
   };
   const called = (piece) => pic.pieces.list[piece]?.label || "thing";
-  if (candidate.kind === "piece") return { label: called(candidate.piece), items: [one(candidate.piece)] };
-  if (candidate.kind === "pair") return { label: candidate.pieces.map(called).join(" + "), items: candidate.pieces.map(one) };
+  // How big the thing is, so the wheel can step to a bigger or smaller one.
+  // Only things that were found have a size.
+  const size = (piece) => pic.pieces.sizes?.[piece] ?? 0;
+  if (candidate.kind === "piece") return { label: called(candidate.piece), items: [one(candidate.piece)], size: size(candidate.piece) };
+  if (candidate.kind === "pair") {
+    return { label: candidate.pieces.map(called).join(" + "), items: candidate.pieces.map(one), size: candidate.pieces.reduce((sum, piece) => sum + size(piece), 0) };
+  }
   if (candidate.kind === "spot") return { label: "this spot", items: [{ t: "tap", op, x: candidate.x, y: candidate.y }] };
   return { label: candidate.item.t === "find" ? "what the stroke finds" : "your paint", items: [{ ...candidate.item, op }] };
 }
@@ -2087,6 +2093,7 @@ function pick(face, list, current, op) {
   face.rim = rim;
   face.choice = candidates.length > 1 ? { candidates, current, start, count: items.length, op, pic } : null;
   syncReadout(face);
+  tellWheel(face);
   return true;
 }
 
@@ -2103,9 +2110,15 @@ function choiceLive(face) {
 // Swap a pick for the next (or the one before) of its candidates: the newest
 // pick, or the one whose chip was opened. The touches after it stay.
 function swap(face, step) {
-  const choice = face.choice;
   if (!choiceLive(face)) return;
-  const next = (choice.current + step + choice.candidates.length) % choice.candidates.length;
+  const count = face.choice.candidates.length;
+  swapTo(face, (face.choice.current + step + count) % count);
+}
+
+// Swap the pick for candidate `next` of its choice.
+function swapTo(face, next) {
+  const choice = face.choice;
+  if (!choiceLive(face) || next === choice.current) return;
   // The pick keeps its chip, so what was painted onto it stays with it.
   const items = placed(face, choice.candidates[next].items, face.items.slice(choice.start, choice.start + choice.count));
   const kept = face.items.slice(0, choice.start);
@@ -2124,6 +2137,62 @@ function swap(face, step) {
   face.choice = { ...choice, current: next, count: items.length, stepped: true, last: choice.current };
   syncReadout(face);
   syncTools(face);
+}
+
+// ---- the wheel over a pick ----------------------------------------------
+//
+// Over the pick the arrows belong to, the wheel steps it to the next bigger
+// thing at its spot (wheel up) or the next smaller one (wheel down): the
+// window, then the house. It stops at the biggest and the smallest. Anywhere
+// else the wheel zooms the graph as over any node, and Ctrl + wheel (a pinch)
+// always does.
+
+// How far the wheel turns for one step: one notch of a mouse wheel; a
+// trackpad's small turns add up to it.
+const WHEEL_STEP = 50;
+
+// Whether the pointer is on the pick the arrows belong to.
+function onChoice(face, point) {
+  const pic = face.pic;
+  if (!point || !choiceLive(face)) return false;
+  const at = pixelOf(pic, point);
+  const areas = face.choice.candidates[face.choice.current].items.map((item) => itemArea(pic, item)).filter(Boolean);
+  if (!areas.length) return face.raw?.[at] >= 0.5;
+  return areas.some((area) => area[at] >= 0.5);
+}
+
+function onWheel(face, event) {
+  if (event.ctrlKey || event.metaKey || !face.pic || face.stroke || face.adjust) return;
+  const point = pointOf(face, event);
+  if (!onChoice(face, point)) {
+    face.wheelTurn = 0;
+    return;
+  }
+  // The wheel is the pick's here, even at either end: the graph does not
+  // start to zoom in the middle of a turn.
+  event.preventDefault();
+  event.stopPropagation();
+  const lines = event.deltaMode === 1 ? WHEEL_STEP : event.deltaMode === 2 ? WHEEL_STEP * 10 : 1;
+  face.wheelTurn = (face.wheelTurn ?? 0) + event.deltaY * lines;
+  if (Math.abs(face.wheelTurn) < WHEEL_STEP) return;
+  const up = face.wheelTurn < 0;
+  face.wheelTurn = 0;
+  const next = wheelTarget(face.choice.candidates, face.choice.current, up);
+  if (next < 0) {
+    setNote(face, up ? "This is the biggest thing here." : "This is the smallest thing here.", { life: 1400 });
+    return;
+  }
+  swapTo(face, next);
+}
+
+// Says once per node what the wheel does, the first time it can step a pick.
+function tellWheel(face) {
+  const choice = face.choice;
+  if (face.wheelTold || !choice) return;
+  const steps = wheelTarget(choice.candidates, choice.current, true) >= 0 || wheelTarget(choice.candidates, choice.current, false) >= 0;
+  if (!steps) return;
+  face.wheelTold = true;
+  setNote(face, "Turn the wheel over it: up for the bigger thing here, down for smaller.", { life: 4000 });
 }
 
 // Everything a stroke in Pick could mean: the named thing it lies in, a pair
@@ -2168,6 +2237,7 @@ function openChoice(face, index) {
   face.choice = candidates.length < 2 || current < 0
     ? null
     : { candidates, current, start: index, count: 1, op: item.op, pic: face.pic, reopened: true, stepped: false };
+  tellWheel(face);
 }
 
 function setHover(face, piece, away = false) {
@@ -2678,6 +2748,12 @@ function installPointer(face, signal) {
     drawInk(face);
   }, { signal });
   frame.addEventListener("pointerup", (event) => { finishStroke(face, event, false); finishAdjust(face, event, false); }, { signal });
+  // On the window, in the capture phase: Nodes 2.0 takes the wheel on its
+  // way down to the node to zoom the graph, so a listener on the picture
+  // itself never hears it there. Only a turn over this picture is looked at.
+  window.addEventListener("wheel", (event) => {
+    if (frame.contains(event.target)) onWheel(face, event);
+  }, { signal, passive: false, capture: true });
   frame.addEventListener("pointercancel", (event) => { finishStroke(face, event, true); finishAdjust(face, event, true); }, { signal });
   // The keys work while the pointer is anywhere on the node's panel: they
   // are listened to from when it comes onto the panel until it is off it.

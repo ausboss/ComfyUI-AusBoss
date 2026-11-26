@@ -60,7 +60,7 @@ import {
   thinStroke,
   touchFits,
 } from "../js/shared/touch_math.mjs";
-import { OUT_OF_MEMORY, goesBehind as goesBehindAgain, piecesHolding, stopMessage, typedName } from "../js/shared/touch_math.mjs";
+import { OUT_OF_MEMORY, goesBehind as goesBehindAgain, piecesHolding, stopMessage, typedName, wheelTarget } from "../js/shared/touch_math.mjs";
 import {
   GROUP_MAX,
   areaKey,
@@ -1138,4 +1138,21 @@ test("a full graphics card is said in one plain line, anything else as it came",
   assert.equal(stopMessage("torch.OutOfMemoryError: CUDA"), OUT_OF_MEMORY);
   assert.equal(stopMessage("Nothing is picked on this picture."), "Nothing is picked on this picture.");
   assert.equal(stopMessage(null), "");
+});
+
+test("the wheel steps a pick to the next bigger or smaller thing and stops at the ends", () => {
+  // As a click on a window offers them: the window, the house, this spot.
+  const candidates = [{ size: 400 }, { size: 9000 }, { size: undefined }];
+  assert.equal(wheelTarget(candidates, 0, true), 1, "window, wheel up: the house");
+  assert.equal(wheelTarget(candidates, 1, false), 0, "house, wheel down: the window");
+  assert.equal(wheelTarget(candidates, 1, true), -1, "nothing bigger than the house");
+  assert.equal(wheelTarget(candidates, 0, false), -1, "nothing smaller than the window");
+  // Offered out of size order (a part behind its whole): the wheel goes by size.
+  const shuffled = [{ size: 9000 }, { size: 400 }, { size: 2000 }];
+  assert.equal(wheelTarget(shuffled, 1, true), 2);
+  assert.equal(wheelTarget(shuffled, 2, true), 0);
+  assert.equal(wheelTarget(shuffled, 0, false), 2);
+  // From "this spot", which has no size, wheel up starts at the smallest.
+  assert.equal(wheelTarget(candidates, 2, true), 0);
+  assert.equal(wheelTarget(candidates, 2, false), -1);
 });
