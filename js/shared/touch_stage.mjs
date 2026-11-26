@@ -396,6 +396,10 @@ function readSelection(rgba) {
   return mask;
 }
 
+// The tap a piece stands for: its pixel, and for a grid piece its size too,
+// so a plain tap on the same pixel is never taken for it.
+const seedKey = (x, y, level) => (level === undefined ? `${x},${y}` : `${x},${y},${level}`);
+
 const isFile = (file) => file && typeof file === "object" && typeof file.filename === "string" && file.filename !== "";
 
 function validNote(note) {
@@ -447,7 +451,7 @@ async function loadPieces(entry, pieces) {
   entry.nameSeeds = new Map();
   list.forEach((piece, index) => {
     if (piece.kind === "name") entry.nameSeeds.set(`${piece.name}|${piece.x},${piece.y}`, index);
-    else entry.seeds.set(`${piece.x},${piece.y}`, index);
+    else entry.seeds.set(seedKey(piece.x, piece.y, piece.level), index);
   });
   entry.piecesTag = tag;
   entry.scoped = pieces.more !== true;
@@ -460,7 +464,7 @@ async function loadPieces(entry, pieces) {
 // thing, and a tap elsewhere, are SAM 3's to answer.
 function localMask(pic, item) {
   if (item.t === "tap") {
-    const piece = pic.seeds.get(`${item.x},${item.y}`);
+    const piece = pic.seeds.get(seedKey(item.x, item.y, item.l));
     return piece === undefined ? null : pieceMask(pic.pieces.planes, piece);
   }
   if (item.t === "name") {
@@ -1157,7 +1161,7 @@ function drawInk(face) {
     face.path.style.display = "none";
   }
   // A tap that is still with SAM 3 shows as a dot where it landed.
-  const waiting = face.exact ? [] : face.items.filter((item) => item.t === "tap" && !pic.seeds.has(`${item.x},${item.y}`)).slice(-4);
+  const waiting = face.exact ? [] : face.items.filter((item) => item.t === "tap" && !pic.seeds.has(seedKey(item.x, item.y, item.l))).slice(-4);
   for (const click of face.pending) waiting.push({ x: Math.round(click.x), y: Math.round(click.y) });
   if (!waiting.length && !face.dots.childElementCount) return;
   face.dots.replaceChildren(...waiting.map((item) => {
@@ -1934,7 +1938,11 @@ async function takeNote(face, note, { restored = false, interim = false } = {}) 
   if (own && sent.ask === "scope") entry.looks = (entry.looks ?? 0) + 1;
   const words = note.pieces?.words;
   if (Array.isArray(words) && words.length === 2) {
+    const was = entry.words?.[0] ?? 0;
     entry.words = [Number(words[0]) || 0, Number(words[1]) || 0];
+    // Rounds are counted while nothing moves on, so a look that goes in
+    // many short rounds is never given up half way.
+    if (entry.words[0] > was) entry.scopeAsks = 0;
     entry.wordsDone = entry.words[1] > 0 && entry.words[0] >= entry.words[1];
   }
   // A grid look: once its grid is asked, everything that lights up is lit,

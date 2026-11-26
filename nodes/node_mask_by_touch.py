@@ -453,9 +453,12 @@ def _loaded_once(model):
             management.load_model_gpu = plain
 
 
-# What SAM 3 read of the last picture asked about on a grid, so a look that
-# goes on over several runs reads it once: (model token, picture key, reading).
+# What SAM 3 read of the last picture asked about on a grid, on the CPU, so a
+# look that goes on over several runs reads it once: (key, reading), the key
+# naming the model, its weights' patches, its dtype and the picture.
 _GRID_READ = []
+# The models that could not be asked many points at once.
+_GRID_BROKEN = set()
 
 
 def _grid_heads(sam):
@@ -525,6 +528,7 @@ class _Session:
         self._first = {}
         self._plain_only = set()
         self._grid_off = False
+        self._held_reading = None
 
     def close(self) -> None:
         if self._open is not None:
@@ -720,7 +724,7 @@ class _Session:
 
     def can_grid(self) -> bool:
         """Can this SAM 3 be asked many points at once (everything)?"""
-        if self._grid_off:
+        if self._grid_off or self.token in _GRID_BROKEN:
             return False
         try:
             sam = self.model.model.diffusion_model
@@ -738,33 +742,76 @@ class _Session:
         if not self.can_grid():
             return None
         try:
-            from comfy.ops import cast_to_input
-
-            sam = self.model.model.diffusion_model
-            prompts, decoder = _grid_heads(sam)
             with torch.inference_mode():
-                held = _GRID_READ[0] if _GRID_READ else None
-                if held is None or held[0] != self.token or held[1] != frame_key:
-                    _GRID_READ.clear()
-                    _GRID_READ.append((self.token, frame_key, _grid_reading(self.model, frame)))
-                reading = _GRID_READ[0][2]
-                coarse, device, dtype = reading["coarse"], reading["device"], reading["dtype"]
-                spots = torch.tensor(places, dtype=torch.float32).reshape(-1, 1, 2) * 1008.0
-                sparse, dense = prompts(points=(spots.to(device=device, dtype=dtype), torch.ones(spots.shape[0], 1, dtype=torch.int32, device=device)))
-                logits, quality, _, present = decoder(
-                    image_embeddings=coarse, image_pe=cast_to_input(prompts.get_dense_pe(), coarse),
-                    sparse_prompt_embeddings=cast_to_input(sparse, coarse), dense_prompt_embeddings=cast_to_input(dense, coarse),
-                    high_res_features=reading["fine"], multimask_output=True, return_all=True,
-                )
-            self.asked += 1
-            return logits.float().cpu(), quality.float().cpu(), present.float().reshape(-1).cpu()
+                return self._decode(self._reading(frame, frame_key), list(places))
         except Exception as error:  # noqa: BLE001 - told apart just below
             if _stopped_by_user(error) or _out_of_memory(error):
                 raise
             self._grid_off = True
+            _GRID_BROKEN.add(self.token)
             _GRID_READ.clear()
             warn_once(f"Mask by Touch: asking SAM 3 about many points at once failed ({error_detail(error)}); it is asked one point at a time.", _NOTED)
             return None
+
+    def _reading(self, frame, frame_key: str) -> dict:
+        """SAM 3's reading of the picture, on the model's device. The model
+        is loaded once per run, as any node would, so weights another node
+        moved off are back; the reading is kept between runs on the CPU,
+        for the same model, weights and picture only."""
+        held = self._held_reading
+        if held is not None and held[0] == frame_key:
+            return held[1]
+        management = _model_management()
+        management.load_model_gpu(self.model)
+        device = management.get_torch_device()
+        dtype = self.model.model.get_dtype()
+        key = (self.token, getattr(self.model, "patches_uuid", None), str(dtype), frame_key)
+        if _GRID_READ and _GRID_READ[0][0] == key:
+            kept = _GRID_READ[0][1]
+            reading = {"coarse": kept["coarse"].to(device), "fine": [level.to(device) for level in kept["fine"]], "device": device, "dtype": dtype}
+        else:
+            _GRID_READ.clear()
+            reading = _grid_reading(self.model, frame)
+            _GRID_READ.append((key, {"coarse": reading["coarse"].cpu(), "fine": [level.cpu() for level in reading["fine"]]}))
+        self._held_reading = (frame_key, reading)
+        return reading
+
+    def _decode(self, reading: dict, places: list) -> tuple:
+        """Ask the decoder about `places` at once; on running out of memory,
+        half of them at a time."""
+        from comfy.ops import cast_to_input
+
+        try:
+            prompts, decoder = _grid_heads(self.model.model.diffusion_model)
+            coarse, device, dtype = reading["coarse"], reading["device"], reading["dtype"]
+            spots = torch.tensor(places, dtype=torch.float32).reshape(-1, 1, 2) * 1008.0
+            sparse, dense = prompts(points=(spots.to(device=device, dtype=dtype), torch.ones(spots.shape[0], 1, dtype=torch.int32, device=device)))
+            logits, quality, _, present = decoder(
+                image_embeddings=coarse, image_pe=cast_to_input(prompts.get_dense_pe(), coarse),
+                sparse_prompt_embeddings=cast_to_input(sparse, coarse), dense_prompt_embeddings=cast_to_input(dense, coarse),
+                high_res_features=reading["fine"], multimask_output=True, return_all=True,
+            )
+        except Exception as error:  # noqa: BLE001 - only running out of memory is handled here
+            if not _out_of_memory(error) or len(places) < 2:
+                raise
+            _model_management().soft_empty_cache()
+            half = len(places) // 2
+            first, second = self._decode(reading, places[:half]), self._decode(reading, places[half:])
+            return tuple(torch.cat(parts) for parts in zip(first, second))
+        self.asked += 1
+        return logits.float().cpu(), quality.float().cpu(), present.float().reshape(-1).cpu()
+
+
+def _place(view: WorkView, spot) -> tuple:
+    """A pixel of the copy SAM 3 is asked about, as a place from 0 to 1."""
+    return ((spot[0] + 0.5) / view.work_width, (spot[1] + 0.5) / view.work_height)
+
+
+def _tap_key(point, level=None) -> tuple:
+    """What a tap is remembered under. A grid piece's tap carries its size,
+    so a plain tap on the same pixel never shares its answer."""
+    key = ("tap", int(point[0]), int(point[1]))
+    return key if level is None else (*key, int(level))
 
 
 class AusBossMaskByTouch:
@@ -994,16 +1041,16 @@ class AusBossMaskByTouch:
 
         Hovering's pieces and taps share this, and what it returned is
         remembered, so a tap on a piece that was shown gives that piece."""
-        key = (session.token, frame_key, ("tap", int(point[0]), int(point[1])))
+        key = (session.token, frame_key, _tap_key(point, level))
         found, answer = _MEMORY.get(key)
         if not found:
             spot = view.point(point)
             raw = None
             if level is not None:
-                place = ((int(point[0]) - level + 0.5) / view.width, (int(point[1]) + 0.5) / view.height)
-                asked = session.everything(view.frame, frame_key, [place])
+                # The grid point the piece came from: `level` pixels to the left.
+                asked = session.everything(view.frame, frame_key, [_place(view, view.point((int(point[0]) - level, int(point[1]))))])
                 if asked is not None:
-                    raw = self._sized(view, asked[0][0, level])
+                    raw = self._sized(view, asked[0][0, level]) if float(asked[2][0]) > 0 else torch.zeros(view.work_height, view.work_width, dtype=torch.bool)
             if raw is None:
                 raw = session.ask(view.frame, [spot])
             answer = drop_specks(raw, spot)
@@ -1022,21 +1069,17 @@ class AusBossMaskByTouch:
         remembered)]. Each kept size of a point has a pixel of its own, the
         point moved right by the size's number, and pieces["levels"] keeps
         which size it is, so a tap there gives that size again."""
-        asked = session.everything(view.frame, key, places)
-        found = []
+        # Each grid point is asked at the middle of the pixel it falls on,
+        # so a tap on its piece asks exactly the same again.
+        spots = [(min(view.work_width - 1, int(place[0] * view.work_width)), min(view.work_height - 1, int(place[1] * view.work_height))) for place in places]
+        asked = session.everything(view.frame, key, [_place(view, spot) for spot in spots])
         if asked is None:
-            # This SAM 3 cannot be asked many points at once: one at a time.
-            for place in places:
-                point = view.full_point((min(view.work_width - 1, int(place[0] * view.work_width)), min(view.work_height - 1, int(place[1] * view.work_height))))
-                answer = self._tap(session, view, key, point)
-                if answer is not None:
-                    found.append((point, answer, True))
-            return found
+            return None
         logits, quality, present = asked
+        found = []
         levels = pieces.setdefault("levels", {})
         for index, level in grid_keep(logits, quality, present).nonzero().tolist():
-            place = places[index]
-            x, y = view.full_point((min(view.work_width - 1, int(place[0] * view.work_width)), min(view.work_height - 1, int(place[1] * view.work_height))))
+            x, y = view.full_point(spots[index])
             point = (min(view.width - 1, x + level), y)
             if levels.setdefault(point, level) != level:
                 continue  # on a tiny picture another grid point's size has that pixel
@@ -1190,7 +1233,13 @@ class AusBossMaskByTouch:
             kind, what = queue[pieces["next"]]
             if kind == "grid":
                 known = False
-                for point, answer, tidy in self._grid(session, view, key, what, pieces):
+                found = self._grid(session, view, key, what, pieces)
+                if found is None:
+                    # This SAM 3 cannot be asked many points at once after
+                    # all: the next look asks the older way.
+                    pieces["plan"], pieces["next"], pieces["total"] = "points", 0, len(_scope_queue(width, height))
+                    break
+                for point, answer, tidy in found:
                     if sieve.offer(point, answer):
                         fresh[(None, point)] = (answer, tidy)
             elif kind == "word":
@@ -1261,7 +1310,7 @@ class AusBossMaskByTouch:
                     # What a tap at this point gives: the same answer, tidied
                     # the same way, remembered so the tap asks nothing.
                     answer = drop_specks(answer, view.point(point))
-                    _MEMORY.put((session.token, key, ("tap", point[0], point[1])), answer)
+                    _MEMORY.put((session.token, key, _tap_key(point, levels.get(point) if name is None else None)), answer)
                 sure = sieve.sure_of(name, point)
                 entry = {
                     "x": point[0], "y": point[1],

@@ -953,6 +953,22 @@ class GridTests(TouchCase):
         self.assertIs(second["pieces"]["more"], False, "the grid is the whole look")
         self.assertEqual(asked("word"), [])
 
+    def test_a_plain_tap_on_a_grid_pieces_pixel_is_asked_on_its_own(self):
+        self.short_looks(len(node_module.grid_batches()))
+        note = self.note(self.run_node("", ask="scope"))
+        entry = next(entry for entry in note["pieces"]["list"] if "level" in entry)
+        self.run_node(touches(tap(entry["x"], entry["y"]), key=note["key"]))
+        self.assertEqual(asked("points"), [[(entry["x"], entry["y"])]], "no grid size taken for it")
+
+    def test_a_grid_tap_where_sam_sees_no_thing_anymore_is_nothing(self):
+        self.short_looks(len(node_module.grid_batches()))
+        note = self.note(self.run_node("", ask="scope"))
+        entry = next(entry for entry in note["pieces"]["list"] if "level" in entry)
+        node_module._MEMORY.clear()
+        self.swap_session("everything", lambda _s, _f, _k, places: (torch.full((len(places), 3, H, W), 5.0), torch.full((len(places), 3), 0.9), torch.full((len(places),), -1.0)))
+        with self.assertRaisesRegex(RuntimeError, "nothing is picked"):
+            self.run_node(touches(self.touch_for(entry), key=note["key"]))
+
     def test_where_many_points_cannot_be_asked_at_once_they_are_asked_one_by_one(self):
         self.swap_session("everything", lambda *_args: None)
         note = self.look()

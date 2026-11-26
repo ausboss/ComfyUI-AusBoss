@@ -270,7 +270,7 @@ export function dropIdleAways(items) {
 // the same thing picked to add or to take away, in any chip, is one area.
 export function areaKey(item) {
   if (!item) return "";
-  if (item.t === "tap") return `tap|${item.x},${item.y}`;
+  if (item.t === "tap") return item.l === undefined ? `tap|${item.x},${item.y}` : `tap|${item.x},${item.y},${item.l}`;
   if (item.t === "name") return `name|${item.w}|${item.x},${item.y}`;
   if (item.t === "all") return `all|${item.w}`;
   if (item.t === "subject" || item.t === "background") return item.t;

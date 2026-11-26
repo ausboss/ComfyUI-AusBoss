@@ -795,6 +795,7 @@ test("the area of a touch is known by what it picks, not by what it is used for"
   const cup = { t: "name", op: 1, w: "cup", x: 1, y: 2, g: 4 };
   assert.equal(areaKey(cup), areaKey({ ...cup, op: 0, g: undefined, q: 1 }));
   assert.notEqual(areaKey(cup), areaKey({ ...cup, x: 2 }));
+  assert.notEqual(areaKey({ t: "tap", op: 1, x: 1, y: 2 }), areaKey({ t: "tap", op: 1, x: 1, y: 2, l: 0 }), "a grid piece is not a plain tap");
   assert.notEqual(areaKey({ t: "paint", op: 1, r: 4, pts: [[1, 2]] }), areaKey({ t: "paint", op: 1, r: 4, pts: [[1, 2]], s: 50 }));
   assert.notEqual(areaKey({ t: "paint", op: 1, r: 4, pts: [[1, 2]] }), areaKey({ t: "find", op: 1, r: 4, pts: [[1, 2]] }));
 });
