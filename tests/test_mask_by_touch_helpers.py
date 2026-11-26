@@ -813,6 +813,38 @@ class SoftBrushTests(unittest.TestCase):
         self.assertEqual(apply_item(one, soft, False).tolist(), [[0.5, 0.5, 0.0, 0.0]])
         self.assertEqual(apply_item(soft, other, False).tolist(), [[0.0, 0.5, 0.0, 0.5]])
 
+    def test_touches_are_counted_into_things_as_the_chips_are(self):
+        text = json.dumps({"v": 1, "items": [
+            {"t": "tap", "op": 1, "x": 1, "y": 1, "g": 1},
+            {"t": "paint", "op": 1, "r": 2, "pts": [[1, 1]], "g": 1},
+            {"t": "name", "op": 1, "w": "door", "x": 2, "y": 2},
+            {"t": "paint", "op": 1, "r": 2, "pts": [[3, 3]]},
+            {"t": "paint", "op": 0, "r": 2, "pts": [[3, 3]]},
+            {"t": "paint", "op": 1, "r": 2, "pts": [[4, 4]]},
+            {"t": "tap", "op": 0, "x": 5, "y": 5},
+            {"t": "tap", "op": 1, "x": 6, "y": 6, "g": "x"},
+        ]})
+        self.assertEqual(helpers.item_chips(parse_touches(text).items), [0, 0, 1, 2, None, 2, None, 3])
+
+    def test_each_thing_gets_its_own_finished_mask_and_box(self):
+        first = torch.zeros(20, 30, dtype=torch.bool)
+        first[2:6, 3:9] = True
+        second = torch.zeros(20, 30, dtype=torch.bool)
+        second[10:15, 20:28] = True
+        masks, boxes = helpers.separate_masks([[first, second], [None, second]], 20, 30)
+        self.assertEqual(tuple(masks.shape), (4, 20, 30))
+        self.assertTrue(torch.equal(masks[0] > 0.5, first))
+        self.assertEqual(float(masks[2].sum()), 0.0, "not found on the second picture")
+        self.assertEqual(boxes, [
+            [{"x": 3, "y": 2, "width": 6, "height": 4}, {"x": 20, "y": 10, "width": 8, "height": 5}],
+            [{"x": 0, "y": 0, "width": 0, "height": 0}, {"x": 20, "y": 10, "width": 8, "height": 5}],
+        ])
+        grown, _ = helpers.separate_masks([[first]], 20, 30, grow=2)
+        self.assertEqual(int((grown[0] > 0.5).sum()), (4 + 4) * (6 + 4))
+        turned, _ = helpers.separate_masks([[first]], 20, 30, invert=True)
+        self.assertTrue(torch.equal(turned[0] > 0.5, ~first))
+        self.assertEqual(helpers.separate_masks([[], []], 20, 30), (None, [[], []]))
+
     def test_a_soft_mask_at_the_small_size_keeps_its_strength(self):
         mask = torch.zeros(8, 8)
         mask[:, :4] = 1.0

@@ -950,6 +950,14 @@
       [
         "STRING",
         "names"
+      ],
+      [
+        "MASK",
+        "masks"
+      ],
+      [
+        "BOUNDING_BOX",
+        "bboxes"
       ]
     ]
   },

@@ -269,7 +269,7 @@ class PickTests(TouchCase):
         stroke = [[125, 85], [140, 100]]
         text = touches(tap(75, 34), find([[50, 80], [100, 80]]), paint(stroke, r=3, op=0), key=picture_key(self.picture))
         out = self.run_node(text)
-        mask, cut, names = out["result"]
+        mask, cut, names = out["result"][:3]
         self.assertEqual(names, "", "a tap, a stroke and paint have no name")
         expected = torch.maximum(GLASSES, PERSON).bool() & ~stroke_area(stroke, 3, H, W)
         self.assertEqual((mask.dtype, tuple(mask.shape)), (torch.float32, (1, H, W)))
@@ -294,6 +294,14 @@ class PickTests(TouchCase):
         self.assertIsNone(note["pieces"], "not looked at yet")
         self.assertNotIn("images", out["ui"], "the face draws its own picture")
         self.assertEqual(FakeEncode.calls, [], "points need no text reader")
+        # One mask per thing: the paint that took away is no thing of its own.
+        separate, boxes = out["result"][3:]
+        self.assertEqual(tuple(separate.shape), (2, H, W))
+        cut_away = ~stroke_area(stroke, 3, H, W)
+        self.assertTrue(torch.equal(separate[0] > 0.5, GLASSES.bool() & cut_away))
+        self.assertTrue(torch.equal(separate[1] > 0.5, PERSON.bool() & cut_away))
+        self.assertEqual(len(boxes), 1)
+        self.assertEqual([sorted(box) for box in boxes[0]], [["height", "width", "x", "y"]] * 2)
 
     def test_sam3_is_asked_about_a_point_the_way_a_workflow_would_ask_it(self):
         self.run_node(touches(tap(75, 34)))
@@ -521,9 +529,11 @@ class NothingPickedTests(TouchCase):
 
     def test_nothing_picked_can_pass_an_empty_mask_on_instead(self):
         out = self.run_node("", if_nothing="empty mask")
-        mask, cut, _ = out["result"]
+        mask, cut, _ = out["result"][:3]
         self.assertEqual((float(mask.sum()), tuple(mask.shape)), (0.0, (1, H, W)))
         self.assertEqual(float(cut[..., 3].sum()), 0.0)
+        separate, boxes = out["result"][3:]
+        self.assertEqual((float(separate.sum()), tuple(separate.shape), boxes), (0.0, (1, H, W), [[]]))
         note = self.note(out)
         self.assertEqual((note["selection"], note["items"], note["share"]), (None, [], 0.0))
         self.assertEqual(note["stamp"], "811c9dc5")
@@ -1471,7 +1481,7 @@ class InvertTests(TouchCase):
         text = touches(tap(130, 90))
         plain = self.run_node(text)
         out = self.run_node(text, invert=True)
-        mask, cut, _ = out["result"]
+        mask, cut, _ = out["result"][:3]
         self.assertTrue(torch.equal(mask, 1.0 - plain["result"][0]), "white where nothing was picked")
         self.assertTrue(torch.equal(cut[0, ..., 3], mask[0]), "the cut-out follows the mask")
         note = self.note(out)
@@ -1903,7 +1913,7 @@ class FineEdgeTests(TouchCase):
 
     def test_the_mask_is_the_fine_edge_and_the_cut_out_wears_the_clean_colours(self):
         out = self.run_node(self.text, fine_edges=self.FILE)
-        mask, cut, _names = out["result"]
+        mask, cut, _names = out["result"][:3]
         self.assertEqual(len(self.calls), 1)
         self.assertEqual((self.calls[0]["model"], self.calls[0]["turned"]), (self.FILE, False))
         self.assertEqual(self.calls[0]["keys"], [picture_key(self.picture)], "so each picture's subject is asked for once")
@@ -2137,7 +2147,10 @@ class ContractTests(unittest.TestCase):
         self.assertEqual((required["if_nothing"][0], required["if_nothing"][1]["default"]), (list(IF_NOTHING), "stop the run"))
         self.assertEqual((optional["ask"][0], optional["ask"][1]["default"]), ("STRING", ""))
         self.assertEqual((optional["invert"][0], optional["invert"][1]["default"]), ("BOOLEAN", False))
-        self.assertEqual((self.cls.RETURN_TYPES, self.cls.RETURN_NAMES), (("MASK", "IMAGE", "STRING"), ("mask", "cut_out", "names")))
+        self.assertEqual(
+            (self.cls.RETURN_TYPES, self.cls.RETURN_NAMES),
+            (("MASK", "IMAGE", "STRING", "MASK", "BOUNDING_BOX"), ("mask", "cut_out", "names", "masks", "bboxes")),
+        )
         self.assertEqual(self.cls.CATEGORY, "\U0001f18e AusBoss/Mask")
 
     def test_the_function_takes_the_inputs_in_their_order(self):

@@ -299,6 +299,17 @@ comes in, **New picture** (under More) decides what happens to them:
 - **names**: the names of what you picked, as text, like "sweater, cup".
   Wire it into a prompt to say what the mask is of. A thing the node was not
   sure of the name of is left out, and so are Subject and Background.
+- **masks**: one mask per thing you picked, as a batch, in the order you
+  picked them: one per chip under the picture. Paint on a chip belongs to
+  its mask, and what you took away is taken from every mask. Grow, Soften
+  and the other settings apply to each. With several pictures in, it holds
+  every thing on the first picture, then every thing on the next. With
+  nothing picked it is one empty mask per picture.
+- **bboxes**: the box round each mask in **masks**, in ComfyUI's own box
+  type: one list of boxes per picture. Core nodes that take boxes, like
+  SAM 3 Detect and Draw BBoxes, take it as it is. A thing that was not found
+  on a picture gets a box of no size, so the boxes stay in step with the
+  masks.
 
 ## When the node looks at a picture
 

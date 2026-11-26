@@ -12,7 +12,7 @@ library only, so tests run without ComfyUI.
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import functools
 import hashlib
 import json
@@ -37,6 +37,8 @@ TEXT_MAX = 400_000
 VERSION = 1
 COORD_MAX = 1_000_000
 RADIUS_MAX = 4096.0
+# The highest chip number the face gives a touch (GROUP_MAX in touch_math.mjs).
+GROUP_MAX = 9999
 
 # The face's own picture: the long side is at most this.
 SMALL_SIDE = 1024
@@ -185,6 +187,7 @@ class Item:
     word: str = ""
     quiet: bool = False
     soft: float = 0.0
+    group: int = 0
 
 
 @dataclass(frozen=True)
@@ -281,6 +284,16 @@ def word_text(word: str) -> str:
 
 
 def _item(entry) -> Item:
+    item = _plain_item(entry)
+    # The chip a touch that adds belongs to, as the face numbers it. A
+    # number that is not one is no chip, as on the face.
+    group = entry.get("g") if item.kind is not None and item.add else None
+    if isinstance(group, int) and not isinstance(group, bool) and 1 <= group <= GROUP_MAX:
+        return replace(item, group=group)
+    return item
+
+
+def _plain_item(entry) -> Item:
     if not isinstance(entry, dict):
         raise ValueError(NOT_TOUCHES)
     kind = entry.get("t")
@@ -769,6 +782,88 @@ def keep_touched(answer: torch.Tensor, touch: torch.Tensor) -> torch.Tensor:
     keep[labels[_cell_counts(met, factor) > 0]] = True
     keep[0] = False
     return answer & _from_cells(keep[labels], factor, height, width)
+
+
+def item_chips(items) -> list:
+    """Which picked thing each touch belongs to, as the face's chips count
+    them (chipGroups in touch_math.mjs): an index from 0 in the order the
+    things were first picked, or None for a touch that takes away.
+
+    A touch with a chip number joins the thing that has it. Brush marks
+    without one that follow each other with nothing but brush marks in
+    between are one thing; any other touch without one is a thing of its own.
+    """
+    chips, by_group, loose = [], {}, None
+    count = 0
+    for item in items:
+        paint = item.kind == "paint"
+        if not paint:
+            loose = None
+        if item.kind is None or not item.add:
+            chips.append(None)
+            continue
+        chip = by_group.get(item.group) if item.group else loose if paint else None
+        if chip is None:
+            chip, count = count, count + 1
+            if item.group:
+                by_group[item.group] = chip
+            elif paint:
+                loose = chip
+        chips.append(chip)
+    return chips
+
+
+def separate_masks(objects, height, width, grow=0, soften=0.0, smooth=0, fill_holes=False, invert=False, fine=None):
+    """One finished mask per picked thing, and the boxes round them.
+
+    `objects` holds, per picture, each thing's own picked area (H x W, on or
+    off, or 0..1 where a soft brush painted), or None where nothing of it was
+    found. Each is finished as the node's mask is (fill holes, smooth, grow,
+    soften). With a fine edge (`fine`: the node's whole mask, B x H x W,
+    before Invert) each thing takes that mask where it is near the thing,
+    so the strands found at its edge stay with it. Invert turns each one
+    round where the thing was found.
+
+    Returns the masks as one batch, every thing of the first picture then
+    every thing of the next, and per picture the list of boxes
+    (object_boxes) in the same order.
+    """
+    batch, boxes = [], []
+    for index, things in enumerate(objects):
+        frame = []
+        for area in things:
+            if area is None or not bool(area.any()):
+                own = None
+            elif fine is None:
+                own = finish_mask(area.unsqueeze(0), int(grow), float(soften), int(smooth), bool(fill_holes))[0]
+            else:
+                reach = max(4, round(0.03 * min(height, width)))
+                near = shape_mask(area.unsqueeze(0), int(smooth), bool(fill_holes))
+                near = blur_mask(grow_shrink_mask(near, max(0, int(grow)) + reach), reach / 3.0).clamp(0.0, 1.0)
+                own = torch.minimum(fine[index].float(), near[0])
+            if own is None:
+                own = torch.zeros(height, width, dtype=torch.float32)
+            elif invert:
+                own = 1.0 - own
+            frame.append(own.float())
+        if frame:
+            stacked = torch.stack(frame)
+            batch.append(stacked)
+            boxes.append(object_boxes(stacked))
+        else:
+            boxes.append([])
+    return (torch.cat(batch) if batch else None), boxes
+
+
+def object_boxes(masks: torch.Tensor) -> list:
+    """The box round each mask of a batch, as ComfyUI's BOUNDING_BOX type
+    holds one: {"x", "y", "width", "height"} in whole pixels. Every pixel the
+    mask touches at all is inside; an empty mask has a box of no size."""
+    boxes = []
+    for mask in masks:
+        x0, y0, x1, y1 = box_of(mask > (0.5 / 255.0))
+        boxes.append({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
+    return boxes
 
 
 def apply_item(selection: torch.Tensor, area: torch.Tensor, add: bool) -> torch.Tensor:

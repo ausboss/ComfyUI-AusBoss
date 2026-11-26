@@ -54,6 +54,7 @@ from ._mask_by_touch_helpers import (
     finish_mask,
     match_points,
     match_under,
+    item_chips,
     move_touches,
     pack_planes,
     parse_touches,
@@ -61,6 +62,7 @@ from ._mask_by_touch_helpers import (
     plane_piece,
     read_ask,
     scope_points,
+    separate_masks,
     shape_mask,
     small_picture,
     small_size,
@@ -822,14 +824,23 @@ class AusBossMaskByTouch:
         # An ordinary run is remembered by its inputs as any node's is.
         return float("nan") if str(ask or "").strip() else ""
 
-    RETURN_TYPES = ("MASK", "IMAGE", "STRING")
-    RETURN_NAMES = ("mask", "cut_out", "names")
+    RETURN_TYPES = ("MASK", "IMAGE", "STRING", "MASK", "BOUNDING_BOX")
+    RETURN_NAMES = ("mask", "cut_out", "names", "masks", "bboxes")
     OUTPUT_TOOLTIPS = (
         "White where the picked area is. One mask per picture.",
         "The picture with everything but the picked area see-through (RGBA).",
         (
             "The names of the things you picked, in the order you picked them, "
             "like: jacket, hat. Empty when nothing you picked has a name."
+        ),
+        (
+            "One mask per thing you picked, as a batch in the order you picked "
+            "them (one per chip under the picture). For several pictures: every "
+            "thing on the first, then every thing on the next."
+        ),
+        (
+            "The box round each mask in masks, as ComfyUI's own boxes: one list "
+            "per picture. Plugs into SAM 3 Detect and ComfyUI's crop nodes."
         ),
     )
     FUNCTION = "pick"
@@ -1272,6 +1283,9 @@ class AusBossMaskByTouch:
         # word is in while it has any, in the order the words were picked.
         named = {}
         keys = []
+        # Each picked thing's own area per picture, for the separate masks.
+        chips = item_chips(items)
+        objects = []
         for index in range(int(image.shape[0])):
             frame = image[index:index + 1]
             frame_key = key if index == 0 else picture_key(frame)
@@ -1280,7 +1294,8 @@ class AusBossMaskByTouch:
             # Where the last word was paint: that stays exactly as painted,
             # whatever the fine edge would make of it.
             by_paint = torch.zeros(height, width, dtype=torch.bool)
-            for item in items:
+            own = [None] * (max((chip for chip in chips if chip is not None), default=-1) + 1)
+            for item, chip in zip(items, chips):
                 raise_if_interrupted()
                 try:
                     area, used, which = self._area(session, frame, frame_key, item, strokes)
@@ -1320,8 +1335,13 @@ class AusBossMaskByTouch:
                         item_notes[-1]["did"] = before.dtype != selection.dtype or not torch.equal(before, selection)
                     touched = area if area.dtype == torch.bool else area > 0
                     by_paint = torch.where(touched, torch.full_like(by_paint, used == "paint"), by_paint)
+                    if chip is not None:
+                        own[chip] = area if own[chip] is None else apply_item(own[chip], area, True)
+                    else:
+                        own = [None if thing is None else apply_item(thing, area, False) for thing in own]
             selections.append(selection)
             painted.append(by_paint)
+            objects.append(own)
         # On or off, until a brush with a soft edge has painted: then 0..1.
         if any(selection.dtype != torch.bool for selection in selections):
             selections = [selection.to(torch.float32) for selection in selections]
@@ -1363,6 +1383,14 @@ class AusBossMaskByTouch:
             mask = edge_mask(grow_fine(found, shaped, int(grow)), 0, float(soften))
         else:
             mask = finish_mask(raw, int(grow), float(soften), int(smooth), bool(fill_holes))
+        # The separate masks: not for a look or a click from the node's own
+        # picture, which only the face reads.
+        separate, boxes = (None, []) if asked else separate_masks(
+            objects, height, width, grow, soften, smooth, fill_holes, invert, fine=mask if fine else None,
+        )
+        if separate is None:
+            # Nothing picked: one empty mask per picture, and no boxes.
+            separate, boxes = torch.zeros_like(mask), [[] for _ in range(int(image.shape[0]))]
         if invert:
             # Turned round, but only where something is picked: nothing
             # picked stays an empty mask, never the whole picture.
@@ -1439,7 +1467,10 @@ class AusBossMaskByTouch:
         result = note(pieces)
         if asked == "scope":
             _tell(unique_id, result, True)
-        return {"ui": {UI_KEY: [result]}, "result": (mask, cut_out(image if colours is None else colours, mask), ", ".join(named))}
+        return {
+            "ui": {UI_KEY: [result]},
+            "result": (mask, cut_out(image if colours is None else colours, mask), ", ".join(named), separate, boxes),
+        }
 
 
 NODE_CLASS_MAPPINGS = {"AUSBOSS_NODES_MaskByTouch": AusBossMaskByTouch}
