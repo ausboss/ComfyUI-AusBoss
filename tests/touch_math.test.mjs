@@ -41,6 +41,7 @@ import {
   paintStroke,
   paintTint,
   pieceAt,
+  addablePieces,
   pieceMask,
   pieceOverlaps,
   pieceRanks,
@@ -362,6 +363,15 @@ test("the pointer lights the smallest piece that would still add something", () 
   assert.equal(pieceAt(packed, centre, { sizes, inside: piecesInside(packed, 26, middle) }), 17);
   assert.equal(pieceAt(packed, 0, { sizes, inside: nothing }), -1, "nothing there");
   assert.equal(pieceAt(packed, 1 * width + 25, { sizes, inside: nothing }), 25, "a piece on the second plane");
+});
+
+test("the wheel steps only through the pieces a click could still add", () => {
+  const { width, small, packed } = nested();
+  const sizes = pieceSizes(packed, 26);
+  const centre = 14 * width + 14;
+  assert.deepEqual(addablePieces(packed, centre, { sizes, inside: piecesInside(packed, 26, null) }), [0, 9, 17]);
+  assert.deepEqual(addablePieces(packed, centre, { sizes, inside: piecesInside(packed, 26, small) }), [9, 17], "the picked one is left out");
+  assert.deepEqual(addablePieces(packed, 0, { sizes, inside: piecesInside(packed, 26, null) }), [], "nothing there");
 });
 
 test("taking away, the pointer lights the smallest piece with picked area in it", () => {

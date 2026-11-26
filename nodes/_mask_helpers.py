@@ -264,10 +264,11 @@ def remove_specks(mask: torch.Tensor, max_speck_size: float = 0.0) -> torch.Tens
     """Drop the loose bits of the mask up to max_speck_size percent of the
     frame's area: every separate island at or under that size goes, with the
     faint pixels around it. 0 (or anything that is not a number) keeps
-    everything."""
-    limit = _hole_limit(max_speck_size, mask.shape[-2], mask.shape[-1])
-    if limit is None:
+    everything; 100 drops every island."""
+    percent = float(max_speck_size)
+    if not math.isfinite(percent) or percent <= 0.0:
         return mask
+    limit = min(percent, 100.0) / 100.0 * mask.shape[-2] * mask.shape[-1]
     frames = []
     for layer in mask:
         raise_if_interrupted()
@@ -314,12 +315,21 @@ def smooth_in_time(mask: torch.Tensor, frames: int) -> torch.Tensor:
     count = mask.shape[0]
     if steps == 0 or count < 2:
         return mask
-    totals = torch.cat((mask.new_zeros((1, *mask.shape[1:])), mask.double().cumsum(dim=0)))
-    index = torch.arange(count, device=mask.device)
-    start = (index - steps).clamp(min=0)
-    end = (index + steps + 1).clamp(max=count)
-    sums = totals[end] - totals[start]
-    return (sums / (end - start).view(-1, 1, 1)).to(mask.dtype).clamp(0.0, 1.0)
+    # One running sum of the frames in reach, a frame at a time, so a long
+    # clip needs one extra frame of memory, not a copy of the whole clip.
+    out = torch.empty_like(mask)
+    window = torch.zeros(mask.shape[1:], dtype=torch.float32, device=mask.device)
+    first, last = 0, -1
+    for index in range(count):
+        raise_if_interrupted()
+        while last < min(count - 1, index + steps):
+            last += 1
+            window += mask[last].float()
+        while first < index - steps:
+            window -= mask[first].float()
+            first += 1
+        out[index] = (window / (last - first + 1)).clamp(0.0, 1.0).to(mask.dtype)
+    return out
 
 
 def blur_mask(mask: torch.Tensor, sigma: float) -> torch.Tensor:

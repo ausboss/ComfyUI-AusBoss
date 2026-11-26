@@ -73,6 +73,7 @@ import {
   paintStroke,
   paintTint,
   pieceAt,
+  addablePieces,
   pieceMask,
   pieceOverlaps,
   pieceRanks,
@@ -2032,6 +2033,13 @@ function pieceUnder(face, point, adding) {
   const x = clamp(Math.floor(point[0] * pic.scale), 0, pic.pw - 1);
   const y = clamp(Math.floor(point[1] * pic.scale), 0, pic.ph - 1);
   const at = y * pic.pw + x;
+  if (adding && face.wheelHover) {
+    // The wheel chose another thing here: it stays lit for as long as the
+    // pointer is over the same things and a click can still add it.
+    const held = face.wheelHover;
+    if (held.pieces === pic.pieces && held.key === candidatesAt(pic.pieces.planes, at).join() && wheelPieces(face, point)?.under.includes(held.piece)) return held.piece;
+    face.wheelHover = null;
+  }
   if (adding) return pieceAt(pic.pieces.planes, at, { sizes: pic.pieces.sizes, inside: face.inside, ranks: pic.pieces.ranks });
   // Taking away from a spot that is not picked: never a thing that holds a
   // whole pick somewhere else (the person, for the sweater picked on them).
@@ -2143,9 +2151,10 @@ function swapTo(face, next) {
 //
 // Over the pick the arrows belong to, the wheel steps it to the next bigger
 // thing at its spot (wheel up) or the next smaller one (wheel down): the
-// window, then the house. It stops at the biggest and the smallest. Anywhere
-// else the wheel zooms the graph as over any node, and Ctrl + wheel (a pinch)
-// always does.
+// window, then the house. Over anything else that lights up, it steps what
+// is lit the same way, and a click takes that. It stops at the biggest and
+// the smallest. Where nothing lights up the wheel zooms the graph as over any
+// node, and Ctrl + wheel (a pinch) and a sideways swipe always do.
 
 // How far the wheel turns for one step: one notch of a mouse wheel; a
 // trackpad's small turns add up to it.
@@ -2155,20 +2164,43 @@ const WHEEL_STEP = 50;
 function onChoice(face, point) {
   const pic = face.pic;
   if (!point || !choiceLive(face)) return false;
+  const choice = face.choice;
+  // Worked out once per candidate, not on every turn of a trackpad.
+  if (choice.areasOf !== choice.current) {
+    choice.areas = choice.candidates[choice.current].items.map((item) => itemArea(pic, item)).filter(Boolean);
+    choice.areasOf = choice.current;
+  }
   const at = pixelOf(pic, point);
-  const areas = face.choice.candidates[face.choice.current].items.map((item) => itemArea(pic, item)).filter(Boolean);
-  if (!areas.length) return face.raw?.[at] >= 0.5;
-  return areas.some((area) => area[at] >= 0.5);
+  return choice.areas.some((area) => area[at] >= 0.5);
+}
+
+// The things lit under a point that the wheel can step through, or null.
+function wheelPieces(face, point) {
+  const pic = face.pic;
+  if (!pic?.pieces || !point || !face.snap || face.away) return null;
+  const at = pixelOf(pic, point);
+  const under = addablePieces(pic.pieces.planes, at, { sizes: pic.pieces.sizes, inside: face.inside, ranks: pic.pieces.ranks });
+  return under.length ? { at, under } : null;
 }
 
 function onWheel(face, event) {
-  if (event.ctrlKey || event.metaKey || !face.pic || face.stroke || face.adjust) return;
-  const point = pointOf(face, event);
-  if (!onChoice(face, point)) {
+  // A pinch (Ctrl or Meta) and a sideways swipe are the graph's, as ComfyUI
+  // reads them.
+  if (event.ctrlKey || event.metaKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || !face.pic || face.stroke || face.adjust) {
     face.wheelTurn = 0;
     return;
   }
-  // The wheel is the pick's here, even at either end: the graph does not
+  const point = pointOf(face, event);
+  // Over the newest pick the wheel steps the pick; over anything else that
+  // lights up it steps what is lit, and a click takes that. Elsewhere it
+  // zooms the graph.
+  const onPick = onChoice(face, point);
+  const lit = onPick ? null : wheelPieces(face, point);
+  if (!onPick && !lit) {
+    face.wheelTurn = 0;
+    return;
+  }
+  // The wheel is the picture's here, even at either end: the graph does not
   // start to zoom in the middle of a turn.
   event.preventDefault();
   event.stopPropagation();
@@ -2177,12 +2209,24 @@ function onWheel(face, event) {
   if (Math.abs(face.wheelTurn) < WHEEL_STEP) return;
   const up = face.wheelTurn < 0;
   face.wheelTurn = 0;
-  const next = wheelTarget(face.choice.candidates, face.choice.current, up);
-  if (next < 0) {
-    setNote(face, up ? "This is the biggest thing here." : "This is the smallest thing here.", { life: 1400 });
+  const atEnd = () => setNote(face, up ? "This is the biggest thing here." : "This is the smallest thing here.", { life: 1400 });
+  if (onPick) {
+    const next = wheelTarget(face.choice.candidates, face.choice.current, up);
+    if (next < 0) atEnd();
+    else swapTo(face, next);
     return;
   }
-  swapTo(face, next);
+  const sizes = face.pic.pieces.sizes;
+  const current = pieceUnder(face, point, true);
+  const next = wheelTarget(lit.under.map((piece) => ({ size: sizes[piece] })), lit.under.indexOf(current), up);
+  if (next < 0) {
+    atEnd();
+    return;
+  }
+  face.quietAt = null;
+  face.wheelHover = { pieces: face.pic.pieces, key: candidatesAt(face.pic.pieces.planes, lit.at).join(), piece: lit.under[next] };
+  setHover(face, lit.under[next]);
+  drawInk(face);
 }
 
 // Says once per node what the wheel does, the first time it can step a pick.
@@ -2379,6 +2423,8 @@ function undo(face) {
 // SAM 3 finds right there) is offered last when no piece came from a point.
 function pickAt(face, x, y, op) {
   const pic = face.pic;
+  const lit = pieceUnder(face, [x, y], op === 1);
+  face.wheelHover = null;
   const spot = { kind: "spot", x: Math.round(x), y: Math.round(y) };
   const pieces = pic.pieces ? candidatesAt(pic.pieces.planes, pixelOf(pic, [x, y]), pic.pieces.ranks) : [];
   const candidates = pieces.map((piece) => ({ kind: "piece", piece }));
@@ -2386,7 +2432,6 @@ function pickAt(face, x, y, op) {
   // Nothing at the spot would change anything (all of it is picked already,
   // or there is nothing picked to take away): the spot itself is asked,
   // when it is on offer.
-  const lit = pieceUnder(face, [x, y], op === 1);
   if (op === 0) {
     if (lit >= 0) {
       // The thing is a pick of its own: it is un-picked, chip and all.
@@ -2778,6 +2823,8 @@ function installPointer(face, signal) {
   }, { signal });
   frame.addEventListener("pointerleave", () => {
     clearTimeout(face.dwell);
+    face.wheelTurn = 0;
+    face.wheelHover = null;
     if (face.stroke || face.adjust) return;
     face.pointer = null;
     face.flipKey = false;

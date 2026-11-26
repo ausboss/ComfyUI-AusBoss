@@ -588,6 +588,7 @@ class CleanupAndTimeTests(unittest.TestCase):
         self.assertEqual(float(cleaned[0, 81, 81]), 0.0)
         self.assertTrue(torch.equal(cleaned[0, 10:40, 10:40], mask[0, 10:40, 10:40]))
         self.assertTrue(torch.equal(mask_helpers.remove_specks(mask, 0.0), mask), "0 is off")
+        self.assertEqual(float(mask_helpers.remove_specks(mask, 100.0).sum()), 0.0, "100 drops every island")
 
     def test_specks_keep_the_soft_edge_of_what_stays(self):
         mask = blur_mask(grow_shrink_mask(torch.zeros(1, 64, 64).index_fill_(1, torch.arange(20, 44), 1.0), 0), 3.0)
@@ -621,6 +622,14 @@ class CleanupAndTimeTests(unittest.TestCase):
         clip[0] = 1.0
         smoothed = mask_helpers.smooth_in_time(clip, 1)
         self.assertEqual([round(value, 4) for value in smoothed[:, 0, 0].tolist()], [0.5, 0.3333, 0.0, 0.0])
+
+    def test_smooth_in_time_matches_a_plain_average_over_a_long_clip(self):
+        clip = torch.rand(23, 3, 5, generator=torch.Generator().manual_seed(4))
+        smoothed = mask_helpers.smooth_in_time(clip, 3)
+        for index in range(23):
+            plain = clip[max(0, index - 3):index + 4].mean(dim=0)
+            self.assertTrue(torch.allclose(smoothed[index], plain, atol=1e-5), index)
+        self.assertEqual(smoothed.dtype, clip.dtype)
 
     def test_the_node_runs_every_new_step(self):
         clip = torch.zeros(3, 32, 32)

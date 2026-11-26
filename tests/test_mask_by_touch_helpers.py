@@ -845,6 +845,18 @@ class SoftBrushTests(unittest.TestCase):
         self.assertTrue(torch.equal(turned[0] > 0.5, ~first))
         self.assertEqual(helpers.separate_masks([[], []], 20, 30), (None, [[], []]))
 
+    def test_with_a_fine_edge_each_thing_keeps_the_whole_soft_edge(self):
+        first = torch.zeros(100, 100, dtype=torch.bool)
+        first[30:60, 30:60] = True
+        fine = helpers.edge_mask(first.float().unsqueeze(0), 0, 10.0)
+        alone, _ = helpers.separate_masks([[first]], 100, 100, soften=10.0, fine=fine)
+        self.assertTrue(torch.equal(alone[0], fine[0]), "one thing is the node's mask")
+        second = torch.zeros(100, 100, dtype=torch.bool)
+        second[80:90, 80:90] = True
+        both = helpers.edge_mask((first | second).float().unsqueeze(0), 0, 10.0)
+        apart, _ = helpers.separate_masks([[first, second]], 100, 100, soften=10.0, fine=both)
+        self.assertAlmostEqual(float(apart[0, 45, 5]), float(both[0, 45, 5]), places=3, msg="the feather is not cut off")
+
     def test_a_soft_mask_at_the_small_size_keeps_its_strength(self):
         mask = torch.zeros(8, 8)
         mask[:, :4] = 1.0

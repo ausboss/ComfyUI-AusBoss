@@ -1105,6 +1105,15 @@ export function piecesHolding(planes, count, areas) {
 // means a thing that holds a whole pick somewhere else (`holds`, from
 // piecesHolding): with a sweater picked, pointing at the face does not
 // offer the person, which would take the sweater along.
+// Every thing at pixel `index` that a click could add, likeliest first: the
+// ones pieceAt would take when adding.
+export function addablePieces(planes, index, { sizes, inside, ranks = null } = {}) {
+  return candidatesAt(planes, index, ranks).filter((piece) => {
+    const size = sizes?.[piece] ?? 0;
+    return size > 0 && size - (inside?.[piece] ?? 0) > Math.max(4, size * NEARLY);
+  });
+}
+
 export function pieceAt(planes, index, { sizes, inside, adding = true, ranks = null, here = true, holds = null } = {}) {
   for (const piece of candidatesAt(planes, index, ranks)) {
     const size = sizes?.[piece] ?? 0;

@@ -48,9 +48,11 @@ at that spot.
 
 - Or turn the mouse wheel with the pointer on the pick: **up** takes the
   next bigger thing at that spot (the window, then the house), **down** the
-  next smaller one. It stops at the biggest and the smallest. This works on
-  the pick the arrows belong to; anywhere else the wheel zooms the graph as
-  usual, and Ctrl + wheel always zooms.
+  next smaller one. It stops at the biggest and the smallest.
+- The wheel works before a click too: over anything that lights up, it
+  steps what is lit from smaller to bigger, and a click takes it. Where
+  nothing lights up the wheel zooms the graph as usual, and Ctrl + wheel or
+  a sideways swipe always moves the graph.
 
 - A stroke over a thing works too, and takes the thing the stroke lies in.
   A stroke across two things, like both shoes, takes both.

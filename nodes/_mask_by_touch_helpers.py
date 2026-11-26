@@ -831,15 +831,20 @@ def separate_masks(objects, height, width, grow=0, soften=0.0, smooth=0, fill_ho
     batch, boxes = [], []
     for index, things in enumerate(objects):
         frame = []
+        found = sum(1 for area in things if area is not None and bool(area.any()))
         for area in things:
             if area is None or not bool(area.any()):
                 own = None
+            elif fine is not None and found == 1:
+                own = fine[index].float()
             elif fine is None:
                 own = finish_mask(area.unsqueeze(0), int(grow), float(soften), int(smooth), bool(fill_holes))[0]
             else:
                 reach = max(4, round(0.03 * min(height, width)))
                 near = shape_mask(area.unsqueeze(0), int(smooth), bool(fill_holes))
-                near = blur_mask(grow_shrink_mask(near, max(0, int(grow)) + reach), reach / 3.0).clamp(0.0, 1.0)
+                # Past the soft edge too, so Soften fades out the same as on `mask`.
+                feather = math.ceil(3.0 * max(0.0, float(soften)))
+                near = blur_mask(grow_shrink_mask(near, max(0, int(grow)) + reach + feather), reach / 3.0).clamp(0.0, 1.0)
                 own = torch.minimum(fine[index].float(), near[0])
             if own is None:
                 own = torch.zeros(height, width, dtype=torch.float32)
