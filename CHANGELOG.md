@@ -13,6 +13,12 @@ All notable changes to ComfyUI-AusBoss are documented here.
   them brings back the rest, so the node starts 70 px shorter. An output
   with a wire on it never hides. Workflows saved before open with every
   output showing.
+- **A node saved with an older version opens at the size it was saved at.**
+  When a node's face gained a row in a later release, a saved node opened
+  taller and could cover what sat under it in the workflow. H3 Prompt Writer
+  🆎 in Person Swap opened 35 px taller and ran into the note below. The
+  node's text box now gives up that space, so the node keeps its saved size.
+  Drag the node taller to get the bigger text box back.
 
 ## 2.30.0 - 2026-11-28
 
