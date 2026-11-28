@@ -11,6 +11,17 @@ All notable changes to ComfyUI-AusBoss are documented here.
   once loaded. Its licence is non-commercial. Fine edges still starts at off,
   and Subject and Background then use BiRefNet. The ? page says where to get
   the files.
+- **H3 Prompt Writer 🆎 shows how it read a swap.** A small "Read as" line
+  under the script says who each new person replaces, as you type. Click it
+  to open the full reading: the Ref2VA tab lists the cast lines the writer
+  sends to H3, and the Plain tab says the same in everyday words. Words a
+  swap can't use, such as "make the camera spin", show in amber as not
+  used, and a line the writer would refuse says why before you run it. The
+  writer also reads more ways of saying it: a description right after the
+  picture ("replaced by @1, a game character with orange hair"), names
+  ("Elon is @1"), clothes after "and wears", and one line per person when
+  two people swap. Before, some of those words were dropped or the wrong
+  person was replaced.
 - **Undo takes back a drag on a node's face as its own step.** Moving a
   moment on H3 Prompt Writer's timeline, picking a picture's job from its
   chip, dragging Strength Curve's points, and picking the crop side or the
