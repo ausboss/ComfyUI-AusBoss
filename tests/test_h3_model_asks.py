@@ -9,7 +9,8 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from nodes._h3_model_asks import BUILT_IN, fill, parse_asks
+from nodes._h3_model_asks import BUILT_IN, parse_asks
+from nodes._h3_script_helpers import fill_words as fill
 from nodes._h3_prompt_helpers import write_prompt
 from nodes._h3_script_helpers import HEARD, NEXT
 from nodes._h3_tidy_helpers import TIDY_SYSTEM, tidy_script

@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 
 from ._h3_cast_helpers import DESCRIBE_PERSON
-from ._h3_script_helpers import HEARD, NEXT, fill_words as fill
+from ._h3_script_helpers import HEARD, NEXT
 from ._h3_tidy_helpers import TIDY_SYSTEM
 
 BUILT_IN = {"describe": DESCRIBE_PERSON, "next": NEXT, "heard": HEARD, "tidy": TIDY_SYSTEM}
