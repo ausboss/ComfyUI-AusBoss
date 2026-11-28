@@ -203,7 +203,8 @@ next to **BiRefNet**, and **Subject** and **Background** use the one you pick.
 Fine edges still starts at **off**, and while it is off, Subject and
 Background use BiRefNet.
 
-It costs more: about 14 GB of files, about 14 GB of graphics memory, and
+It costs more: about 14 GB of files, up to about 17 GB of graphics memory (a
+24 GB card), and
 about 2 seconds a picture once it is loaded, where BiRefNet takes under one.
 The first picture also waits while it loads. Its licence
 is non-commercial (CC BY-NC 4.0): for paid work, Bria sells a licence. Keep
