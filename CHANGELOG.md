@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.30.0 - 2026-11-28
 
 - **H3 Prompt Writer 🆎 has a gear menu.** The gear at the top right of the
   node holds two things. Sockets picks whether the node shows only the
