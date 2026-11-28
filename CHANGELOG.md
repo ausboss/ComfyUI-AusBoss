@@ -4,6 +4,15 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **H3 Prompt Writer 🆎 has a gear menu.** The gear at the top right of the
+  node holds two things. Sockets picks whether the node shows only the
+  sockets in use or all of them. Under it are the four things the model on
+  clip is asked: describe a new person, fill in the next moments, hear the
+  place, and tidy up my lines. Each can be edited, and the edit is saved in
+  the node, so a shared workflow asks the same. Back to built-in undoes it,
+  and Reset puts the sockets and all four back. The editor checks with you
+  before Esc throws away your typing, and before Save keeps a wording that
+  lost a name the node fills in, such as {lines}.
 - **Mask by Touch 🆎 can use RMBG-3.0 for soft edges.** With Bria's
   RMBG-3.0 files in place, Fine edges offers RMBG-3.0 next to BiRefNet, and
   Subject and Background use it too. It keeps loose hair, fur and lace that
