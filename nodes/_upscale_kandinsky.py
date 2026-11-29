@@ -1,0 +1,200 @@
+"""Upscale with Kandinsky ImageSR 2.0, in one step per 1024 px tile.
+
+The picture is cut into tiles first. Each tile is enlarged plainly to
+1024 x 1024 (bicubic), turned into a latent by the FLUX VAE, corrected by the
+model in one step, and turned back into pixels. The tiles are blended with
+soft edges, and the result is brought to the exact size asked for.
+No noise is added anywhere, so the same picture always gives the same result.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+
+import torch
+import torch.nn.functional as F
+
+from . import _upscale_methods as methods
+from ._resize_helpers import resample_batch
+from ._upscale_classic import rgb
+from ._upscale_seedvr2 import call
+from .node_tiled_upscale import _core_nodes
+
+TILE = 1024
+OVERLAP = 0.25
+LATENT_SCALE = 0.3611  # the VAE's scaling factor; the official pipeline uses no shift
+BAKED_TIMESTEPS = (
+    0.005, 0.01, 0.015, 0.02, 0.025, 0.035, 0.05, 0.07, 0.086, 0.1, 0.118, 0.134, 0.15,
+    0.17, 0.18, 0.1885, 0.207, 0.21, 0.2255, 0.244, 0.27, 0.278, 0.3, 0.312, 0.346, 0.38,
+)
+NOT_A_KANDINSKY_FILE = "Upscale: {name} is not a Kandinsky ImageSR 2.0 file (it has no {missing})."
+NEEDS_VAE = "Upscale: Kandinsky SR needs ComfyUI's Load VAE node. Update ComfyUI."
+
+_loaded: dict = {}
+
+
+# ---------------------------------------------------------------- tiles
+
+
+def timestep_index(t: float) -> int:
+    """Which baked row a timestep uses. Only the baked timesteps exist."""
+    for index, baked in enumerate(BAKED_TIMESTEPS):
+        if abs(baked - t) < 1e-6:
+            return index
+    raise ValueError(f"Upscale: Kandinsky SR has no timestep {t}.")
+
+
+def tile_positions(length: int, tile: int, stride: int) -> list[int]:
+    """Where tiles start along one side: every stride, the last one flush with the end."""
+    if length <= tile:
+        return [0]
+    starts = list(range(0, length - tile, stride))
+    if starts[-1] + tile < length:
+        starts.append(length - tile)
+    return starts
+
+
+def hann_window(size: int, first: bool, last: bool) -> torch.Tensor:
+    """A soft edge for blending; a tile at the picture's edge keeps that edge hard."""
+    i = torch.arange(size, dtype=torch.float32)
+    window = 0.5 - 0.5 * torch.cos(2 * math.pi * i / size)
+    half = size // 2
+    if first:
+        window[:half] = 1.0
+    if last:
+        window[half:] = 1.0
+    return window
+
+
+def upscale_tiles(image: torch.Tensor, factor: int, run_tile, interrupt=None, progress=None) -> torch.Tensor:
+    """Enlarge one picture (1, H, W, 3) by ``factor`` through ``run_tile`` on 1024 px tiles."""
+    _, height, width, _ = image.shape
+    lq = TILE // factor
+    stride = max(1, int(lq * (1 - OVERLAP)))
+    pad_h, pad_w = max(0, lq - height), max(0, lq - width)
+    work = image
+    if pad_h or pad_w:
+        work = F.pad(image.movedim(-1, 1), (0, pad_w, 0, pad_h), mode="replicate").movedim(1, -1)
+    work_h, work_w = int(work.shape[1]), int(work.shape[2])
+    rows, cols = tile_positions(work_h, lq, stride), tile_positions(work_w, lq, stride)
+    out = torch.zeros((1, work_h * factor, work_w * factor, 3), dtype=torch.float32)
+    weight = torch.zeros((1, work_h * factor, work_w * factor, 1), dtype=torch.float32)
+    for r, top in enumerate(rows):
+        wy = hann_window(TILE, r == 0, r == len(rows) - 1)
+        for c, left in enumerate(cols):
+            if interrupt:
+                interrupt()
+            wx = hann_window(TILE, c == 0, c == len(cols) - 1)
+            piece = work[:, top:top + lq, left:left + lq, :]
+            if factor != 1:
+                piece = F.interpolate(piece.movedim(-1, 1), size=(TILE, TILE), mode="bicubic", align_corners=False)
+                piece = piece.clamp(0, 1).movedim(1, -1)
+            done = run_tile(piece.contiguous()).float().cpu()
+            window = (wy[:, None] * wx[None, :])[None, :, :, None]
+            y, x = top * factor, left * factor
+            out[:, y:y + TILE, x:x + TILE] += done * window
+            weight[:, y:y + TILE, x:x + TILE] += window
+            if progress:
+                progress()
+    out = out / weight.clamp_min(1e-6)
+    return out[:, :height * factor, :width * factor].clamp(0, 1)
+
+
+# ---------------------------------------------------------------- model
+
+
+def release() -> None:
+    """Forget the loaded model and VAE."""
+    _loaded.clear()
+
+
+def _build_patcher(path: str):
+    import comfy.model_management as mm
+    import comfy.model_patcher
+    import comfy.ops
+    import comfy.utils
+
+    from ._kandinsky_sr_model import KandinskySR
+
+    weights = comfy.utils.load_torch_file(path, safe_load=True)
+    for key in methods.KANDINSKY_SR_MARKERS:
+        if key not in weights:
+            raise ValueError(NOT_A_KANDINSKY_FILE.format(name=os.path.basename(path), missing=key))
+    device, offload = mm.get_torch_device(), mm.unet_offload_device()
+    dtype = torch.bfloat16 if mm.should_use_bf16(device) else (torch.float16 if mm.should_use_fp16(device) else torch.float32)
+    blocks = len({key.split(".")[1] for key in weights if key.startswith("visual_transformer_blocks.")})
+    model = KandinskySR(num_blocks=blocks, operations=comfy.ops.manual_cast, device=offload, dtype=dtype)
+    model.eval()
+    wrapper = getattr(comfy.model_patcher, "CoreModelPatcher", comfy.model_patcher.ModelPatcher)
+    patcher = wrapper(model, load_device=device, offload_device=offload)
+    assign = bool(getattr(patcher, "is_dynamic", lambda: False)())
+    model.load_state_dict(weights, strict=True, assign=assign)
+    model.requires_grad_(False)
+    return patcher
+
+
+def load_kandinsky_sr(path: str):
+    """The model behind ComfyUI's memory manager. Kept between runs."""
+    stamp = (path, os.path.getmtime(path))
+    if _loaded.get("stamp") != stamp:
+        vae = _loaded.get("vae")
+        _loaded.clear()
+        if vae:
+            _loaded["vae"] = vae
+        _loaded.update(stamp=stamp, patcher=_build_patcher(path))
+    return _loaded["patcher"]
+
+
+def _vae(name: str):
+    if _loaded.get("vae", (None,))[0] != name:
+        loader = _core_nodes().get("VAELoader")
+        if loader is None:
+            raise RuntimeError(NEEDS_VAE)
+        _loaded["vae"] = (name, call(loader, "load_vae", vae_name=name)[0])
+    return _loaded["vae"][1]
+
+
+def _tile_runner(filename: str, vae_name: str, t: float):
+    """One tile in, one corrected tile out (both 1 x 1024 x 1024 x 3 in 0..1)."""
+    import comfy.model_management as mm
+    import folder_paths
+
+    path = folder_paths.get_full_path_or_raise("diffusion_models", filename)
+    patcher = load_kandinsky_sr(path)
+    vae = _vae(vae_name)
+    index = timestep_index(t)
+    mm.load_models_gpu([patcher])
+    model, device = patcher.model, patcher.load_device
+
+    def run_tile(piece: torch.Tensor) -> torch.Tensor:
+        z = vae.encode(piece).float().to(device) * LATENT_SCALE
+        with torch.no_grad():
+            velocity = model(z, index)
+        clean = (z - t * velocity) / LATENT_SCALE
+        return vae.decode(clean)[..., :3]
+
+    return run_tile
+
+
+def run_kandinsky(image: torch.Tensor, filename: str, height: int, width: int, *, vae: str,
+                  creativity: int = methods.KANDINSKY_DEFAULT_LEVEL, seed=None, **_) -> torch.Tensor:
+    """Enlarge ``image`` with Kandinsky ImageSR 2.0 to exactly height x width."""
+    image = rgb(image)
+    in_h, in_w = int(image.shape[1]), int(image.shape[2])
+    factor = methods.kandinsky_step(max(height / in_h, width / in_w))
+    t = methods.kandinsky_timestep(factor, creativity)
+    run_tile = _tile_runner(filename, vae, t)
+    try:
+        import comfy.model_management as mm
+        interrupt = mm.throw_exception_if_processing_interrupted
+    except ImportError:
+        interrupt = None
+    pictures = []
+    for i in range(image.shape[0]):
+        pictures.append(upscale_tiles(image[i:i + 1].cpu(), factor, run_tile, interrupt))
+    enlarged = torch.cat(pictures, dim=0)
+    return resample_batch(enlarged, width, height, "lanczos").clamp(0.0, 1.0)
+
+
+methods.wire("kandinsky", run_kandinsky)

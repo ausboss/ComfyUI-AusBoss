@@ -12,6 +12,8 @@ from pathlib import Path
 import sys
 import unittest
 
+import torch
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 if "nodes" in sys.modules and not hasattr(sys.modules["nodes"], "__path__"):
@@ -37,6 +39,7 @@ CANDIDATES = [
     str(ROOT.parents[3] / "third-party/ComfyUI/models/diffusion_models/kandinsky_image_sr_2.0/diffusion_pytorch_model.safetensors"),
     str(Path.home() / "code/third-party/ComfyUI/models/diffusion_models/kandinsky_image_sr_2.0/diffusion_pytorch_model.safetensors"),
 ]
+COMFY = os.environ.get("AUSBOSS_COMFY_ROOT") or str(Path.home() / "code/third-party/ComfyUI")
 FILE = next((path for path in CANDIDATES if path and os.path.isfile(path)), None)
 
 
@@ -50,6 +53,24 @@ class KandinskyKeysTests(unittest.TestCase):
         blocks = {key.split(".")[1] for key in header if key.startswith("visual_transformer_blocks.")}
         self.assertEqual(len(blocks), 50)
         self.assertFalse(any("cross_attention" in key or key.startswith("text_") for key in header))
+
+    @unittest.skipUnless(os.path.isdir(os.path.join(COMFY, "comfy")), "ComfyUI is not here")
+    def test_full_model_matches_the_file(self):
+        """Every tensor the pack's model has is in the file with the same shape, and no other."""
+        sys.path.append(COMFY)
+        argv, sys.argv = sys.argv, [sys.argv[0], "--cpu"]
+        try:
+            import comfy.options
+            comfy.options.enable_args_parsing()
+            import comfy.ops
+            from nodes._kandinsky_sr_model import KandinskySR
+        finally:
+            sys.argv = argv
+        model = KandinskySR(operations=comfy.ops.manual_cast, device="meta", dtype=torch.bfloat16)
+        ours = {name: list(tensor.shape) for name, tensor in model.state_dict().items()}
+        header = {name: list(entry["shape"]) for name, entry in methods._header(FILE).items() if name != "__metadata__"}
+        self.assertEqual(sorted(ours), sorted(header))
+        self.assertEqual(ours, header)
 
     def test_recognised(self):
         self.assertTrue(methods.is_kandinsky_sr(FILE))
