@@ -169,6 +169,8 @@ def _tile_runner(filename: str, vae_name: str, t: float):
 
     def run_tile(piece: torch.Tensor) -> torch.Tensor:
         z = vae.encode(piece).float().to(device) * LATENT_SCALE
+        # On a small card the VAE may have pushed the model off it: claim it back.
+        mm.load_models_gpu([patcher])
         with torch.no_grad():
             velocity = model(z, index)
         clean = (z - t * velocity) / LATENT_SCALE

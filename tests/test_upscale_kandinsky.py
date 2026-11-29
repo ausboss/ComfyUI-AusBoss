@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import types
 import unittest
 from unittest.mock import patch
 
@@ -81,6 +82,24 @@ class TileTests(unittest.TestCase):
         self.assertEqual(ksr.timestep_index(0.005), 0)
         with self.assertRaises(ValueError):
             ksr.timestep_index(0.2)
+
+    def test_model_is_claimed_before_every_tile(self):
+        """The VAE may push the model off the card between tiles (a small card)."""
+        loads = []
+        fake_mm = types.SimpleNamespace(load_models_gpu=lambda models: loads.append(list(models)))
+        fake_comfy = types.ModuleType("comfy")
+        fake_comfy.model_management = fake_mm
+        fake_folders = types.SimpleNamespace(get_full_path_or_raise=lambda folder, name: name)
+        patcher = types.SimpleNamespace(model=lambda z, index: torch.zeros_like(z), load_device="cpu")
+        vae = types.SimpleNamespace(encode=lambda px: torch.zeros(1, 16, 8, 8), decode=lambda z: torch.zeros(1, 64, 64, 3))
+        with patch.dict(sys.modules, {"comfy": fake_comfy, "comfy.model_management": fake_mm, "folder_paths": fake_folders}), \
+                patch.object(ksr, "load_kandinsky_sr", lambda path: patcher), patch.object(ksr, "_vae", lambda name: vae):
+            run_tile = ksr._tile_runner("k.safetensors", "ae.safetensors", 0.244)
+            before = len(loads)
+            run_tile(torch.zeros(1, 64, 64, 3))
+            run_tile(torch.zeros(1, 64, 64, 3))
+        self.assertEqual(len(loads) - before, 2)
+        self.assertTrue(all(models == [patcher] for models in loads))
 
     def test_exact_size(self):
         with patch.object(ksr, "_tile_runner", lambda *a, **k: (lambda tile: tile)):
