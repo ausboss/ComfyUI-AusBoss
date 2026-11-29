@@ -1,7 +1,7 @@
 """What Upscale keeps between runs while its Compare section is open.
 
-Each compared result is held as 8-bit pixels on the CPU, for one node's
-latest run only, so picking another tab hands that result on at once and
+Each compared result is held as 8-bit pixels on the CPU, for each node's
+latest finished run only and at most HOLD_BUDGET bytes in all, so picking another tab hands that result on at once and
 the 1:1 view can cut a small patch out of the full picture. Nothing here
 reads a file: a patch is cut from pixels the node made in this session.
 """
@@ -18,6 +18,8 @@ from PIL import Image
 import torch
 
 PATCH_LIMIT = 1024
+# All held comparisons together; past it the oldest node's is let go.
+HOLD_BUDGET = 2 * 1024**3
 
 
 def to_u8(image: torch.Tensor) -> torch.Tensor:
@@ -53,34 +55,60 @@ def _whole(value, name: str) -> int:
     return number
 
 
+class Run:
+    """A compare run being made. It is only seen once it is published, so a
+    cancelled run leaves the last finished comparison as it was."""
+
+    def __init__(self, scope: str, run_id: str, plain: torch.Tensor):
+        self.scope, self.run_id, self.plain = scope, run_id, plain
+        self.results: dict = {}
+        self.tabs: list = []
+
+    def put(self, key: str, result: torch.Tensor, seconds: float) -> None:
+        self.results[key] = {"result": result, "seconds": float(seconds)}
+
+    def nbytes(self) -> int:
+        held = [self.plain] + [entry["result"] for entry in self.results.values()]
+        return sum(int(t.numel()) * int(t.element_size()) for t in held)
+
+
 class ResultStore:
-    def __init__(self):
-        self._nodes: dict = {}
+    """The latest finished comparison of each Upscale node, at most
+    HOLD_BUDGET bytes in all; the oldest are let go first."""
+
+    def __init__(self, budget: int = HOLD_BUDGET):
+        self.budget = budget
+        self._scopes: dict = {}  # scope -> Run, oldest first
         self._lock = threading.Lock()
 
-    def begin_run(self, node_id: str, run_id: str, plain: torch.Tensor, keep: set | None = None) -> None:
-        """Start a compare run: keep the held results named in ``keep``, drop the rest."""
-        with self._lock:
-            held = self._nodes.get(node_id, {}).get("results", {})
-            kept = {key: entry for key, entry in held.items() if keep is not None and key in keep}
-            self._nodes[node_id] = {"run": run_id, "plain": plain, "results": kept, "tabs": []}
+    def start(self, scope: str, run_id: str, plain: torch.Tensor) -> Run:
+        return Run(scope, run_id, plain)
 
-    def put(self, node_id: str, key: str, result: torch.Tensor, seconds: float) -> None:
+    def held(self, scope: str, key: str) -> dict | None:
+        """A result the last finished run of ``scope`` holds."""
         with self._lock:
-            self._nodes[node_id]["results"][key] = {"result": result, "seconds": float(seconds)}
+            run = self._scopes.get(scope)
+            return run.results.get(key) if run else None
 
-    def set_tabs(self, node_id: str, keys: list) -> None:
-        """The run's tabs in order; None marks a skipped one."""
+    def publish(self, run: Run) -> None:
+        """Make a finished run the one ``scope`` shows, keeping only the results its tabs use."""
+        run.results = {key: entry for key, entry in run.results.items() if key in run.tabs}
         with self._lock:
-            self._nodes[node_id]["tabs"] = list(keys)
+            self._scopes.pop(run.scope, None)
+            self._scopes[run.scope] = run
+            total = sum(r.nbytes() for r in self._scopes.values())
+            for scope in list(self._scopes):
+                if total <= self.budget or scope == run.scope:
+                    continue
+                total -= self._scopes.pop(scope).nbytes()
 
-    def get(self, node_id: str, key: str) -> dict | None:
+    def clear(self, scope: str) -> None:
         with self._lock:
-            return self._nodes.get(node_id, {}).get("results", {}).get(key)
+            self._scopes.pop(scope, None)
 
-    def clear(self, node_id: str) -> None:
+    def clear_all(self) -> None:
         with self._lock:
-            self._nodes.pop(node_id, None)
+            self._scopes.clear()
 
     def cut_patch(self, run_id: str, tab, which: str, x, y, w, h) -> bytes:
         """A PNG of one part of a held result (b) or of the plainly enlarged input (a)."""
@@ -92,13 +120,13 @@ class ResultStore:
         if x < 0 or y < 0:
             raise ValueError("A patch starts inside the picture.")
         with self._lock:
-            node = next((n for n in self._nodes.values() if n["run"] == run_id), None)
-            if node is None:
+            run = next((r for r in self._scopes.values() if r.run_id == run_id), None)
+            if run is None:
                 raise KeyError("This comparison is no longer held. Run the node again.")
-            tabs = node["tabs"]
-            if not 0 <= tab < len(tabs) or tabs[tab] is None or tabs[tab] not in node["results"]:
+            tabs = run.tabs
+            if not 0 <= tab < len(tabs) or tabs[tab] is None or tabs[tab] not in run.results:
                 raise KeyError("That tab has no result.")
-            pixels = node["plain"] if which == "a" else node["results"][tabs[tab]]["result"]
+            pixels = run.plain if which == "a" else run.results[tabs[tab]]["result"]
         height, width = int(pixels.shape[1]), int(pixels.shape[2])
         w, h = min(w, width), min(h, height)
         x, y = min(x, width - w), min(y, height - h)

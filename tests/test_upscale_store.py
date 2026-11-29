@@ -45,30 +45,57 @@ class StoreTests(unittest.TestCase):
         result[0, :, 1500:] = 1.0  # right half white
         self.result = to_u8(result)
         self.plain = to_u8(torch.full((1, 2000, 3000, 3), 0.5))
-        self.store.begin_run("node-1", "run-a", self.plain)
-        self.store.put("node-1", "key-1", self.result, seconds=1.5)
-        self.store.set_tabs("node-1", ["key-1", None])
+        self.publish("node-1", "run-a", {"key-1": self.result}, ["key-1", None])
 
-    def test_get_and_clear(self):
-        self.assertIs(self.store.get("node-1", "key-1")["result"], self.result)
-        self.assertIsNone(self.store.get("node-2", "key-1"))
+    def publish(self, scope, run_id, results, tabs, plain=None):
+        run = self.store.start(scope, run_id, self.plain if plain is None else plain)
+        for key, result in results.items():
+            run.put(key, result, seconds=1.5)
+        run.tabs = tabs
+        self.store.publish(run)
+        return run
+
+    def test_held_and_clear(self):
+        self.assertIs(self.store.held("node-1", "key-1")["result"], self.result)
+        self.assertIsNone(self.store.held("node-2", "key-1"))
         self.store.clear("node-1")
-        self.assertIsNone(self.store.get("node-1", "key-1"))
+        self.assertIsNone(self.store.held("node-1", "key-1"))
         with self.assertRaises(KeyError):
             self.store.cut_patch("run-a", 0, "b", 0, 0, 10, 10)
 
-    def test_two_nodes_apart(self):
-        self.store.begin_run("node-2", "run-b", self.plain)
-        self.store.put("node-2", "key-1", to_u8(torch.ones(1, 10, 10, 3)), seconds=0.1)
-        self.assertIs(self.store.get("node-1", "key-1")["result"], self.result)
-        self.store.clear("node-2")
-        self.assertIsNotNone(self.store.get("node-1", "key-1"))
+    def test_unpublished_run_is_not_seen(self):
+        run = self.store.start("node-1", "run-b", self.plain)
+        run.put("key-2", self.result, seconds=1)
+        run.tabs = ["key-2"]
+        self.assertIsNone(self.store.held("node-1", "key-2"))
+        with self.assertRaises(KeyError):
+            self.store.cut_patch("run-b", 0, "b", 0, 0, 10, 10)
+        self.assertTrue(self.store.cut_patch("run-a", 0, "b", 0, 0, 10, 10))
 
-    def test_new_run_keeps_only_named_keys(self):
-        self.store.begin_run("node-1", "run-c", self.plain, keep={"key-1"})
-        self.assertIsNotNone(self.store.get("node-1", "key-1"))
-        self.store.begin_run("node-1", "run-d", self.plain, keep=set())
-        self.assertIsNone(self.store.get("node-1", "key-1"))
+    def test_two_scopes_apart(self):
+        self.publish("node-2", "run-b", {"key-1": to_u8(torch.ones(1, 10, 10, 3))}, ["key-1"])
+        self.assertIs(self.store.held("node-1", "key-1")["result"], self.result)
+        self.store.clear("node-2")
+        self.assertIsNotNone(self.store.held("node-1", "key-1"))
+
+    def test_publish_keeps_only_results_its_tabs_use(self):
+        self.publish("node-1", "run-c", {"key-1": self.result, "key-9": self.result}, ["key-1"])
+        self.assertIsNotNone(self.store.held("node-1", "key-1"))
+        self.assertIsNone(self.store.held("node-1", "key-9"))
+
+    def test_budget_lets_the_oldest_go(self):
+        small = to_u8(torch.zeros(1, 100, 100, 3))  # 30 kB
+        store = ResultStore(budget=130_000)  # two runs of 60 kB (result + plain)
+        self.store = store
+        for n in range(3):
+            self.publish(f"node-{n}", f"run-{n}", {"k": small}, ["k"], plain=small)
+        self.assertIsNone(store.held("node-0", "k"))
+        self.assertIsNotNone(store.held("node-1", "k"))
+        self.assertIsNotNone(store.held("node-2", "k"))
+        big = to_u8(torch.zeros(1, 400, 400, 3))  # over the budget alone: still the latest is kept
+        self.publish("node-3", "run-3", {"k": big}, ["k"], plain=small)
+        self.assertIsNotNone(store.held("node-3", "k"))
+        self.assertIsNone(store.held("node-2", "k"))
 
     def test_patch_cut_and_clamped(self):
         png = self.store.cut_patch("run-a", 0, "b", 1400, 100, 200, 50)

@@ -15,7 +15,7 @@ from ._preview_helpers import save_temp_preview, temp_prefix
 from ._resize_helpers import resample_batch
 from ._route_errors import safe_route_error
 from ._upscale_classic import rgb
-from ._upscale_store import STORE, input_key, result_key, to_u8
+from ._upscale_store import STORE, from_u8, input_key, result_key, to_u8
 
 try:
     from . import _upscale_kandinsky  # noqa: F401
@@ -23,6 +23,8 @@ except ImportError:  # the Kandinsky method is optional until its file exists
     _upscale_kandinsky = None
 
 PREVIEW_PIXELS = 2_000_000
+# All compared results of one run together, in megapixels (pictures x tabs).
+COMPARE_LIMIT_MP = 256
 NO_VAE = "none"
 COLOR_FIXES = ["lab", "wavelet", "adain", "none"]
 FILE_NOT_FOUND = "file not found"
@@ -103,6 +105,21 @@ def _compare_list(text) -> list[str]:
     return [item for item in listed if isinstance(item, str)] if isinstance(listed, list) else []
 
 
+def _scope(unique_id, extra_pnginfo, fallback) -> str:
+    """Which node's comparison this is: the workflow's id and the node's, so
+    the same node number in two open workflows stays apart."""
+    workflow = ""
+    if isinstance(extra_pnginfo, dict) and isinstance(extra_pnginfo.get("workflow"), dict):
+        workflow = str(extra_pnginfo["workflow"].get("id") or "")
+    return f"{workflow}:{unique_id if unique_id is not None else fallback}"
+
+
+def _tab_order(upscaler: str, listed: list[str]) -> list[str]:
+    """The tabs as they are ticked; the picked upscaler leads when it is not ticked."""
+    tabs = list(dict.fromkeys(listed))
+    return tabs if upscaler in tabs else [upscaler] + tabs
+
+
 class AusBossUpscale:
     CATEGORY = "🆎 AusBoss/Image"
     DESCRIPTION = (
@@ -141,7 +158,7 @@ class AusBossUpscale:
                 "compare": ("BOOLEAN", {"default": False, "tooltip": "Run every ticked upscaler and show them side by side. Off, only the picked one runs."}),
                 "compare_with": ("STRING", {"default": "", "tooltip": "The ticked upscalers, saved as a list. The Compare section fills this in."}),
             },
-            "hidden": {"unique_id": "UNIQUE_ID"},
+            "hidden": {"unique_id": "UNIQUE_ID", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
 
     # ------------------------------------------------------------ running
@@ -165,7 +182,7 @@ class AusBossUpscale:
         return method, filename
 
     def upscale(self, image, upscaler, scale, vae, creativity, seed, color_fix, compare=False, compare_with="",
-                unique_id=None):
+                unique_id=None, extra_pnginfo=None):
         if not isinstance(image, torch.Tensor) or image.ndim != 4:
             raise ValueError("Upscale expected a BHWC IMAGE batch.")
         image = rgb(image)
@@ -174,7 +191,7 @@ class AusBossUpscale:
         height, width = methods.plan_size(in_h, in_w, float(scale))
         values = {"vae": vae, "creativity": creativity, "seed": seed, "color_fix": color_fix}
         mm = _mm()
-        node_id = str(unique_id or id(self))
+        scope = _scope(unique_id, extra_pnginfo, id(self))
 
         picked = self._installed(upscaler)
         if picked is None:
@@ -182,92 +199,103 @@ class AusBossUpscale:
                 f"Upscale: the upscaler {upscaler!r} is not installed here. Pick another one, "
                 "or put its model file in ComfyUI's models folder."
             )
-
         method, _ = picked
-        if "vae" in method.uses and (not vae or vae == "none"):
+        if "vae" in method.uses and (not vae or vae == NO_VAE):
             raise ValueError(NEEDS_VAE.format(name=method.prefix))
 
         if not compare:
-            STORE.clear(node_id)
+            STORE.clear(scope)
             if mm:
                 mm.throw_exception_if_processing_interrupted()
             method, filename = picked
             result = self._run_one(method, filename, image, height, width, _settings(method, scale, values))
             return {"result": (result, result)}
 
-        return self._compare(image, upscaler, _compare_list(compare_with), float(scale), values, height, width, node_id, mm)
+        tabs = _tab_order(upscaler, _compare_list(compare_with))
+        total_mp = len(tabs) * image.shape[0] * height * width / 1e6
+        if total_mp > COMPARE_LIMIT_MP:
+            raise ValueError(
+                f"Upscale: comparing {len(tabs)} upscalers at this size makes {total_mp:.0f} MP of results; "
+                f"the limit is {COMPARE_LIMIT_MP} MP. Tick fewer, or lower Scale."
+            )
+        return self._compare(image, upscaler, tabs, float(scale), values, height, width, scope, mm)
 
-    def _compare(self, image, upscaler, listed, scale, values, height, width, node_id, mm):
-        tabs = [upscaler] + [choice for choice in listed if choice != upscaler]
-        tabs = list(dict.fromkeys(tabs))
+    def _compare(self, image, upscaler, tabs, scale, values, height, width, scope, mm):
         picture = input_key(image)
-        keys, tab_settings = {}, {}
-        for choice in tabs:
-            found = self._installed(choice)
-            if found:
-                settings = _tab_settings(found[0], scale, values, choice == upscaler)
-                tab_settings[choice] = settings
-                if settings is not None:
-                    keys[choice] = result_key(picture, choice, {"scale": scale, **settings})
-        run_id = uuid.uuid4().hex
-        plain = to_u8(resample_batch(image[:1], width, height, "bicubic").clamp(0, 1))
-        STORE.begin_run(node_id, run_id, plain, keep=set(keys.values()))
+        found = {choice: self._installed(choice) for choice in tabs}
+        settings, keys = {}, {}
+        for choice, entry in found.items():
+            if entry:
+                settings[choice] = _tab_settings(entry[0], scale, values, choice == upscaler)
+                if settings[choice] is not None:
+                    keys[choice] = result_key(picture, choice, {"scale": scale, **settings[choice]})
+        run = STORE.start(scope, uuid.uuid4().hex, to_u8(resample_batch(image[:1], width, height, "bicubic")))
 
-        shown, results, tab_keys = [], [], []
-        oom = _oom_types(mm)
-        picked_result = None
-        for choice in tabs:
-            entry = {"choice": choice, "seconds": None, "width": width, "height": height, "preview": None, "skipped": None}
-            found = self._installed(choice)
-            if not found:
-                entry["skipped"] = FILE_NOT_FOUND
-                shown.append(entry)
-                tab_keys.append(None)
+        # The picked upscaler runs first; the tabs and the batch keep the ticked order.
+        done: dict = {}
+        for choice in sorted(tabs, key=lambda c: c != upscaler):
+            if mm:
+                mm.throw_exception_if_processing_interrupted()
+            if not found[choice]:
+                done[choice] = FILE_NOT_FOUND
                 continue
-            method, filename = found
-            if tab_settings[choice] is None:
-                entry["skipped"] = VAE_NOT_FOUND
-                shown.append(entry)
-                tab_keys.append(None)
+            if settings[choice] is None:
+                done[choice] = VAE_NOT_FOUND
                 continue
             key = keys[choice]
-            held = STORE.get(node_id, key)
-            if held is None:
-                if mm:
-                    mm.throw_exception_if_processing_interrupted()
-                started = time.perf_counter()
-                try:
-                    result = self._run_one(method, filename, image, height, width, tab_settings[choice])
-                except oom:
-                    if choice == upscaler:
-                        raise
-                    entry["skipped"] = OUT_OF_MEMORY
-                    shown.append(entry)
-                    tab_keys.append(None)
-                    self._unload(mm)
-                    continue
-                seconds = time.perf_counter() - started
-                STORE.put(node_id, key, to_u8(result), seconds)
+            held = STORE.held(scope, key)
+            if held is not None:
+                run.put(key, held["result"], held["seconds"])
+                done[choice] = key
+                continue
+            method, filename = found[choice]
+            started = time.perf_counter()
+            try:
+                result = self._run_one(method, filename, image, height, width, settings[choice])
+            except _oom_types(mm):
+                if choice == upscaler:
+                    raise
                 self._unload(mm)
-            else:
-                result = held["result"].float() / 255.0
-                seconds = held["seconds"]
-            entry["seconds"] = round(seconds, 1)
-            entry["preview"] = save_temp_preview(_shrunk(result, PREVIEW_PIXELS), self._prefix, "Upscale")
-            if choice == upscaler:
-                picked_result = result
-            results.append(result)
-            shown.append(entry)
-            tab_keys.append(key)
+                done[choice] = OUT_OF_MEMORY
+                continue
+            run.put(key, to_u8(result), time.perf_counter() - started)
+            del result
+            self._unload(mm)
+            done[choice] = key
 
-        STORE.set_tabs(node_id, tab_keys)
+        shown, ready = [], []
+        for choice in tabs:
+            entry = {"choice": choice, "seconds": None, "width": width, "height": height, "preview": None, "skipped": None}
+            key = done[choice]
+            if key in run.results:
+                held = run.results[key]
+                entry["seconds"] = round(held["seconds"], 1)
+                entry["preview"] = save_temp_preview(_shrunk(from_u8(held["result"][:1]), PREVIEW_PIXELS), self._prefix, "Upscale")
+                ready.append((choice, held["result"]))
+                run.tabs.append(key)
+            else:
+                entry["skipped"] = key
+                run.tabs.append(None)
+            shown.append(entry)
+
+        # One float batch for the outputs; the picked picture is a part of it.
+        count = image.shape[0]
+        batch = torch.empty((len(ready) * count, height, width, 3), dtype=torch.float32)
+        picked_result = None
+        for at, (choice, pixels) in enumerate(ready):
+            part = batch[at * count:(at + 1) * count]
+            part.copy_(pixels)
+            part.div_(255.0)
+            if choice == upscaler:
+                picked_result = part
+        STORE.publish(run)
         payload = {
-            "run": run_id,
+            "run": run.run_id,
             "picked": upscaler,
             "input": save_temp_preview(_shrunk(image, PREVIEW_PIXELS), self._prefix, "Upscale"),
             "tabs": shown,
         }
-        return {"ui": {"upscale_compare": [payload]}, "result": (picked_result, torch.cat(results, dim=0))}
+        return {"ui": {"upscale_compare": [payload]}, "result": (picked_result, batch)}
 
     @staticmethod
     def _unload(mm) -> None:

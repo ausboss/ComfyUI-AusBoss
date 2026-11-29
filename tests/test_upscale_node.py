@@ -20,6 +20,7 @@ from nodes import _preview_helpers, _upscale_methods as methods, node_upscale
 from nodes._upscale_store import STORE
 
 CALLS: list = []
+TINTS: dict = {}
 SEEDVR = "SeedVR2 · seedvr2_3b.safetensors"
 MODEL = "Model · 4x-UltraSharp.pth"
 OTHER = "Model · 2x-Other.pth"
@@ -29,7 +30,8 @@ def fake_method(key):
     def run(image, filename, height, width, **settings):
         CALLS.append((key, filename, tuple(image.shape), settings))
         out = torch.nn.functional.interpolate(image.movedim(-1, 1), size=(height, width), mode="nearest").movedim(1, -1)
-        return out.clamp(0, 1)
+        tint = TINTS.setdefault((key, filename), 0.1 * (len(TINTS) + 1))
+        return (out * 0.3 + tint).clamp(0, 1)
     return run
 
 
@@ -89,9 +91,10 @@ class NodeTests(unittest.TestCase):
         for key in ("seedvr2", "classic", "kandinsky"):
             methods.wire(key, fake_method(key))
         CALLS.clear()
+        TINTS.clear()
+        STORE.clear_all()
         FakeMM.unloads = 0
         FakeMM.interrupt_after = None
-        STORE._nodes.clear()
         self.node = node_upscale.AusBossUpscale()
 
     def tearDown(self):
@@ -169,7 +172,7 @@ class NodeTests(unittest.TestCase):
         ])
         self.assertGreaterEqual(FakeMM.unloads, 3)
         payload = out["ui"]["upscale_compare"][0]
-        self.assertEqual([tab["choice"] for tab in payload["tabs"]], [MODEL, SEEDVR, OTHER])
+        self.assertEqual([tab["choice"] for tab in payload["tabs"]], [SEEDVR, MODEL, OTHER])
         for tab in payload["tabs"]:
             self.assertEqual((tab["width"], tab["height"]), (120, 80))
             self.assertIsNone(tab["skipped"])
@@ -189,7 +192,7 @@ class NodeTests(unittest.TestCase):
         image = torch.rand(1, 40, 60, 3)
         self.run_node(image=image, compare=True, compare_with=[SEEDVR])
         self.run_node(image=image, compare=False)
-        self.assertNotIn("7", STORE._nodes)
+        self.assertFalse(STORE._scopes)
 
     def test_missing_tab_skipped(self):
         out = self.run_node(compare=True, compare_with=["Model · not-here.pth", "Nope · x"])
@@ -213,14 +216,20 @@ class NodeTests(unittest.TestCase):
         with self.assertRaises(torch.cuda.OutOfMemoryError):
             self.run_node(upscaler=SEEDVR)  # the picked one is not hidden
 
-    def test_interrupt_leaves_store_clean(self):
-        FakeMM.interrupt_after = 1
+    def test_cancel_keeps_the_last_comparison(self):
+        image = torch.rand(1, 40, 60, 3)
+        first = self.run_node(image=image, compare=True, compare_with=[MODEL, SEEDVR])["ui"]["upscale_compare"][0]
+        FakeMM.interrupt_after = len(CALLS) + 1
         with self.assertRaises(InterruptedError):
-            self.run_node(compare=True, compare_with=[SEEDVR, OTHER])
-        held = STORE._nodes.get("7", {}).get("results", {})
-        for entry in held.values():
-            self.assertEqual(entry["result"].dtype, torch.uint8)
-        self.assertLessEqual(len(held), 1)
+            self.run_node(image=torch.rand(1, 40, 60, 3), compare=True, compare_with=[MODEL, SEEDVR, OTHER])
+        self.assertTrue(STORE.cut_patch(first["run"], 1, "b", 0, 0, 8, 8))
+
+    def test_cancel_counts_when_everything_is_held(self):
+        image = torch.rand(1, 40, 60, 3)
+        self.run_node(image=image, compare=True, compare_with=[MODEL, SEEDVR])
+        FakeMM.interrupt_after = 0
+        with self.assertRaises(InterruptedError):
+            self.run_node(image=image, compare=True, compare_with=[MODEL, SEEDVR])
 
     def test_batch_and_rgba(self):
         for image in (torch.rand(3, 20, 30, 4), torch.rand(2, 20, 30, 1)):
@@ -232,13 +241,51 @@ class NodeTests(unittest.TestCase):
 
     def test_two_nodes_apart(self):
         image = torch.rand(1, 40, 60, 3)
-        self.run_node(image=image, compare=True, compare_with=[SEEDVR], unique_id="1")
-        other = node_upscale.AusBossUpscale()
-        self.node = other
-        self.run_node(image=image, compare=True, compare_with=[OTHER], unique_id="2")
-        self.assertIn("1", STORE._nodes)
-        self.assertIn("2", STORE._nodes)
-        self.assertNotEqual(STORE._nodes["1"]["run"], STORE._nodes["2"]["run"])
+        one = self.run_node(image=image, compare=True, compare_with=[SEEDVR], unique_id="1")["ui"]["upscale_compare"][0]
+        self.node = node_upscale.AusBossUpscale()
+        two = self.run_node(image=image, compare=True, compare_with=[OTHER], unique_id="2")["ui"]["upscale_compare"][0]
+        self.assertNotEqual(one["run"], two["run"])
+        self.assertTrue(STORE.cut_patch(one["run"], 1, "b", 0, 0, 8, 8))
+        self.assertTrue(STORE.cut_patch(two["run"], 1, "b", 0, 0, 8, 8))
+
+    def test_same_node_id_in_two_workflows_apart(self):
+        image = torch.rand(1, 40, 60, 3)
+        runs = []
+        for workflow in ("wf-a", "wf-b"):
+            self.node = node_upscale.AusBossUpscale()
+            out = self.run_node(image=image, compare=True, compare_with=[SEEDVR], unique_id="7",
+                                extra_pnginfo={"workflow": {"id": workflow}})
+            runs.append(out["ui"]["upscale_compare"][0]["run"])
+        for run in runs:
+            self.assertTrue(STORE.cut_patch(run, 1, "b", 0, 0, 8, 8))
+        self.node = node_upscale.AusBossUpscale()
+        self.run_node(image=image, compare=False, unique_id="7", extra_pnginfo={"workflow": {"id": "wf-a"}})
+        self.assertTrue(STORE.cut_patch(runs[1], 1, "b", 0, 0, 8, 8))
+
+    def test_batch_follows_the_tabs_not_the_pick(self):
+        image = torch.rand(1, 40, 60, 3)
+        ticks = [SEEDVR, MODEL, OTHER]
+        first = self.run_node(image=image, upscaler=MODEL, compare=True, compare_with=ticks)
+        self.assertEqual(CALLS[0][0:2], ("classic", "4x-UltraSharp.pth"))  # the picked one runs first
+        second = self.run_node(image=image, upscaler=OTHER, compare=True, compare_with=ticks)
+        names = [tab["choice"] for tab in second["ui"]["upscale_compare"][0]["tabs"]]
+        self.assertEqual(names, ticks)
+        self.assertTrue(torch.equal(first["result"][1], second["result"][1]))
+        self.assertTrue(torch.equal(second["result"][0], second["result"][1][2:3]))
+
+    def test_held_pick_gives_the_same_pixels(self):
+        image = torch.rand(1, 40, 60, 3)
+        ticks = [MODEL, SEEDVR]
+        first = self.run_node(image=image, upscaler=MODEL, compare=True, compare_with=ticks)
+        CALLS.clear()
+        second = self.run_node(image=image, upscaler=SEEDVR, compare=True, compare_with=ticks)
+        self.assertEqual(CALLS, [])
+        self.assertTrue(torch.equal(second["result"][0], first["result"][1][1:2]))
+
+    def test_compare_size_limit(self):
+        with self.assertRaisesRegex(ValueError, "Tick fewer"):
+            self.run_node(image=torch.rand(1, 2500, 2500, 3), scale=4.0, compare=True, compare_with=[MODEL, SEEDVR, OTHER])
+        self.assertEqual(CALLS, [])
 
     def test_output_sizes_exact(self):
         for upscaler in (SEEDVR, MODEL):
