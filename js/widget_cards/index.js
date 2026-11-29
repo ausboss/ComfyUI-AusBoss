@@ -20,7 +20,7 @@ import { swapReading, swapReadingFolded, swapReadingOpen, swapReadingShows } fro
 import { mountWidgetCard } from "../shared/widget_card.mjs";
 import { copiesGrain, grainFromLinked } from "../shared/grain_auto.mjs";
 import { FONT_UI, THEME } from "../shared/theme.mjs";
-import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, commitWidgetValue, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
+import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE, commitWidgetValue, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
 import { mediaViewQuery } from "../shared/media_list.mjs";
 import { readsFill, readsFit } from "../shared/image_resize_rows.mjs";
 import { gearIconSvg, openSettingsMenu } from "../shared/settings_menu.mjs";
@@ -28,6 +28,7 @@ import { SEAM_MENU, SEAM_MUTE_TITLES, isBlendIn, seamCornerReserve } from "../sh
 import { NUMBER_LOOK_MENU, TEXT_LOOK_MENU, setTextLook, textLook, textLookCornerReserve } from "../shared/text_look.mjs";
 import { fineEdgeLabel } from "../shared/touch_math.mjs";
 import { valueToTake, wiredLimits } from "../shared/wired_limits.mjs";
+import { methodUses, vaeOptions } from "../shared/upscale_choices.mjs";
 
 // The Source lists preview the hovered file straight from ComfyUI's /view.
 const viewUrl = (value) => api.apiURL(`/view?${mediaViewQuery(value)}`);
@@ -142,6 +143,15 @@ const lookCorner = (schema, title) => (node, card) => {
 };
 const textLookCorner = lookCorner(TEXT_LOOK_MENU, "Text settings");
 const numberLookCorner = lookCorner(NUMBER_LOOK_MENU, "Number settings");
+// Upscale: a row shows only while the picked upscaler reads its setting,
+// and the VAE list holds only the VAEs that suit it.
+const upscaleUses = (name) => (values) => methodUses(values.upscaler, name);
+const upscaleVaes = (node) => {
+  const vae = node.widgets?.find((widget) => widget.name === "vae");
+  const upscaler = node.widgets?.find((widget) => widget.name === "upscaler");
+  const all = vae?.options?.values;
+  return vaeOptions(upscaler?.value, typeof all === "function" ? all(vae) : all, { fallback: true });
+};
 // Save Video rows that only some formats read (crf, save_metadata).
 const formatReads = (name) => (values) => formatWidgetVisibility(String(values.format))[name];
 
@@ -644,6 +654,20 @@ const CARDS = {
       { widget: "smooth_frames", label: "Smooth video", suffix: "fr", group: "advanced" },
     ],
   },
+  // The settings of Upscale. Its Compare section (js/upscale) sits under the
+  // card and owns the hidden `compare` and `compare_with` widgets, so
+  // neither takes a link.
+  AUSBOSS_NODES_Upscale: {
+    minWidth: 320, first: true, hide: ["compare", "compare_with"], socketless: ["compare", "compare_with"],
+    rows: [
+      { widget: "upscaler", label: "Upscaler", kind: "select" },
+      { widget: "scale", label: "Scale", suffix: "×", step: 0.5, trimZeros: true },
+      { widget: "vae", label: "VAE", kind: "select", options: upscaleVaes, when: upscaleUses("vae") },
+      { widget: "creativity", label: "Creativity", when: upscaleUses("creativity") },
+      { widget: "seed", label: "Seed", when: upscaleUses("seed") },
+      { widget: "color_fix", label: "Colour fix", when: upscaleUses("color_fix") },
+    ],
+  },
   AUSBOSS_NODES_KeepDetail: {
     minWidth: 300, first: true,
     rows: [
@@ -673,6 +697,13 @@ app.registerExtension({
         const spec = inputData?.[1] ?? {};
         const values = Array.isArray(spec.options) ? spec.options : Array.isArray(inputData?.[0]) ? inputData[0] : [];
         const widget = node.addWidget("combo", inputName, spec.default ?? values[0], () => {}, { values });
+        widget.options.socketless = true;
+        return { widget };
+      },
+      // A BOOLEAN, as the stock toggle is made.
+      [SOCKETLESS_TOGGLE](node, inputName, inputData) {
+        const spec = inputData?.[1] ?? {};
+        const widget = node.addWidget("toggle", inputName, Boolean(spec.default), () => {}, {});
         widget.options.socketless = true;
         return { widget };
       },

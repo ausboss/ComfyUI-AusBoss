@@ -22,6 +22,7 @@ export const ZH = {
   "Rescale": "重新缩放", "Extend left": "向左外扩", "Extend right": "向右外扩", "Extend up": "向上外扩", "Extend down": "向下外扩",
   "Expand": "扩张", "Fill holes": "填补孔洞", "Max hole size": "最大孔洞", "Smooth": "平滑", "Black point": "黑场", "White point": "白场",
   "Detail range": "细节范围", "Fix threshold": "修正阈值",
+  "Upscaler": "放大器", "Creativity": "创造力", "Colour fix": "颜色校正",
   "From": "来源", "Folder": "文件夹", "Subfolders": "子文件夹", "Order": "排序", "Run": "运行", "Picture": "图片",
   "After a run": "运行之后", "At the end": "到末尾时", "Soften": "柔化", "Fine edges": "精细边缘", "Fill small holes": "填补小孔",
   "Invert": "反转", "If nothing": "没选中时", "New picture": "换新图时", "Free VRAM": "释放显存", "Canvas": "画布",
@@ -387,7 +388,7 @@ export const ZH = {
 // Strings that deliberately stay English on a Chinese face: names, symbols
 // and technical terms with no everyday Chinese form.
 export const STAYS_ENGLISH = new Set([
-  "W", "H", "FPS", "CFG", "LoRA", "VRAM", "Seed", "H3", "Civitai",
+  "W", "H", "FPS", "CFG", "LoRA", "VRAM", "VAE", "Seed", "H3", "Civitai",
   "lab", "rgb", "mkl", "bicubic", "bilinear", "lanczos", "nearest", "area",
   "gif", "webp", "mp4 h264", "mp4 h265", "mp4 h264 nvenc", "mp4 h265 nvenc", "mov prores", "mkv ffv1", "webm vp9", "webm av1",
   "big-lama.pt", "loras", "script", "video", "flashvsr_v1.1_fp16.safetensors", "f(a, b, c)", "a + b",

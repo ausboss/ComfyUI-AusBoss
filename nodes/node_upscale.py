@@ -120,7 +120,7 @@ class AusBossUpscale:
                 "vae": (_vae_list(), {"tooltip": "The VAE the picked upscaler needs. Upscale models need none."}),
                 "creativity": ("INT", {"default": 4, "min": 0, "max": 8,
                                        "tooltip": "Kandinsky SR only. How much new detail it may add: 0 stays closest to the picture, 8 adds the most."}),
-                "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "tooltip": "SeedVR2 only. The same seed gives the same result."}),
+                "seed": ("INT", {"default": 0, "min": 0, "max": 0xFFFFFFFFFFFFFFFF, "control_after_generate": False, "tooltip": "SeedVR2 only. The same seed gives the same result."}),
                 "color_fix": (COLOR_FIXES, {"default": "lab", "tooltip": "SeedVR2 only. How its colours are set back to your picture's. lab is the most faithful."}),
             },
             "optional": {
