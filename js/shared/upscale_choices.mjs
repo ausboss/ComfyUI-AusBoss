@@ -107,3 +107,18 @@ export function tickRows(installed, tickedList) {
   }
   return rows;
 }
+
+const fileName = (choice) => choice.slice(choice.indexOf(SEPARATOR) + SEPARATOR.length).split(/[\\/]/).pop();
+const kindOf = (choice) => choice.slice(0, choice.indexOf(SEPARATOR));
+
+// Ticked upscalers saved by their file name alone (a workflow from another
+// computer, or a download that sits in a subfolder here) become the one
+// installed copy of that file. Two copies, or none, leave the entry as it is.
+export function resolveTicks(installed, tickedList) {
+  const here = cleanList(installed);
+  return cleanList(cleanList(tickedList).map((choice) => {
+    if (here.includes(choice) || !choice.includes(SEPARATOR)) return choice;
+    const copies = here.filter((name) => kindOf(name) === kindOf(choice) && fileName(name) === fileName(choice));
+    return copies.length === 1 ? copies[0] : choice;
+  }));
+}

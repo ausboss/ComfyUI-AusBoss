@@ -366,7 +366,7 @@
         7,
         "lab",
         true,
-        "[\"Model · 4x-UltraSharpV2.safetensors\",\"SeedVR2 · seedvr2_3b_int8_convrot.safetensors\",\"Kandinsky SR · kandinsky_image_sr_2.0/diffusion_pytorch_model.safetensors\"]"
+        "[\"Model · 4x-UltraSharpV2.safetensors\",\"SeedVR2 · seedvr2_3b_int8_convrot.safetensors\",\"Kandinsky SR · diffusion_pytorch_model.safetensors\"]"
       ],
       "widgets_values_named": {
         "upscaler": "Model · 4x-UltraSharpV2.safetensors",
@@ -376,7 +376,7 @@
         "seed": 7,
         "color_fix": "lab",
         "compare": true,
-        "compare_with": "[\"Model · 4x-UltraSharpV2.safetensors\",\"SeedVR2 · seedvr2_3b_int8_convrot.safetensors\",\"Kandinsky SR · kandinsky_image_sr_2.0/diffusion_pytorch_model.safetensors\"]"
+        "compare_with": "[\"Model · 4x-UltraSharpV2.safetensors\",\"SeedVR2 · seedvr2_3b_int8_convrot.safetensors\",\"Kandinsky SR · diffusion_pytorch_model.safetensors\"]"
       },
       "color": "#14424d",
       "bgcolor": "#161f21"

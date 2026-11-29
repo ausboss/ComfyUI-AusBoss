@@ -18,7 +18,7 @@ import { makeSlideSwitch } from "../shared/slide_switch.mjs";
 import { FONT_UI, RADIUS_CONTROL, RADIUS_XS, THEME as T } from "../shared/theme.mjs";
 import { mediaViewQuery } from "../shared/video_preview.mjs";
 import { commitWidgetValue, comboValues } from "../shared/widget_card_math.mjs";
-import { defaultVae, methodOf, parseCompareWith, serializeCompareWith, tickRows, vaeFits } from "../shared/upscale_choices.mjs";
+import { defaultVae, methodOf, parseCompareWith, resolveTicks, serializeCompareWith, tickRows, vaeFits } from "../shared/upscale_choices.mjs";
 import {
   VIEWS, defaultTicks, orderTabs, panPatch, patchRequest, pickTab, tabMeta, tabName, tabsFromMessage, visibleTab,
 } from "../shared/upscale_compare.mjs";
@@ -233,9 +233,12 @@ function renderTicks(state) {
   const { node, ticks } = state;
   if (!ticks) return;
   const picked = findWidget(node, "upscaler")?.value;
-  const list = ticked(node);
+  const installed = upscalerChoices(node);
+  const saved = ticked(node);
+  const list = resolveTicks(installed, saved);
+  if (serializeCompareWith(list) !== serializeCompareWith(saved)) setWidget(node, "compare_with", serializeCompareWith(list));
   ticks.textContent = "";
-  for (const { choice, missing } of tickRows(upscalerChoices(node), list)) {
+  for (const { choice, missing } of tickRows(installed, list)) {
     const isPicked = choice === picked;
     const on = isPicked || list.includes(choice);
     const button = el("button", `ausboss-upscale-tick${on ? " on" : ""}${missing ? " missing" : ""}`);

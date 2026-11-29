@@ -176,6 +176,19 @@ class NodeTests(unittest.TestCase):
         self.assertIs(check(upscaler=SEEDVR, vae="seedvr2_vae.safetensors"), True)
         self.assertIs(check(upscaler=None, vae=None), True)  # wired from another node
 
+    def test_entry_by_file_name_finds_a_copy_in_a_subfolder(self):
+        lists = {"diffusion_models": ["seedvr2_3b.safetensors"],
+                 "upscale_models": ["sub/4x-UltraSharp.pth", "a/2x-Other.pth", "b/2x-Other.pth"],
+                 "vae": ["seedvr2_vae.safetensors"]}
+        with patch.object(Folders, "get_filename_list", lambda self, folder: lists.get(folder, [])):
+            found = node_upscale.AusBossUpscale._installed("Model · 4x-UltraSharp.pth")
+            self.assertEqual(found[1], "sub/4x-UltraSharp.pth")
+            self.assertIsNone(node_upscale.AusBossUpscale._installed("Model · 2x-Other.pth"))  # two copies: ask
+            self.assertIsNone(node_upscale.AusBossUpscale._installed("SeedVR2 · 4x-UltraSharp.pth"))  # another kind
+            out = self.run_node(upscaler="Model · 4x-UltraSharp.pth", compare=True, compare_with=["Model · 4x-UltraSharp.pth"])
+        self.assertEqual(CALLS[0][1], "sub/4x-UltraSharp.pth")
+        self.assertIsNone(out["ui"]["upscale_compare"][0]["tabs"][0]["skipped"])
+
     def test_open_runs_each_once_in_order(self):
         out = self.run_node(compare=True, compare_with=[SEEDVR, MODEL, OTHER])
         self.assertEqual([(c[0], c[1]) for c in CALLS], [

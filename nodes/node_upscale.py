@@ -197,9 +197,13 @@ class AusBossUpscale:
             method, filename = methods.parse_choice(choice)
         except ValueError:
             return None
-        if filename not in method.files():
-            return None
-        return method, filename
+        files = method.files()
+        if filename in files:
+            return method, filename
+        # Saved by its file name (as a download names it): the one copy in a subfolder.
+        base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+        copies = [name for name in files if name.replace("\\", "/").rsplit("/", 1)[-1] == base]
+        return (method, copies[0]) if len(copies) == 1 else None
 
     def upscale(self, image, upscaler, scale, vae, creativity, seed, color_fix, compare=False, compare_with="",
                 unique_id=None, extra_pnginfo=None):

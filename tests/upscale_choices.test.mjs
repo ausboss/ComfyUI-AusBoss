@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  USES, defaultVae, methodOf, methodUses, parseCompareWith, serializeCompareWith, tickRows, vaeFits, vaeOptions,
+  USES, defaultVae, methodOf, methodUses, parseCompareWith, serializeCompareWith, resolveTicks, tickRows, vaeFits, vaeOptions,
 } from "../js/shared/upscale_choices.mjs";
 
 const SEEDVR2 = "SeedVR2 · seedvr2_3b_int8_convrot.safetensors";
@@ -123,4 +123,13 @@ test("a ticked upscaler that is not installed stays in the list so it can be unt
     { choice: "Model · a.pth", missing: false },
     { choice: "Model · b.pth", missing: false },
   ]);
+});
+
+test("a ticked upscaler saved by its file name finds the one copy in a subfolder", () => {
+  const installed = ["Kandinsky SR · kandinsky/diffusion_pytorch_model.safetensors", "Model · a/x.pth", "Model · b/x.pth"];
+  assert.deepEqual(
+    resolveTicks(installed, ["Kandinsky SR · diffusion_pytorch_model.safetensors", "Model · x.pth", "Model · gone.pth"]),
+    ["Kandinsky SR · kandinsky/diffusion_pytorch_model.safetensors", "Model · x.pth", "Model · gone.pth"],
+  );
+  assert.deepEqual(resolveTicks(installed, []), []);
 });
