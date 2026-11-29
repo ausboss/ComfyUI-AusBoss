@@ -37,7 +37,12 @@ def run_classic(image: torch.Tensor, filename: str, height: int, width: int, **_
         raise RuntimeError(NEEDS_CORE)
     model = loader.execute(model_name=filename).result[0]
     try:
-        grown = _model_enlarge(model, rgb(image), width, height)
+        # Always one pass, so Scale 1 (or a 1x model) still cleans the picture up;
+        # more passes only while the picture grows and is still too small.
+        start = rgb(image)
+        grown = rgb(runner.execute(upscale_model=model, image=start).result[0])
+        if grown.shape[1] > start.shape[1] or grown.shape[2] > start.shape[2]:
+            grown = _model_enlarge(model, grown, width, height)
     finally:
         del model
     return resample_batch(grown, width, height, "lanczos").clamp(0.0, 1.0)

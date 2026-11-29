@@ -69,6 +69,21 @@ class ClassicTests(unittest.TestCase):
         self.assertGreaterEqual(float(out.min()), 0.0)
         self.assertLessEqual(float(out.max()), 1.0)
 
+    def test_scale_one_still_runs_the_model(self):
+        out = classic.run_classic(torch.rand(1, 40, 30, 3), "4x-UltraSharp.pth", 40, 30)
+        self.assertEqual(tuple(out.shape), (1, 40, 30, 3))
+        self.assertEqual(FakeUpscale.calls, 1)
+
+    def test_one_x_model_runs_once(self):
+        original = FakeLoader.execute
+        FakeLoader.execute = classmethod(lambda cls, model_name: Output({"name": model_name, "factor": 1}))
+        try:
+            out = classic.run_classic(torch.rand(1, 40, 30, 3), "1x-Denoise.pth", 80, 60)
+        finally:
+            FakeLoader.execute = original
+        self.assertEqual(tuple(out.shape), (1, 80, 60, 3))
+        self.assertEqual(FakeUpscale.calls, 1)
+
     def test_classic_rgba_and_gray(self):
         for channels in (1, 4):
             out = classic.run_classic(torch.rand(2, 40, 30, channels), "x.pth", 80, 60)
