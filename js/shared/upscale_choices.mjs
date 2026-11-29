@@ -95,3 +95,15 @@ export function parseCompareWith(text) {
 export function serializeCompareWith(list) {
   return JSON.stringify(cleanList(list));
 }
+
+// The rows of the Compare tick list: every installed upscaler, then any
+// ticked one that is not installed here (a workflow from another computer),
+// so it can still be unticked.
+export function tickRows(installed, tickedList) {
+  const here = cleanList(installed);
+  const rows = here.map((choice) => ({ choice, missing: false }));
+  for (const choice of cleanList(tickedList)) {
+    if (!here.includes(choice)) rows.push({ choice, missing: true });
+  }
+  return rows;
+}

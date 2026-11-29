@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  USES, defaultVae, methodOf, methodUses, parseCompareWith, serializeCompareWith, vaeFits, vaeOptions,
+  USES, defaultVae, methodOf, methodUses, parseCompareWith, serializeCompareWith, tickRows, vaeFits, vaeOptions,
 } from "../js/shared/upscale_choices.mjs";
 
 const SEEDVR2 = "SeedVR2 · seedvr2_3b_int8_convrot.safetensors";
@@ -109,4 +109,18 @@ test("the ticked upscalers are saved as a JSON list the backend reads", () => {
   assert.equal(serializeCompareWith(undefined), "[]");
   assert.equal(serializeCompareWith([MODEL, MODEL, 7, ""]), JSON.stringify([MODEL]));
   assert.deepEqual(parseCompareWith(serializeCompareWith([KANDINSKY, SEEDVR2])), [KANDINSKY, SEEDVR2]);
+});
+
+test("a ticked upscaler that is not installed stays in the list so it can be unticked", () => {
+  const installed = ["Model · a.pth", "Model · b.pth"];
+  const rows = tickRows(installed, ["SeedVR2 · gone.safetensors", "Model · b.pth"]);
+  assert.deepEqual(rows, [
+    { choice: "Model · a.pth", missing: false },
+    { choice: "Model · b.pth", missing: false },
+    { choice: "SeedVR2 · gone.safetensors", missing: true },
+  ]);
+  assert.deepEqual(tickRows(installed, []), [
+    { choice: "Model · a.pth", missing: false },
+    { choice: "Model · b.pth", missing: false },
+  ]);
 });

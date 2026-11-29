@@ -18,7 +18,7 @@ import { makeSlideSwitch } from "../shared/slide_switch.mjs";
 import { FONT_UI, RADIUS_CONTROL, RADIUS_XS, THEME as T } from "../shared/theme.mjs";
 import { mediaViewQuery } from "../shared/video_preview.mjs";
 import { commitWidgetValue, comboValues } from "../shared/widget_card_math.mjs";
-import { defaultVae, methodOf, parseCompareWith, serializeCompareWith, vaeFits } from "../shared/upscale_choices.mjs";
+import { defaultVae, methodOf, parseCompareWith, serializeCompareWith, tickRows, vaeFits } from "../shared/upscale_choices.mjs";
 import {
   VIEWS, defaultTicks, orderTabs, panPatch, patchRequest, pickTab, tabMeta, tabName, tabsFromMessage, visibleTab,
 } from "../shared/upscale_compare.mjs";
@@ -81,6 +81,8 @@ function ensureCss() {
 .ausboss-upscale-tick.on{color:${T.ink};}
 .ausboss-upscale-tick .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .ausboss-upscale-tick .kind{flex:none;${HINT_TYPE}}
+.ausboss-upscale-tick.missing .name{color:${T.faint};}
+.ausboss-upscale-tick.missing .kind{color:${T.warn};}
 .ausboss-upscale-tabs{flex:none;display:flex;gap:4px;height:${TABS_HEIGHT}px;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;}
 .ausboss-upscale-tabs:empty{display:none;}
 .ausboss-upscale-tab{flex:1 1 0;min-width:72px;height:${TABS_HEIGHT - 4}px;display:flex;flex-direction:column;justify-content:center;gap:3px;margin:0;padding:0 8px;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:${T.fill};color:${T.inkSoft};text-align:left;cursor:pointer;pointer-events:auto;}
@@ -233,19 +235,20 @@ function renderTicks(state) {
   const picked = findWidget(node, "upscaler")?.value;
   const list = ticked(node);
   ticks.textContent = "";
-  for (const choice of upscalerChoices(node)) {
+  for (const { choice, missing } of tickRows(upscalerChoices(node), list)) {
     const isPicked = choice === picked;
     const on = isPicked || list.includes(choice);
-    const button = el("button", `ausboss-upscale-tick${on ? " on" : ""}`);
+    const button = el("button", `ausboss-upscale-tick${on ? " on" : ""}${missing ? " missing" : ""}`);
     button.type = "button";
-    button.title = isPicked ? `${choice}\nThe picked upscaler always runs.` : choice;
+    button.title = isPicked ? `${choice}\nThe picked upscaler always runs.`
+      : missing ? `${choice}\nNot installed here. Untick it to drop its tab.` : choice;
     button.disabled = isPicked;
     button.setAttribute("role", "checkbox");
     button.setAttribute("aria-checked", String(on));
     // The file as the list names it (two copies in different folders stay
     // apart); the kind, or "picked", beside it.
     const file = choice.slice(choice.indexOf(" · ") + 3).replace(/\.[^./\\]+$/, "");
-    button.append(el("span", "box"), el("span", "name", file), el("span", "kind", isPicked ? "picked" : choice.slice(0, choice.indexOf(" · "))));
+    button.append(el("span", "box"), el("span", "name", file), el("span", "kind", isPicked ? "picked" : missing ? "not here" : choice.slice(0, choice.indexOf(" · "))));
     button.addEventListener("click", (event) => {
       event.stopPropagation();
       const now = ticked(node);
