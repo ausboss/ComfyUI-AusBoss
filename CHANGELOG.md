@@ -2,6 +2,18 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **New node: Upscale 🆎.** One node enlarges a picture with the upscaler
+  you pick: SeedVR2, Kandinsky SR, or an upscale model such as
+  4x-UltraSharp. Open Compare to try several on the same picture. Each one
+  gets a tab, and each tab shows its result on its own, wiped against your
+  picture, or side by side, with a click for full size. The tab you leave
+  picked is what the node puts out. With Compare closed only the picked
+  upscaler runs and nothing extra is saved, so it costs a slow computer
+  nothing more. Kandinsky ImageSR 2.0 runs in the pack itself, at x1, x2 or
+  x4, with no other pack to install. The ? page says which files to get.
+
 ## 2.30.0 - 2026-11-28
 
 - **H3 Prompt Writer 🆎 has a gear menu.** The gear at the top right of the
