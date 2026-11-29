@@ -11,6 +11,7 @@ import torch
 
 from . import _upscale_methods as methods
 from . import _upscale_classic, _upscale_seedvr2  # noqa: F401  (each wires its method in)
+from ._execution_helpers import ignore_extra_inputs
 from ._preview_helpers import save_temp_preview, temp_prefix
 from ._resize_helpers import resample_batch
 from ._route_errors import safe_route_error
@@ -165,6 +166,7 @@ class AusBossUpscale:
         }
 
     @classmethod
+    @ignore_extra_inputs
     def VALIDATE_INPUTS(cls, upscaler, vae):
         """The prompt check for these two lists. A VAE only has to be here when
         the picked upscaler reads one, so a hidden leftover never blocks a run."""
