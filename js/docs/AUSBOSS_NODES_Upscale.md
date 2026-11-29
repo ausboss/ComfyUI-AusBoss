@@ -59,8 +59,11 @@ look around. Click again to go back. The mouse wheel still zooms the graph.
 Pick a tab to make it the node's output. If a tab's result is still held, the
 next run hands it on at once.
 
-When an upscaler doesn't fit on your graphics card, or its file isn't here,
-its tab says so and the others still run.
+Each upscaler you compare uses its own VAE: the one in **VAE** if it suits it,
+otherwise its usual one (`ae.safetensors` for Kandinsky SR).
+
+When an upscaler doesn't fit on your graphics card, or its file or VAE isn't
+here, its tab says so and the others still run.
 
 ## Outputs
 

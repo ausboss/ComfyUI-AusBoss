@@ -205,10 +205,10 @@ def parse_choice(choice) -> tuple[Method, str]:
     raise ValueError(f"Upscale: unknown upscaler {choice!r}.")
 
 
-def vae_matches(method: Method, name: str) -> bool:
+def vae_matches(method: Method, name: str, hints=None) -> bool:
     lowered = name.lower()
     base = os.path.basename(lowered)
-    for hint in method.vae_hint:
+    for hint in method.vae_hint if hints is None else hints:
         if hint.endswith(".safetensors"):
             if base == hint:
                 return True
@@ -222,3 +222,15 @@ def vae_choices(method: Method) -> list[str]:
     if "vae" not in method.uses:
         return []
     return [name for name in _folders().get_filename_list("vae") if vae_matches(method, name)]
+
+
+def default_vae(method: Method) -> str | None:
+    """The usual VAE for one method, taken hint by hint (Kandinsky SR's
+    ae.safetensors before any other FLUX file); None when none is here."""
+    fits = vae_choices(method)
+    for hint in method.vae_hint:
+        for name in fits:
+            if vae_matches(method, name, (hint,)):
+                return name
+    return None
+

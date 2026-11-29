@@ -27,6 +27,8 @@ NO_VAE = "none"
 COLOR_FIXES = ["lab", "wavelet", "adain", "none"]
 FILE_NOT_FOUND = "file not found"
 OUT_OF_MEMORY = "ran out of memory on this card"
+VAE_NOT_FOUND = "no VAE for it here"
+NEEDS_VAE = "Upscale: {name} needs a VAE. Pick one in VAE, or put its VAE file in models/vae."
 NO_UPSCALER = "(no upscaler installed)"
 
 
@@ -69,6 +71,18 @@ def _settings(method: methods.Method, scale: float, values: dict) -> dict:
     if "seed" in settings:
         settings["seed"] = int(settings["seed"])
     return settings
+
+
+def _tab_settings(method: methods.Method, scale: float, values: dict, picked: bool) -> dict | None:
+    """A compared method's settings. The VAE row belongs to the picked
+    upscaler, so another method keeps it only when it suits that method and
+    otherwise takes its own usual VAE. None when it has no VAE here."""
+    if picked or "vae" not in method.uses or methods.vae_matches(method, str(values.get("vae", ""))):
+        return _settings(method, scale, values)
+    own = methods.default_vae(method)
+    if own is None:
+        return None
+    return _settings(method, scale, {**values, "vae": own})
 
 
 def _shrunk(image: torch.Tensor, pixels: int) -> torch.Tensor:
@@ -169,6 +183,10 @@ class AusBossUpscale:
                 "or put its model file in ComfyUI's models folder."
             )
 
+        method, _ = picked
+        if "vae" in method.uses and (not vae or vae == "none"):
+            raise ValueError(NEEDS_VAE.format(name=method.prefix))
+
         if not compare:
             STORE.clear(node_id)
             if mm:
@@ -183,11 +201,14 @@ class AusBossUpscale:
         tabs = [upscaler] + [choice for choice in listed if choice != upscaler]
         tabs = list(dict.fromkeys(tabs))
         picture = input_key(image)
-        keys = {}
+        keys, tab_settings = {}, {}
         for choice in tabs:
             found = self._installed(choice)
             if found:
-                keys[choice] = result_key(picture, choice, {"scale": scale, **_settings(found[0], scale, values)})
+                settings = _tab_settings(found[0], scale, values, choice == upscaler)
+                tab_settings[choice] = settings
+                if settings is not None:
+                    keys[choice] = result_key(picture, choice, {"scale": scale, **settings})
         run_id = uuid.uuid4().hex
         plain = to_u8(resample_batch(image[:1], width, height, "bicubic").clamp(0, 1))
         STORE.begin_run(node_id, run_id, plain, keep=set(keys.values()))
@@ -204,6 +225,11 @@ class AusBossUpscale:
                 tab_keys.append(None)
                 continue
             method, filename = found
+            if tab_settings[choice] is None:
+                entry["skipped"] = VAE_NOT_FOUND
+                shown.append(entry)
+                tab_keys.append(None)
+                continue
             key = keys[choice]
             held = STORE.get(node_id, key)
             if held is None:
@@ -211,7 +237,7 @@ class AusBossUpscale:
                     mm.throw_exception_if_processing_interrupted()
                 started = time.perf_counter()
                 try:
-                    result = self._run_one(method, filename, image, height, width, _settings(method, scale, values))
+                    result = self._run_one(method, filename, image, height, width, tab_settings[choice])
                 except oom:
                     if choice == upscaler:
                         raise

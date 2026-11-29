@@ -7,6 +7,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -117,6 +118,13 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(methods.vae_choices(methods.METHODS["seedvr2"]), ["seedvr2_ema_vae_fp16.safetensors"])
         self.assertEqual(methods.vae_choices(methods.METHODS["kandinsky"]), ["ae.safetensors", "flux_vae.safetensors"])
         self.assertEqual(methods.vae_choices(methods.METHODS["classic"]), [])
+
+    def test_default_vae_goes_hint_by_hint(self):
+        with patch.object(methods, "_folders", lambda: type("F", (), {"get_filename_list": staticmethod(
+                lambda folder: ["flux/ultraflux.safetensors", "ae.safetensors", "seedvr2_ema_vae_fp16.safetensors"])})):
+            self.assertEqual(methods.default_vae(methods.METHODS["kandinsky"]), "ae.safetensors")
+            self.assertEqual(methods.default_vae(methods.METHODS["seedvr2"]), "seedvr2_ema_vae_fp16.safetensors")
+            self.assertIsNone(methods.default_vae(methods.METHODS["classic"]))
 
     def test_header_not_safetensors(self):
         root = Path(self.temp.name) / "diffusion_models"

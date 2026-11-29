@@ -138,6 +138,30 @@ class NodeTests(unittest.TestCase):
         self.run_node(upscaler=MODEL)
         self.assertEqual(CALLS[0][3], {})
 
+    def test_compare_gives_each_method_its_own_vae(self):
+        out = self.run_node(upscaler=MODEL, vae="none", compare=True, compare_with=[SEEDVR])
+        seedvr = [c for c in CALLS if c[0] == "seedvr2"]
+        self.assertEqual(seedvr[0][3]["vae"], "seedvr2_vae.safetensors")
+        self.assertIsNone(out["ui"]["upscale_compare"][0]["tabs"][1]["skipped"])
+
+    def test_compare_keeps_a_vae_that_fits(self):
+        self.run_node(upscaler=MODEL, vae="seedvr2_vae.safetensors", compare=True, compare_with=[SEEDVR])
+        self.assertEqual([c for c in CALLS if c[0] == "seedvr2"][0][3]["vae"], "seedvr2_vae.safetensors")
+
+    def test_compare_skips_a_method_without_vae(self):
+        with patch.object(Folders, "get_filename_list", lambda self, folder: {
+                "diffusion_models": ["seedvr2_3b.safetensors"], "upscale_models": ["4x-UltraSharp.pth"],
+                "vae": ["ae.safetensors"]}.get(folder, [])):
+            out = self.run_node(upscaler=MODEL, vae="none", compare=True, compare_with=[SEEDVR])
+        tabs = out["ui"]["upscale_compare"][0]["tabs"]
+        self.assertEqual(tabs[1]["skipped"], node_upscale.VAE_NOT_FOUND)
+        self.assertFalse([c for c in CALLS if c[0] == "seedvr2"])
+
+    def test_picked_method_needs_a_vae(self):
+        with self.assertRaisesRegex(ValueError, "VAE"):
+            self.run_node(upscaler=SEEDVR, vae="none")
+        self.assertFalse(CALLS)
+
     def test_open_runs_each_once_in_order(self):
         out = self.run_node(compare=True, compare_with=[SEEDVR, MODEL, OTHER])
         self.assertEqual([(c[0], c[1]) for c in CALLS], [
