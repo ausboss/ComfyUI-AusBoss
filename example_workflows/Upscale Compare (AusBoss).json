@@ -1,0 +1,731 @@
+{
+  "id": "7a3d3761-ae70-4d05-ad8f-bdfb880c7539",
+  "revision": 0,
+  "last_node_id": 5,
+  "last_link_id": 2,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "AUSBOSS_NODES_WorkflowNote",
+      "pos": [
+        0,
+        30
+      ],
+      "size": [
+        440,
+        940
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "note",
+          "name": "note",
+          "type": "STRING",
+          "widget": {
+            "name": "note"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "ver": "2.31.0",
+        "Node name for S&R": "AUSBOSS_NODES_WorkflowNote"
+      },
+      "widgets_values": [
+        "{\"v\": 1, \"title\": \"Upscale Compare\", \"subtitle\": \"Try three upscalers on one picture and keep the one you like.\", \"author\": \"AusBoss\", \"layout\": \"card\", \"accent\": \"\", \"body\": \"[▶ AusBoss on YouTube](https://www.youtube.com/@ausbossdev) · videos on these nodes and workflows\\n\\n---\\n\\n1. Load your picture in **Load Image**.\\n2. In **Upscale**, set **Scale**: how many times larger each side gets.\\n3. Press **Run**. Each upscaler ticked under **Compare** makes its own result, and each one gets a tab.\\n4. Look at each tab on its own (**Result**), wiped against your picture (**A/B**), or **Side by side**. Click the picture to see it at full size.\\n5. Click the tab you like best. That one goes to **Save Image**. Run again and it is saved at once, without upscaling again.\\n\\nOnly 4x-UltraSharpV2 is needed to run this. A ticked upscaler you don't have gets a tab that says so, and the others still run.\\n\\n4x-UltraSharpV2 is small and quick. SeedVR2 cleans up blur and noise. Kandinsky SR adds fine detail such as hair and fabric, and needs the FLUX VAE `ae.safetensors` in `models/vae`.\\n\\nClose **Compare** to run only the picked upscaler. Then nothing extra is made or saved.\\n\\nNeeds AusBoss nodes 2.31.0 or newer. No other pack is needed.\", \"models\": [{\"name\": \"4x-UltraSharpV2.safetensors\", \"dir\": \"upscale_models\", \"size\": \"140 MB\", \"url\": \"https://huggingface.co/Kim2091/UltraSharpV2/resolve/main/4x-UltraSharpV2.safetensors\", \"note\": \"4x-UltraSharpV2 by Kim2091, the one file this workflow needs\"}, {\"name\": \"seedvr2_3b_int8_convrot.safetensors\", \"dir\": \"diffusion_models\", \"size\": \"3.5 GB\", \"url\": \"https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors\", \"note\": \"SeedVR2 3B, optional\"}, {\"name\": \"seedvr2_ema_vae_fp16.safetensors\", \"dir\": \"vae\", \"size\": \"501 MB\", \"url\": \"https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors\", \"note\": \"the SeedVR2 VAE, optional\"}, {\"name\": \"diffusion_pytorch_model.safetensors\", \"dir\": \"diffusion_models\", \"size\": \"7.9 GB\", \"url\": \"https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0/resolve/main/transformer/diffusion_pytorch_model.safetensors\", \"note\": \"Kandinsky ImageSR 2.0, optional. A folder or a new name is fine\"}], \"packs\": [{\"name\": \"ComfyUI-AusBoss\", \"url\": \"https://github.com/ausboss/ComfyUI-AusBoss\", \"node\": \"AUSBOSS_NODES_Upscale\"}], \"links\": [{\"label\": \"YouTube · ausbossdev\", \"url\": \"https://www.youtube.com/@ausbossdev\"}, {\"label\": \"GitHub · ausboss\", \"url\": \"https://github.com/ausboss\"}, {\"label\": \"Civitai · AusBoss\", \"url\": \"https://civitai.com/user/AusBoss\"}, {\"label\": \"X · Zanzibased\", \"url\": \"https://x.com/Zanzibased\"}]}"
+      ],
+      "widgets_values_named": {
+        "note": "{\"v\": 1, \"title\": \"Upscale Compare\", \"subtitle\": \"Try three upscalers on one picture and keep the one you like.\", \"author\": \"AusBoss\", \"layout\": \"card\", \"accent\": \"\", \"body\": \"[▶ AusBoss on YouTube](https://www.youtube.com/@ausbossdev) · videos on these nodes and workflows\\n\\n---\\n\\n1. Load your picture in **Load Image**.\\n2. In **Upscale**, set **Scale**: how many times larger each side gets.\\n3. Press **Run**. Each upscaler ticked under **Compare** makes its own result, and each one gets a tab.\\n4. Look at each tab on its own (**Result**), wiped against your picture (**A/B**), or **Side by side**. Click the picture to see it at full size.\\n5. Click the tab you like best. That one goes to **Save Image**. Run again and it is saved at once, without upscaling again.\\n\\nOnly 4x-UltraSharpV2 is needed to run this. A ticked upscaler you don't have gets a tab that says so, and the others still run.\\n\\n4x-UltraSharpV2 is small and quick. SeedVR2 cleans up blur and noise. Kandinsky SR adds fine detail such as hair and fabric, and needs the FLUX VAE `ae.safetensors` in `models/vae`.\\n\\nClose **Compare** to run only the picked upscaler. Then nothing extra is made or saved.\\n\\nNeeds AusBoss nodes 2.31.0 or newer. No other pack is needed.\", \"models\": [{\"name\": \"4x-UltraSharpV2.safetensors\", \"dir\": \"upscale_models\", \"size\": \"140 MB\", \"url\": \"https://huggingface.co/Kim2091/UltraSharpV2/resolve/main/4x-UltraSharpV2.safetensors\", \"note\": \"4x-UltraSharpV2 by Kim2091, the one file this workflow needs\"}, {\"name\": \"seedvr2_3b_int8_convrot.safetensors\", \"dir\": \"diffusion_models\", \"size\": \"3.5 GB\", \"url\": \"https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors\", \"note\": \"SeedVR2 3B, optional\"}, {\"name\": \"seedvr2_ema_vae_fp16.safetensors\", \"dir\": \"vae\", \"size\": \"501 MB\", \"url\": \"https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors\", \"note\": \"the SeedVR2 VAE, optional\"}, {\"name\": \"diffusion_pytorch_model.safetensors\", \"dir\": \"diffusion_models\", \"size\": \"7.9 GB\", \"url\": \"https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0/resolve/main/transformer/diffusion_pytorch_model.safetensors\", \"note\": \"Kandinsky ImageSR 2.0, optional. A folder or a new name is fine\"}], \"packs\": [{\"name\": \"ComfyUI-AusBoss\", \"url\": \"https://github.com/ausboss/ComfyUI-AusBoss\", \"node\": \"AUSBOSS_NODES_Upscale\"}], \"links\": [{\"label\": \"YouTube · ausbossdev\", \"url\": \"https://www.youtube.com/@ausbossdev\"}, {\"label\": \"GitHub · ausboss\", \"url\": \"https://github.com/ausboss\"}, {\"label\": \"Civitai · AusBoss\", \"url\": \"https://civitai.com/user/AusBoss\"}, {\"label\": \"X · Zanzibased\", \"url\": \"https://x.com/Zanzibased\"}]}"
+      },
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    },
+    {
+      "id": 2,
+      "type": "AUSBOSS_NODES_LoadImage",
+      "pos": [
+        500,
+        80
+      ],
+      "size": [
+        320,
+        380
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "COMBO",
+          "widget": {
+            "name": "image"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "size",
+          "name": "size",
+          "type": "COMBO",
+          "widget": {
+            "name": "size"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "megapixels",
+          "name": "megapixels",
+          "type": "FLOAT",
+          "widget": {
+            "name": "megapixels"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "longest_side",
+          "name": "longest_side",
+          "type": "INT",
+          "widget": {
+            "name": "longest_side"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "scale",
+          "name": "scale",
+          "type": "FLOAT",
+          "widget": {
+            "name": "scale"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "widget": {
+            "name": "width"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "widget": {
+            "name": "height"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "multiple",
+          "name": "multiple",
+          "type": "INT",
+          "widget": {
+            "name": "multiple"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "method",
+          "name": "method",
+          "type": "COMBO",
+          "widget": {
+            "name": "method"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "enlarge",
+          "name": "enlarge",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "enlarge"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "crop_from",
+          "name": "crop_from",
+          "type": "COMBO",
+          "widget": {
+            "name": "crop_from"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "ratio",
+          "name": "ratio",
+          "type": "COMBO",
+          "widget": {
+            "name": "ratio"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "upload",
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "widget": {
+            "name": "upload"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        },
+        {
+          "localized_name": "mask",
+          "name": "mask",
+          "type": "MASK",
+          "links": null
+        },
+        {
+          "localized_name": "width",
+          "name": "width",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "localized_name": "height",
+          "name": "height",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "localized_name": "filename",
+          "name": "filename",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "localized_name": "original_width",
+          "name": "original_width",
+          "type": "INT",
+          "links": null
+        },
+        {
+          "localized_name": "original_height",
+          "name": "original_height",
+          "type": "INT",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "ver": "2.31.0",
+        "Node name for S&R": "AUSBOSS_NODES_LoadImage"
+      },
+      "widgets_values": [
+        "",
+        "off",
+        1,
+        1024,
+        1,
+        1024,
+        1024,
+        8,
+        "lanczos",
+        true,
+        "center",
+        "1:1",
+        "image"
+      ],
+      "widgets_values_named": {
+        "image": "",
+        "size": "off",
+        "megapixels": 1,
+        "longest_side": 1024,
+        "scale": 1,
+        "width": 1024,
+        "height": 1024,
+        "multiple": 8,
+        "method": "lanczos",
+        "enlarge": true,
+        "crop_from": "center",
+        "ratio": "1:1",
+        "upload": "image"
+      },
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    },
+    {
+      "id": 3,
+      "type": "AUSBOSS_NODES_Upscale",
+      "pos": [
+        880,
+        80
+      ],
+      "size": [
+        520,
+        760
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "localized_name": "upscaler",
+          "name": "upscaler",
+          "type": "COMBO",
+          "widget": {
+            "name": "upscaler"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "scale",
+          "name": "scale",
+          "type": "FLOAT",
+          "widget": {
+            "name": "scale"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "vae",
+          "name": "vae",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "creativity",
+          "name": "creativity",
+          "type": "INT",
+          "widget": {
+            "name": "creativity"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "seed",
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "color_fix",
+          "name": "color_fix",
+          "type": "COMBO",
+          "widget": {
+            "name": "color_fix"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        },
+        {
+          "localized_name": "compare_images",
+          "name": "compare_images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "ver": "2.31.0",
+        "Node name for S&R": "AUSBOSS_NODES_Upscale"
+      },
+      "widgets_values": [
+        "Model · 4x-UltraSharpV2.safetensors",
+        2,
+        "none",
+        4,
+        7,
+        "lab",
+        true,
+        "[\"Model · 4x-UltraSharpV2.safetensors\",\"SeedVR2 · seedvr2_3b_int8_convrot.safetensors\",\"Kandinsky SR · kandinsky_image_sr_2.0/diffusion_pytorch_model.safetensors\"]"
+      ],
+      "widgets_values_named": {
+        "upscaler": "Model · 4x-UltraSharpV2.safetensors",
+        "scale": 2,
+        "vae": "none",
+        "creativity": 4,
+        "seed": 7,
+        "color_fix": "lab",
+        "compare": true,
+        "compare_with": "[\"Model · 4x-UltraSharpV2.safetensors\",\"SeedVR2 · seedvr2_3b_int8_convrot.safetensors\",\"Kandinsky SR · kandinsky_image_sr_2.0/diffusion_pytorch_model.safetensors\"]"
+      },
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    },
+    {
+      "id": 4,
+      "type": "AUSBOSS_NODES_SaveImage",
+      "pos": [
+        1460,
+        80
+      ],
+      "size": [
+        400,
+        566
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "localized_name": "filename",
+          "name": "filename",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "caption_text",
+          "name": "caption_text",
+          "shape": 7,
+          "type": "STRING",
+          "link": null
+        },
+        {
+          "localized_name": "filename_prefix",
+          "name": "filename_prefix",
+          "type": "STRING",
+          "widget": {
+            "name": "filename_prefix"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "format",
+          "name": "format",
+          "type": "COMBO",
+          "widget": {
+            "name": "format"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "save_metadata",
+          "name": "save_metadata",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "save_metadata"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "exact_name",
+          "name": "exact_name",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "exact_name"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "on_existing",
+          "name": "on_existing",
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "on_existing"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "output_dir",
+          "name": "output_dir",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "output_dir"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "caption",
+          "name": "caption",
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "caption"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "name_counter",
+          "name": "name_counter",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "name_counter"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "name_date",
+          "name": "name_date",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "name_date"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "name_time",
+          "name": "name_time",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "name_time"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "name_size",
+          "name": "name_size",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "name_size"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "name_batch",
+          "name": "name_batch",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "name_batch"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "preview",
+          "name": "preview",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "preview"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "step_preview",
+          "name": "step_preview",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "step_preview"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "autosave",
+          "name": "autosave",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "autosave"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "civitai_info",
+          "name": "civitai_info",
+          "shape": 7,
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "civitai_info"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "file_path",
+          "name": "file_path",
+          "type": "STRING",
+          "links": null
+        },
+        {
+          "localized_name": "images",
+          "name": "images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "ver": "2.31.0",
+        "Node name for S&R": "AUSBOSS_NODES_SaveImage"
+      },
+      "widgets_values": {
+        "filename_prefix": "upscaled",
+        "format": "png",
+        "save_metadata": true,
+        "exact_name": "",
+        "on_existing": "overwrite",
+        "output_dir": "",
+        "caption": "",
+        "name_counter": true,
+        "name_date": false,
+        "name_time": false,
+        "name_size": false,
+        "name_batch": false,
+        "preview": true,
+        "step_preview": false,
+        "autosave": true,
+        "civitai_info": false
+      },
+      "widgets_values_named": {
+        "filename_prefix": "upscaled",
+        "format": "png",
+        "save_metadata": true,
+        "exact_name": "",
+        "on_existing": "overwrite",
+        "output_dir": "",
+        "caption": "",
+        "name_counter": true,
+        "name_date": false,
+        "name_time": false,
+        "name_size": false,
+        "name_batch": false,
+        "preview": true,
+        "step_preview": false,
+        "autosave": true,
+        "civitai_info": false
+      },
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    },
+    {
+      "id": 5,
+      "type": "AUSBOSS_NODES_RunTimer",
+      "pos": [
+        1460,
+        700
+      ],
+      "size": [
+        210,
+        94
+      ],
+      "flags": {
+        "no_title": true
+      },
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "ver": "2.31.0",
+        "Node name for S&R": "AUSBOSS_NODES_RunTimer"
+      },
+      "widgets_values": [],
+      "widgets_values_named": {},
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · Your picture",
+      "bounding": [
+        480,
+        0,
+        360,
+        880
+      ],
+      "color": "#1d5560",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2 · Upscale and compare",
+      "bounding": [
+        860,
+        0,
+        560,
+        880
+      ],
+      "color": "#1d5560",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3 · Result",
+      "bounding": [
+        1440,
+        0,
+        440,
+        880
+      ],
+      "color": "#1d5560",
+      "flags": {}
+    }
+  ],
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.7,
+      "offset": [
+        90,
+        60
+      ]
+    }
+  },
+  "version": 0.4
+}
