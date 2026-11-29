@@ -32,6 +32,9 @@ OUT_OF_MEMORY = "ran out of memory on this card"
 VAE_NOT_FOUND = "no VAE for it here"
 NEEDS_VAE = "Upscale: {name} needs a VAE. Pick one in VAE, or put its VAE file in models/vae."
 NO_UPSCALER = "(no upscaler installed)"
+NOT_INSTALLED = ("Upscale: the upscaler {choice!r} is not installed here. Pick another one, "
+                 "or put its model file in ComfyUI's models folder.")
+VAE_MISSING = "Upscale: the VAE {vae!r} is not in models/vae here. Pick another one in VAE."
 
 
 def _mm():
@@ -161,6 +164,23 @@ class AusBossUpscale:
             "hidden": {"unique_id": "UNIQUE_ID", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
 
+    @classmethod
+    def VALIDATE_INPUTS(cls, upscaler, vae):
+        """The prompt check for these two lists. A VAE only has to be here when
+        the picked upscaler reads one, so a hidden leftover never blocks a run."""
+        if upscaler is None:
+            return True
+        found = cls._installed(upscaler)
+        if found is None:
+            return NOT_INSTALLED.format(choice=upscaler)
+        if "vae" not in found[0].uses or vae is None:
+            return True
+        if not vae or vae == NO_VAE:
+            return NEEDS_VAE.format(name=found[0].prefix)
+        if vae not in _vae_list():
+            return VAE_MISSING.format(vae=vae)
+        return True
+
     # ------------------------------------------------------------ running
 
     def _run_one(self, method: methods.Method, filename: str, image: torch.Tensor, height: int, width: int,
@@ -195,10 +215,7 @@ class AusBossUpscale:
 
         picked = self._installed(upscaler)
         if picked is None:
-            raise ValueError(
-                f"Upscale: the upscaler {upscaler!r} is not installed here. Pick another one, "
-                "or put its model file in ComfyUI's models folder."
-            )
+            raise ValueError(NOT_INSTALLED.format(choice=upscaler))
         method, _ = picked
         if "vae" in method.uses and (not vae or vae == NO_VAE):
             raise ValueError(NEEDS_VAE.format(name=method.prefix))

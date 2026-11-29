@@ -165,6 +165,17 @@ class NodeTests(unittest.TestCase):
             self.run_node(upscaler=SEEDVR, vae="none")
         self.assertFalse(CALLS)
 
+    def test_prompt_check_is_the_nodes_own(self):
+        import inspect
+        check = node_upscale.AusBossUpscale.VALIDATE_INPUTS
+        self.assertEqual(set(inspect.signature(check).parameters) - {"cls"}, {"upscaler", "vae"})
+        self.assertIn("not-here.pth", check(upscaler="Model · not-here.pth", vae="none"))
+        self.assertIs(check(upscaler=MODEL, vae="gone_from_another_pc.safetensors"), True)  # unused VAE
+        self.assertIn("VAE", check(upscaler=SEEDVR, vae="none"))
+        self.assertIn("gone.safetensors", check(upscaler=SEEDVR, vae="gone.safetensors"))
+        self.assertIs(check(upscaler=SEEDVR, vae="seedvr2_vae.safetensors"), True)
+        self.assertIs(check(upscaler=None, vae=None), True)  # wired from another node
+
     def test_open_runs_each_once_in_order(self):
         out = self.run_node(compare=True, compare_with=[SEEDVR, MODEL, OTHER])
         self.assertEqual([(c[0], c[1]) for c in CALLS], [
