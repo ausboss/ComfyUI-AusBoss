@@ -88,7 +88,7 @@ class ChoiceTests(unittest.TestCase):
         })
         self.old = sys.modules.get("folder_paths")
         sys.modules["folder_paths"] = self.folders
-        methods._header_cache.clear()
+        methods._kind_cache.clear()
 
     def tearDown(self):
         if self.old is None:
@@ -125,6 +125,24 @@ class ChoiceTests(unittest.TestCase):
             self.assertEqual(methods.default_vae(methods.METHODS["kandinsky"]), "ae.safetensors")
             self.assertEqual(methods.default_vae(methods.METHODS["seedvr2"]), "seedvr2_ema_vae_fp16.safetensors")
             self.assertIsNone(methods.default_vae(methods.METHODS["classic"]))
+
+    def test_scan_keeps_only_a_yes_or_no_and_reads_once(self):
+        path = Path(self.temp.name) / "diffusion_models" / "ksr2.safetensors"
+        write_header(path, dict(methods.KANDINSKY_SR_MARKERS))
+        methods._kind_cache.clear()
+        reads = []
+        real = methods._header
+        with patch.object(methods, "_header", lambda p: reads.append(p) or real(p)):
+            self.assertTrue(methods.is_kandinsky_sr(str(path)))
+            self.assertTrue(methods.is_kandinsky_sr(str(path)))
+        self.assertEqual(len(reads), 1)
+        self.assertTrue(all(isinstance(v, bool) for v in methods._kind_cache.values()))
+        with patch.object(methods, "KIND_CACHE_LIMIT", 2):
+            for n in range(5):
+                other = path.with_name(f"x{n}.safetensors")
+                write_header(other, {"a": [1]})
+                methods.is_kandinsky_sr(str(other))
+            self.assertLessEqual(len(methods._kind_cache), 2)
 
     def test_header_not_safetensors(self):
         root = Path(self.temp.name) / "diffusion_models"

@@ -40,7 +40,9 @@ KANDINSKY_SR_MARKERS = {
 }
 
 HEADER_LIMIT = 64 * 1024 * 1024
-_header_cache: dict = {}
+# Which files are Kandinsky SR, as yes or no per (path, change time, size).
+KIND_CACHE_LIMIT = 4096
+_kind_cache: dict = {}
 
 
 def _folders():
@@ -102,12 +104,6 @@ def seedvr2_work_size(height: int, width: int) -> tuple[int, int]:
 
 def _header(path: str) -> dict | None:
     """A safetensors file's header (names, shapes), read without the weights."""
-    try:
-        stamp = (path, os.path.getmtime(path))
-    except OSError:
-        return None
-    if stamp in _header_cache:
-        return _header_cache[stamp]
     header = None
     try:
         with open(path, "rb") as handle:
@@ -118,26 +114,30 @@ def _header(path: str) -> dict | None:
                     header = json.loads(handle.read(length))
     except (OSError, ValueError, UnicodeDecodeError):
         header = None
-    if not isinstance(header, dict):
-        header = None
-    _header_cache[stamp] = header
-    return header
+    return header if isinstance(header, dict) else None
 
 
 def is_kandinsky_sr(path: str) -> bool:
-    """True when the file at ``path`` holds Kandinsky ImageSR weights."""
+    """True when the file at ``path`` holds Kandinsky ImageSR weights.
+    Each file's header is read once; only the answer is kept."""
     if not str(path).endswith(".safetensors"):
         return False
-    header = _header(path)
-    if not header:
+    try:
+        info = os.stat(path)
+    except OSError:
         return False
-    for name, shape in KANDINSKY_SR_MARKERS.items():
-        entry = header.get(name)
-        if not isinstance(entry, dict):
-            return False
-        if shape is not None and list(entry.get("shape", [])) != shape:
-            return False
-    return True
+    stamp = (path, info.st_mtime, info.st_size)
+    if stamp in _kind_cache:
+        return _kind_cache[stamp]
+    header = _header(path)
+    found = bool(header) and all(
+        isinstance(header.get(name), dict) and (shape is None or list(header[name].get("shape", [])) == shape)
+        for name, shape in KANDINSKY_SR_MARKERS.items()
+    )
+    if len(_kind_cache) >= KIND_CACHE_LIMIT:
+        _kind_cache.clear()
+    _kind_cache[stamp] = found
+    return found
 
 
 def _is_seedvr2(name: str) -> bool:
