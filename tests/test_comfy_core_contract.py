@@ -47,6 +47,7 @@ CORE_NODES = {
     "LoadBackgroundRemovalModel": ("execute", ["bg_removal_name"]),
     "RemoveBackground": ("execute", ["bg_removal_model", "image"]),
     "ImageUpscaleWithModel": ("execute", ["upscale_model", "image"]),
+    "UpscaleModelLoader": ("execute", ["model_name"]),
     "TextGenerate": ("execute", ["clip", "prompt", "max_length", "sampling_mode", "image", "system_prompt"]),
     "UNETLoader": ("load_unet", ["unet_name", "weight_dtype"]),
     "CLIPLoader": ("load_clip", ["clip_name", "type", "device"]),
