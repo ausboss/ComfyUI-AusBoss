@@ -51,6 +51,33 @@ class ViewerResultTests(unittest.TestCase):
         self.assertEqual(ps._viewer_results, {"30": MESH})
         self.assertEqual([s[2] for s in server.sent], ["client-a", "client-a"])
 
+    def test_a_class_patch_installed_later_still_gets_the_event(self):
+        """Another pack may wrap PromptServer.send_sync on the class after
+        Pause for Shot installed its instance wrapper. Both must see the
+        event: the late class patch is how the node profiler hooks in."""
+        class WatchedServer(FakeServer):
+            pass
+
+        server = WatchedServer()
+        ps._watch_results(server)
+        original = WatchedServer.send_sync
+        seen = []
+
+        def later_patch(self, event, data, sid=None):
+            seen.append((event, data, sid))
+            return original(self, event, data, sid)
+
+        WatchedServer.send_sync = later_patch
+        try:
+            payload = {"node": "30", "display_node": "30", "output": MESH, "prompt_id": "p"}
+            server.send_sync("executed", payload, "client-a")
+        finally:
+            WatchedServer.send_sync = original
+
+        self.assertEqual(seen, [("executed", payload, "client-a")])
+        self.assertEqual(ps._viewer_results, {"30": MESH})
+        self.assertEqual([s[2] for s in server.sent], ["client-a"])
+
     def test_viewer_is_the_node_wired_into_model_3d_info(self):
         prompt = {"50": {"inputs": {"model_3d_info": ["30", 1]}}}
         self.assertEqual(ps.viewer_of(prompt, "50"), "30")
