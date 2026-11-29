@@ -23,11 +23,11 @@ SEPARATOR = " · "
 
 KANDINSKY_STEPS = (1, 2, 4)
 # Nine creativity levels per scale, each one of the timesteps baked into the
-# official model (its SOURCE.json and model card). Level 4 is the default:
-# 0.05 at x1, 0.15 at x2, 0.244 at x4.
+# official model (its pipeline's presets). Level 4 is the default: 0.05 at
+# x1, 0.15 at x2, 0.244 at x4.
 KANDINSKY_TIMESTEPS = {
-    1: (0.005, 0.01, 0.015, 0.02, 0.025, 0.035, 0.05, 0.07, 0.1),
-    2: (0.07, 0.086, 0.1, 0.118, 0.15, 0.18, 0.21, 0.244, 0.3),
+    1: (0.005, 0.015, 0.025, 0.035, 0.05, 0.07, 0.086, 0.1, 0.118),
+    2: (0.07, 0.086, 0.118, 0.134, 0.15, 0.18, 0.21, 0.27, 0.3),
     4: (0.17, 0.1885, 0.207, 0.2255, 0.244, 0.278, 0.312, 0.346, 0.38),
 }
 KANDINSKY_DEFAULT_LEVEL = 4
@@ -35,8 +35,8 @@ KANDINSKY_DEFAULT_LEVEL = 4
 # A Kandinsky ImageSR file is told apart by tensors only it carries: the
 # official file has the generic diffusers name diffusion_pytorch_model.safetensors.
 KANDINSKY_SR_MARKERS = {
-    "visual_modulation_table": None,
-    "visual_transformer_blocks.49.feed_forward.in_layer.weight": [10240, 2560],
+    "time_embed_table": [26, 512],
+    "visual_transformer_blocks.0.xattn_bias_table": [26, 2560],
 }
 
 HEADER_LIMIT = 64 * 1024 * 1024

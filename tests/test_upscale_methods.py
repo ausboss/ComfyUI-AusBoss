@@ -53,8 +53,7 @@ class SizeTests(unittest.TestCase):
             self.assertEqual(methods.kandinsky_step(scale), step, scale)
 
     def test_kandinsky_timestep_defaults(self):
-        # x1 level 4 is the fifth of the official x1 list (SOURCE.json).
-        self.assertEqual(methods.kandinsky_timestep(1, 4), 0.025)
+        self.assertEqual(methods.kandinsky_timestep(1, 4), 0.05)
         self.assertEqual(methods.kandinsky_timestep(2, 4), 0.15)
         self.assertEqual(methods.kandinsky_timestep(4, 4), 0.244)
         for step in (1, 2, 4):
