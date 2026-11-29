@@ -1,0 +1,104 @@
+# Upscale
+
+Makes a picture larger and sharper with the upscaler you pick: SeedVR2,
+Kandinsky SR, or an upscale model such as 4x-UltraSharp. Use it as the last
+step before Save Image.
+
+Not sure which upscaler suits your picture? Open **Compare**, tick a few,
+and run once. Each one gets a tab, and each tab shows its result against your
+picture. The tab you leave picked is what the node puts out from then on.
+
+## Models
+
+The **Upscaler** list shows what is installed, one entry per model file:
+
+- **SeedVR2**: a file with `seedvr2` in its name in `models/diffusion_models`,
+  such as `seedvr2_3b_int8_convrot.safetensors`, plus its VAE
+  `seedvr2_ema_vae_fp16.safetensors` in `models/vae`. It cleans up blur, noise
+  and blocky compression, and keeps your picture's colours.
+- **Kandinsky SR**: the Kandinsky ImageSR 2.0 transformer file in
+  `models/diffusion_models`. The official file is
+  `transformer/diffusion_pytorch_model.safetensors` from
+  [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0).
+  The node recognises it by what it holds, so a folder or a new name is fine.
+  It needs the FLUX VAE, `ae.safetensors`, in `models/vae`. It adds fine
+  detail such as hair, pores and fabric.
+- **Model**: any upscale model in `models/upscale_models`. It is quick and
+  light, and adds no new detail of its own.
+
+Refresh the page, or press `R`, after adding a file.
+
+## Controls
+
+- **image**: the picture, or a batch of pictures.
+- **Upscaler** (`upscaler`): which upscaler to use.
+- **Scale** (`scale`, starts at `2`): how many times larger each side gets,
+  from 1 to 4. At `1` the picture keeps its size and is only cleaned up.
+- **VAE** (`vae`): shown for SeedVR2 and Kandinsky SR. The list only shows
+  VAEs that suit the picked upscaler.
+- **Creativity** (`creativity`, starts at `4`): Kandinsky SR only. `0` stays
+  closest to your picture, `8` adds the most new detail.
+- **Seed** (`seed`): SeedVR2 only. The same seed gives the same result.
+- **Colour fix** (`color_fix`, starts at `lab`): SeedVR2 only. How its
+  colours are set back to your picture's. `lab` is the most faithful.
+
+## Compare
+
+Open **Compare** and tick the upscalers to try. The next run makes one result
+each, one after another, and each tab shows how long it took and how big the
+result is. Three views:
+
+- **Result**: the upscaled picture alone.
+- **A/B**: your picture (A) and the result (B) in one frame. Drag the line to
+  wipe between them.
+- **Side by side**: both next to each other.
+
+Click the picture to see it at full size (1:1) where you clicked, and drag to
+look around. Click again to go back. The mouse wheel still zooms the graph.
+
+Pick a tab to make it the node's output. If a tab's result is still held, the
+next run hands it on at once.
+
+When an upscaler doesn't fit on your graphics card, or its file isn't here,
+its tab says so and the others still run.
+
+## Outputs
+
+- **image**: the picture from the picked upscaler.
+- **compare_images**: every compared result as one batch, in tab order. With
+  Compare closed, the same picture as **image**.
+
+## Slow computers
+
+With Compare closed, only the picked upscaler runs. The node saves no preview
+files and draws nothing extra, so it costs what that upscaler costs.
+
+With Compare open:
+
+- the upscalers run one at a time, and each is cleared from graphics memory
+  before the next starts;
+- the page only gets small previews (at most 2 megapixels);
+- the full-size view asks for just the part you are looking at.
+
+Closing Compare drops the held results.
+
+## Technical details
+
+- **Size.** The result is exactly your size times **Scale**, rounded. Results
+  over 128 megapixels are refused before anything runs, with the largest scale
+  that fits.
+- **SeedVR2** runs ComfyUI's own SeedVR2 nodes in the chain AusBoss
+  workflows use:
+  - the picture is resized to its working size, at most 12 megapixels, in
+    steps of 32 pixels;
+  - one sampler step, euler, simple, cfg 1;
+  - tiled VAE at 512 / 128;
+  - the colour fix;
+  - then a lanczos resize to the exact size.
+- **Kandinsky SR** works at its own x1, x2 or x4. A scale between them runs
+  the next one up and is resized down. It works in 1024-pixel tiles with a
+  quarter overlap, one step each. It uses no noise, so it needs no seed.
+- **Upscale models** run through ComfyUI's Upscale Image (using Model) node,
+  as many passes as the size needs, then a lanczos resize to the exact size.
+- **Held results** are kept as 8-bit pixels in system memory, for the latest
+  run of each Upscale node only.

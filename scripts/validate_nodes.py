@@ -106,6 +106,7 @@ PUBLIC_NODE_IDS = {
     "AUSBOSS_NODES_Text",
     "AUSBOSS_NODES_TextLines",
     "AUSBOSS_NODES_TiledUpscale",
+    "AUSBOSS_NODES_Upscale",
     "AUSBOSS_NODES_VideoCropRotatePad",
     "AUSBOSS_NODES_VideoCropRotatePadClip",
     "AUSBOSS_NODES_WorkflowNote",

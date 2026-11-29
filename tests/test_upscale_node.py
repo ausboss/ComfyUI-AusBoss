@@ -1,0 +1,241 @@
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+import torch
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+if "nodes" in sys.modules and not hasattr(sys.modules["nodes"], "__path__"):
+    del sys.modules["nodes"]
+
+from nodes import _preview_helpers, _upscale_methods as methods, node_upscale
+from nodes._upscale_store import STORE
+
+CALLS: list = []
+SEEDVR = "SeedVR2 · seedvr2_3b.safetensors"
+MODEL = "Model · 4x-UltraSharp.pth"
+OTHER = "Model · 2x-Other.pth"
+
+
+def fake_method(key):
+    def run(image, filename, height, width, **settings):
+        CALLS.append((key, filename, tuple(image.shape), settings))
+        out = torch.nn.functional.interpolate(image.movedim(-1, 1), size=(height, width), mode="nearest").movedim(1, -1)
+        return out.clamp(0, 1)
+    return run
+
+
+class Folders:
+    def __init__(self, temp):
+        self.temp = temp
+
+    def get_filename_list(self, folder):
+        return {
+            "diffusion_models": ["seedvr2_3b.safetensors"],
+            "upscale_models": ["4x-UltraSharp.pth", "2x-Other.pth"],
+            "vae": ["seedvr2_vae.safetensors", "ae.safetensors"],
+        }.get(folder, [])
+
+    def get_full_path(self, folder, name):
+        return None
+
+    def get_temp_directory(self):
+        return self.temp
+
+    def get_save_image_path(self, prefix, output_dir, _w, _h):
+        os.makedirs(output_dir, exist_ok=True)
+        return output_dir, prefix, len(os.listdir(output_dir)), "", prefix
+
+
+class FakeMM:
+    OOM_EXCEPTION = torch.cuda.OutOfMemoryError
+    unloads = 0
+    interrupt_after = None
+
+    @classmethod
+    def unload_all_models(cls):
+        cls.unloads += 1
+
+    @classmethod
+    def soft_empty_cache(cls):
+        pass
+
+    @classmethod
+    def throw_exception_if_processing_interrupted(cls):
+        if cls.interrupt_after is not None and len(CALLS) >= cls.interrupt_after:
+            raise InterruptedError("stopped")
+
+
+class NodeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        folders = Folders(self.temp.name)
+        self.patches = [
+            patch.dict(sys.modules, {"folder_paths": folders}),
+            patch.object(_preview_helpers, "folder_paths", folders),
+            patch.object(node_upscale, "_mm", lambda: FakeMM),
+        ]
+        for p in self.patches:
+            p.start()
+        self.saved = dict(methods.METHODS)
+        for key in ("seedvr2", "classic", "kandinsky"):
+            methods.wire(key, fake_method(key))
+        CALLS.clear()
+        FakeMM.unloads = 0
+        FakeMM.interrupt_after = None
+        STORE._nodes.clear()
+        self.node = node_upscale.AusBossUpscale()
+
+    def tearDown(self):
+        methods.METHODS.clear()
+        methods.METHODS.update(self.saved)
+        for p in reversed(self.patches):
+            p.stop()
+        self.temp.cleanup()
+
+    def run_node(self, image=None, upscaler=MODEL, compare=False, compare_with=(), unique_id="7", **over):
+        args = dict(image=torch.rand(1, 40, 60, 3) if image is None else image, upscaler=upscaler, scale=2.0,
+                    vae="seedvr2_vae.safetensors", creativity=4, seed=3, color_fix="lab",
+                    compare=compare, compare_with=json.dumps(list(compare_with)), unique_id=unique_id)
+        args.update(over)
+        return self.node.upscale(**args)
+
+    def temp_files(self):
+        return sorted(os.listdir(self.temp.name))
+
+    def test_inputs_in_spec_order(self):
+        types_ = node_upscale.AusBossUpscale.INPUT_TYPES()
+        self.assertEqual(list(types_["required"]), ["image", "upscaler", "scale", "vae", "creativity", "seed", "color_fix"])
+        self.assertEqual(list(types_["optional"]), ["compare", "compare_with"])
+        self.assertEqual(node_upscale.AusBossUpscale.RETURN_TYPES, ("IMAGE", "IMAGE"))
+        self.assertEqual(node_upscale.AusBossUpscale.RETURN_NAMES, ("image", "compare_images"))
+        self.assertEqual(types_["required"]["color_fix"][1]["default"], "lab")
+        self.assertIn("none", types_["required"]["vae"][0])
+
+    def test_closed_runs_one_and_writes_nothing(self):
+        out = self.run_node(compare=False, compare_with=[SEEDVR, OTHER])
+        self.assertEqual([c[0] for c in CALLS], ["classic"])
+        self.assertNotIn("ui", out)
+        self.assertEqual(self.temp_files(), [])
+        image, compared = out["result"]
+        self.assertEqual(tuple(image.shape), (1, 80, 120, 3))
+        self.assertEqual(tuple(compared.shape), (1, 80, 120, 3))
+
+    def test_settings_per_method(self):
+        self.run_node(upscaler=SEEDVR)
+        _, filename, _, settings = CALLS[0]
+        self.assertEqual(filename, "seedvr2_3b.safetensors")
+        self.assertEqual(settings, {"vae": "seedvr2_vae.safetensors", "seed": 3, "color_fix": "lab"})
+        CALLS.clear()
+        self.run_node(upscaler=MODEL)
+        self.assertEqual(CALLS[0][3], {})
+
+    def test_open_runs_each_once_in_order(self):
+        out = self.run_node(compare=True, compare_with=[SEEDVR, MODEL, OTHER])
+        self.assertEqual([(c[0], c[1]) for c in CALLS], [
+            ("classic", "4x-UltraSharp.pth"), ("seedvr2", "seedvr2_3b.safetensors"), ("classic", "2x-Other.pth"),
+        ])
+        self.assertGreaterEqual(FakeMM.unloads, 3)
+        payload = out["ui"]["upscale_compare"][0]
+        self.assertEqual([tab["choice"] for tab in payload["tabs"]], [MODEL, SEEDVR, OTHER])
+        for tab in payload["tabs"]:
+            self.assertEqual((tab["width"], tab["height"]), (120, 80))
+            self.assertIsNone(tab["skipped"])
+            self.assertEqual(tab["preview"]["type"], "temp")
+        self.assertEqual(payload["input"]["type"], "temp")
+        self.assertEqual(tuple(out["result"][1].shape), (3, 80, 120, 3))
+
+    def test_held_result_reused(self):
+        image = torch.rand(1, 40, 60, 3)
+        self.run_node(image=image, compare=True, compare_with=[SEEDVR])
+        CALLS.clear()
+        out = self.run_node(image=image, upscaler=SEEDVR, compare=True, compare_with=[MODEL])
+        self.assertEqual(CALLS, [])
+        self.assertEqual([tab["choice"] for tab in out["ui"]["upscale_compare"][0]["tabs"]], [SEEDVR, MODEL])
+
+    def test_closing_drops_held_results(self):
+        image = torch.rand(1, 40, 60, 3)
+        self.run_node(image=image, compare=True, compare_with=[SEEDVR])
+        self.run_node(image=image, compare=False)
+        self.assertNotIn("7", STORE._nodes)
+
+    def test_missing_tab_skipped(self):
+        out = self.run_node(compare=True, compare_with=["Model · not-here.pth", "Nope · x"])
+        tabs = out["ui"]["upscale_compare"][0]["tabs"]
+        self.assertEqual([tab["skipped"] for tab in tabs], [None, "file not found", "file not found"])
+        self.assertIsNone(tabs[1]["preview"])
+        self.assertEqual(tuple(out["result"][1].shape), (1, 80, 120, 3))
+
+    def test_missing_picked_raises(self):
+        with self.assertRaises(ValueError) as caught:
+            self.run_node(upscaler="Model · not-here.pth")
+        self.assertIn("not-here.pth", str(caught.exception))
+
+    def test_oom_tab_skipped(self):
+        def broke(*_, **__):
+            raise torch.cuda.OutOfMemoryError("CUDA out of memory")
+        methods.wire("seedvr2", broke)
+        out = self.run_node(compare=True, compare_with=[SEEDVR])
+        tabs = out["ui"]["upscale_compare"][0]["tabs"]
+        self.assertEqual(tabs[1]["skipped"], "ran out of memory on this card")
+        with self.assertRaises(torch.cuda.OutOfMemoryError):
+            self.run_node(upscaler=SEEDVR)  # the picked one is not hidden
+
+    def test_interrupt_leaves_store_clean(self):
+        FakeMM.interrupt_after = 1
+        with self.assertRaises(InterruptedError):
+            self.run_node(compare=True, compare_with=[SEEDVR, OTHER])
+        held = STORE._nodes.get("7", {}).get("results", {})
+        for entry in held.values():
+            self.assertEqual(entry["result"].dtype, torch.uint8)
+        self.assertLessEqual(len(held), 1)
+
+    def test_batch_and_rgba(self):
+        for image in (torch.rand(3, 20, 30, 4), torch.rand(2, 20, 30, 1)):
+            CALLS.clear()
+            out = self.run_node(image=image, compare=True, compare_with=[OTHER])
+            self.assertEqual(tuple(out["result"][0].shape), (image.shape[0], 40, 60, 3))
+            self.assertEqual(tuple(out["result"][1].shape), (image.shape[0] * 2, 40, 60, 3))
+            self.assertTrue(all(c[2][0] == 1 and c[2][3] == 3 for c in CALLS))
+
+    def test_two_nodes_apart(self):
+        image = torch.rand(1, 40, 60, 3)
+        self.run_node(image=image, compare=True, compare_with=[SEEDVR], unique_id="1")
+        other = node_upscale.AusBossUpscale()
+        self.node = other
+        self.run_node(image=image, compare=True, compare_with=[OTHER], unique_id="2")
+        self.assertIn("1", STORE._nodes)
+        self.assertIn("2", STORE._nodes)
+        self.assertNotEqual(STORE._nodes["1"]["run"], STORE._nodes["2"]["run"])
+
+    def test_output_sizes_exact(self):
+        for upscaler in (SEEDVR, MODEL):
+            out = self.run_node(image=torch.rand(1, 767, 1023, 3), upscaler=upscaler, scale=1.5)
+            self.assertEqual(tuple(out["result"][0].shape), (1, 1150, 1534, 3))
+
+    def test_too_big_refused(self):
+        with self.assertRaises(ValueError):
+            self.run_node(image=torch.rand(1, 4000, 4000, 3), scale=4.0)
+        self.assertEqual(CALLS, [])
+
+    def test_preview_capped(self):
+        out = self.run_node(image=torch.rand(1, 1200, 1600, 3), compare=True)
+        preview = out["ui"]["upscale_compare"][0]["tabs"][0]["preview"]
+        self.assertLessEqual(preview["width"] * preview["height"], node_upscale.PREVIEW_PIXELS)
+
+    def test_bad_compare_with_is_empty(self):
+        out = self.node.upscale(image=torch.rand(1, 40, 60, 3), upscaler=MODEL, scale=2.0, vae="none", creativity=4,
+                                seed=0, color_fix="lab", compare=True, compare_with="{not json", unique_id="7")
+        self.assertEqual(len(out["ui"]["upscale_compare"][0]["tabs"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1393,6 +1393,31 @@
       ]
     ]
   },
+  "AUSBOSS_NODES_Upscale": {
+    "required": [
+      "image",
+      "upscaler",
+      "scale",
+      "vae",
+      "creativity",
+      "seed",
+      "color_fix"
+    ],
+    "optional": [
+      "compare",
+      "compare_with"
+    ],
+    "outputs": [
+      [
+        "IMAGE",
+        "image"
+      ],
+      [
+        "IMAGE",
+        "compare_images"
+      ]
+    ]
+  },
   "AUSBOSS_NODES_VideoCropRotatePad": {
     "required": [
       "video",
