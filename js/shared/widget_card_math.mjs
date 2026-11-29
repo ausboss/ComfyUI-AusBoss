@@ -179,15 +179,16 @@ export function resetUnknownValues(widgets, fallbacks = {}) {
 // types (js/widget_cards), which make the stock widget marked socketless, so
 // the frontend gives it no input slot in either renderer: no dot to draw,
 // and nothing for a link dragged over the node to land on. A STRING gets a
-// one-line text box, a choice the combo.
+// one-line text box, a BOOLEAN a toggle, a choice the combo.
 export const SOCKETLESS_TEXT = "AUSBOSS_SOCKETLESS_TEXT";
 export const SOCKETLESS_CHOICE = "AUSBOSS_SOCKETLESS_COMBO";
+export const SOCKETLESS_TOGGLE = "AUSBOSS_SOCKETLESS_TOGGLE";
 
 export function markSocketless(nodeData, names) {
   for (const name of names) {
     const spec = nodeData?.input?.optional?.[name] ?? nodeData?.input?.required?.[name];
     const type = Array.isArray(spec) ? spec[0] : nodeData?.inputs?.[name]?.type;
-    const widgetType = type === "STRING" ? SOCKETLESS_TEXT : SOCKETLESS_CHOICE;
+    const widgetType = type === "STRING" ? SOCKETLESS_TEXT : type === "BOOLEAN" ? SOCKETLESS_TOGGLE : SOCKETLESS_CHOICE;
     for (const options of [nodeData?.input?.optional?.[name]?.[1], nodeData?.input?.required?.[name]?.[1], nodeData?.inputs?.[name]]) {
       if (options && typeof options === "object") Object.assign(options, { widgetType, socketless: true });
     }
