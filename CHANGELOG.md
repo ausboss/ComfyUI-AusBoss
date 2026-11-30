@@ -2,6 +2,18 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Image Crop + Rotate + Pad 🆎 has a filename output.** It gives the
+  picked file's name without its folder or ending, like Load Image does.
+  Wire it to Save Image's filename and the result keeps the name. It is the
+  last output, so saved workflows keep their links.
+- **Image Crop + Rotate + Pad 🆎 folds away the outputs you don't use.** A
+  new node shows image, mask and stitcher, and a "+ 5 outputs" chip under
+  them brings back the rest, so the node starts 70 px shorter. An output
+  with a wire on it never hides. Workflows saved before open with every
+  output showing.
+
 ## 2.30.0 - 2026-11-28
 
 - **H3 Prompt Writer 🆎 has a gear menu.** The gear at the top right of the

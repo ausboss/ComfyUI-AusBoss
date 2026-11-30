@@ -182,6 +182,12 @@ to every Image Crop + Rotate + Pad in this browser.
 
 ## Outputs
 
+A new node shows its first three outputs: **image**, **mask** and
+**stitcher**. Click **+ 5 outputs** under them to show the rest, and
+**Fewer outputs** to fold them away again. An output with a wire on it
+always shows, and so does every output above it. A workflow saved before
+this opens with all of them showing.
+
 - **image**: the turned, cropped and padded picture. Every frame of an animated
   image gets the same framing.
 - **mask**: White where the model paints: the padding, the empty corners a turn leaves, and the see-through parts of your picture.
@@ -191,6 +197,7 @@ to every Image Crop + Rotate + Pad in this browser.
   is on keep).
 - **width** / **height**: The output size after the transform and any resize.
 - **prompt_image**: The image again, with see-through parts shown as white instead of the fill colour. Wire it to whatever writes your prompt. It is the same as **image** for a picture with no see-through parts, and when **Painted area** is on keep.
+- **filename**: The picked file's name, without its folder or its ending (`beach day.png` gives `beach day`). Wire it to Save Image's **filename** and the result keeps the name.
 
 ## See-through pictures
 
