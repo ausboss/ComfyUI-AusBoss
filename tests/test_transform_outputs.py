@@ -155,10 +155,19 @@ class TransformOutputTests(unittest.TestCase):
         with patch('nodes.node_image_crop_rotate_pad.resolve_input_path', return_value=Path('source.png')), patch('nodes.node_image_crop_rotate_pad.load_image_frames', return_value=[self.source]):
             outputs = AusBossImageCropRotatePad().load_transform('source.png', pad_left=32, feather=0)
         self.assert_outputs(outputs)
-        # prompt_image, appended last: the image itself for an opaque picture.
-        self.assertEqual(len(outputs), 7)
+        # prompt_image: the image itself for an opaque picture.
+        self.assertEqual(len(outputs), 8)
         self.assertTrue(torch.equal(outputs[6], outputs[0]))
         self.assertIsNot(outputs[6], outputs[0])
+
+    def test_filename_is_the_picked_files_name_without_folder_or_ending(self):
+        # Appended last, so saved links to the first seven outputs keep their slots.
+        self.assertEqual(AusBossImageCropRotatePad.RETURN_NAMES[-1], "filename")
+        self.assertEqual(AusBossImageCropRotatePad.RETURN_TYPES[-1], "STRING")
+        picked = Path('/comfy/output/renders/beach day.final.png')
+        with patch('nodes.node_image_crop_rotate_pad.resolve_input_path', return_value=picked), patch('nodes.node_image_crop_rotate_pad.load_image_frames', return_value=[self.source]):
+            outputs = AusBossImageCropRotatePad().load_transform('renders/beach day.final.png [output]', feather=0)
+        self.assertEqual(outputs[7], 'beach day.final')
 
     def test_video_frame_has_the_same_outputs(self):
         with patch('nodes.node_video_crop_rotate_pad.resolve_video_path', return_value=Path('source.mp4')), patch('nodes.node_video_crop_rotate_pad.decode_video_frame', return_value=(self.source, 0, 0)):
@@ -176,7 +185,7 @@ class TransformOutputTests(unittest.TestCase):
     @unittest.skipUnless(COMFY_ROOT, "Set AUSBOSS_COMFY_ROOT for core resize integration")
     def test_stitcher_uses_resized_canvas_dimensions(self):
         with patch('nodes.node_image_crop_rotate_pad.resolve_input_path', return_value=Path('source.png')), patch('nodes.node_image_crop_rotate_pad.load_image_frames', return_value=[self.source]):
-            image, mask, stitcher, original, width, height, _ = AusBossImageCropRotatePad().load_transform('source.png', pad_left=32, feather=0, resize_to_megapixels=True, megapixels=.05, resolution_steps=16)
+            image, mask, stitcher, original, width, height, *_ = AusBossImageCropRotatePad().load_transform('source.png', pad_left=32, feather=0, resize_to_megapixels=True, megapixels=.05, resolution_steps=16)
         self.assertEqual((width, height), (int(image.shape[2]), int(image.shape[1])))
         self.assertEqual(tuple(stitcher['canvas'].shape), tuple(image.shape))
         self.assertEqual(tuple(original.shape), (1, 96, 128, 3))

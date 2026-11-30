@@ -421,6 +421,10 @@
       [
         "IMAGE",
         "prompt_image"
+      ],
+      [
+        "STRING",
+        "filename"
       ]
     ]
   },

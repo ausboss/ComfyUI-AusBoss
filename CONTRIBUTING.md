@@ -210,6 +210,10 @@ example_workflows/  # example workflows (regular workflow JSON, not API JSON)
   appearance, section caption styles, and common file and save labels. A
   node styles its layout locally; leave the shared control's face to the
   component. Its selectors only match explicitly named AusBoss controls.
+- A node with many outputs folds the ones nothing is wired to: list it in
+  `FOLDS` in `js/fold_outputs/index.js` with how many outputs it keeps on
+  show. Only the end of the output list ever comes off, because saved links
+  remember an output by its place in the list (`js/shared/fold_outputs.mjs`).
 - Every INT and FLOAT a public node exposes reaches the user as a scrub
   control, Adobe-style: drag the value to scrub, click to type, chevron
   arrows step, Shift is always the fine step. Use `makeScrubInput` from

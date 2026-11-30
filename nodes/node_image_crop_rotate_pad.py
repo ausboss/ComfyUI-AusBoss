@@ -93,8 +93,8 @@ class AusBossImageCropRotatePad:
         return {"required": required, "optional": optional}
 
     # Appended outputs only: saved links ride slot indices.
-    RETURN_TYPES = ("IMAGE", "MASK", "AUSBOSS_STITCHER", "IMAGE", "INT", "INT", "IMAGE")
-    RETURN_NAMES = ("image", "mask", "stitcher", "original", "width", "height", "prompt_image")
+    RETURN_TYPES = ("IMAGE", "MASK", "AUSBOSS_STITCHER", "IMAGE", "INT", "INT", "IMAGE", "STRING")
+    RETURN_NAMES = ("image", "mask", "stitcher", "original", "width", "height", "prompt_image", "filename")
     OUTPUT_TOOLTIPS = (
         "The transformed image batch in BHWC format.",
         "White where the model paints: padding, the corners a turn leaves empty, "
@@ -107,6 +107,8 @@ class AusBossImageCropRotatePad:
         "The image with see-through parts shown on white instead of the fill. Wire it to "
         "the node that writes your prompt, so a cutout gets a real backdrop. The same "
         "as image when your picture has no see-through parts, or painted_area keeps the picture.",
+        "The picture's file name without its folder or its ending. Wire it to Save Image's "
+        "filename and the result keeps the name.",
     )
     FUNCTION = "load_transform"
 
@@ -153,7 +155,7 @@ class AusBossImageCropRotatePad:
             prompt_image = output.clone()
         return (
             output, mask, stitcher, original,
-            int(output.shape[2]), int(output.shape[1]), prompt_image,
+            int(output.shape[2]), int(output.shape[1]), prompt_image, path.stem,
         )
 
     @classmethod
