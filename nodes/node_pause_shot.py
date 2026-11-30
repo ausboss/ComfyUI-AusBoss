@@ -94,12 +94,16 @@ def _watch_results(server) -> None:
         return
 
     cls = type(server)
+    # A wrapper another pack already set on this server object, if any.
+    earlier = vars(server).get("send_sync") if hasattr(server, "__dict__") else None
 
     def send_sync(event, data, sid=None):
         try:
             remember_result(event, data)
         except Exception:
             pass
+        if earlier is not None:
+            return earlier(event, data, sid)
         # Another pack can patch send_sync on the class after this instance
         # wrapper is installed (the node profiler does). Look the method up
         # now so both wrappers see the event.
