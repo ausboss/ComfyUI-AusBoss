@@ -280,6 +280,8 @@ export const ZH = {
   "Long names": "长名称",
   "Mask feather in pixels.": "遮罩羽化，单位像素。",
   "More ratios": "更多比例",
+  "Fewer outputs": "收起输出", "Hide the outputs nothing is wired to": "收起没有连线的输出",
+  "The last output is wired, so none can fold": "最后一个输出已连线，无法收起",
   "Name this stack; saving over an existing name replaces it": "给这组 LoRA 起个名字；用已有名字保存会覆盖它",
   "Not found on Civitai": "Civitai 上没有找到",
   "Output budget in megapixels (x 1024x1024).": "输出像素预算，单位百万像素（x 1024x1024）。",
@@ -408,4 +410,6 @@ export const PATTERNS = [
   [/^(\d+):(\d+): reshape to this ratio\. The flip button on the left sets the orientation\.$/, (m, a, b) => `${a}:${b}：重塑为此比例。左侧的翻转按钮用来切换横竖方向。`],
   [/^(\d+) things to look at$/, (m, n) => `${n} 处需要看一下`],
   [/^(\d+) wires$/, (m, n) => `${n} 条连线`],
+  [/^\+ (\d+) outputs$/, (m, n) => `+ ${n} 个输出`],
+  [/^Show all (\d+) outputs$/, (m, n) => `显示全部 ${n} 个输出`],
 ];

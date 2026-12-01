@@ -104,7 +104,8 @@ def run_node(source: Image.Image, *frames: Image.Image, **values):
     with patch("nodes.node_image_crop_rotate_pad.resolve_input_path", return_value=Path("source.png")), patch(
         "nodes.node_image_crop_rotate_pad.load_image_frames", return_value=[frame.copy() for frame in frames]
     ):
-        return AusBossImageCropRotatePad().load_transform("source.png", **values)
+        # The picture outputs only: filename, appended after them, is a name, not pixels.
+        return AusBossImageCropRotatePad().load_transform("source.png", **values)[:7]
 
 
 LAYOUTS = {
