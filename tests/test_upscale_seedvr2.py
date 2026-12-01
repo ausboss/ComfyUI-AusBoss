@@ -32,7 +32,6 @@ def recorder(name, method, answer, instance=False):
 
 
 def fake_mappings():
-    pixels = lambda **k: k
     return {
         "UNETLoader": recorder("UNETLoader", "load_unet", lambda **k: ("dit",), instance=True),
         "VAELoader": recorder("VAELoader", "load_vae", lambda **k: ("vae",), instance=True),

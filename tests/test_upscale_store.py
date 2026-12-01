@@ -14,7 +14,6 @@ sys.path.insert(0, str(ROOT))
 if "nodes" in sys.modules and not hasattr(sys.modules["nodes"], "__path__"):
     del sys.modules["nodes"]
 
-from nodes import _upscale_store as store_module
 from nodes._upscale_store import PATCH_LIMIT, ResultStore, input_key, result_key, to_u8
 
 
