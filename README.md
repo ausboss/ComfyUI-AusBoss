@@ -244,6 +244,13 @@ Changes a clip's frame rate by making in-between frames. You set the source and 
 
 It returns the new frames and their fps. It doesn't touch audio, so carry the source audio to Save Video separately. The [help page](js/docs/AUSBOSS_NODES_FrameInterpolate.md) covers the weights and timing.
 
+### Video ControlNet
+
+Makes a MiniMax H3 video copy the body moves of a clip you already have, through the H3 Fun ControlNet, so a person swap stays on the beat. Wire it on the model, before the sampler, and give it the ControlNet and the clip. **Guide by** picks pose, edges, your own guide video, or off; **Strength** picks light, normal or strong. Under **Advanced**, a graph sets the strength over the video's time, and **Guides for** sets how many of the steps it guides. Its **guide** output shows what it followed. The [help page](js/docs/AUSBOSS_NODES_VideoControlNet.md) says when to pick each.
+### Follow Video Latent
+
+Makes a MiniMax H3 video follow the moves and timing of a clip you already have, so a person swap on a dance stays on the beat. Put it between the empty video latent and the sampler and wire in the clip's frames: at every step a little of the clip is mixed back in. **Follow** picks how closely, from light to close, **custom** lets you set the strength yourself, and **off** passes the latent through unchanged. **hold_frames** keeps the start of the video as given, so the pieces of a long video join cleanly. The [help page](js/docs/AUSBOSS_NODES_FollowVideoLatent.md) says what each level does.
+
 ### FlashVSR Upscale
 
 Makes a video larger and sharper with the FlashVSR model. Set **Scale** from 1 to 4 and it returns every frame at the new size, with fine detail drawn back in. It reads the clip a few frames at a time, so a long clip needs no more graphics memory than a short one, and a result too large for the free memory is made in tiles.

@@ -26,6 +26,7 @@ NODE_MODULES = [
     "node_film_grain",
     "node_flashvsr_upscale",
     "node_frame_interpolate",
+    "node_follow_video_latent",
     "node_free_memory",
     "node_h3_prompt_writer",
     "node_image_crop_rotate_pad",
@@ -64,8 +65,10 @@ NODE_MODULES = [
     "node_strength_curve",
     "node_text_lines",
     "node_tiled_upscale",
+    "node_video_controlnet",
     "node_video_crop_rotate_pad",
     "node_video_crop_rotate_pad_clip",
+    "node_video_pieces",
     "node_workflow_note",
     "node_workflow_switches",
 ]

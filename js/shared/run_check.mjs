@@ -43,7 +43,8 @@ export const SOURCE_LOADERS = Object.freeze({
   AUSBOSS_NODES_LoadAudio: sound("audio"),
   AUSBOSS_NODES_LoadVideo: video("video"),
   AUSBOSS_NODES_VideoCropRotatePad: videoSource,
-  AUSBOSS_NODES_VideoCropRotatePadClip: videoSource,
+  // A wired clip_settings brings another loader's clip with it, so the file may stay blank.
+  AUSBOSS_NODES_VideoCropRotatePadClip: (inputs) => (linked(inputs?.clip_settings) ? null : videoSource(inputs)),
 });
 
 // The same rule on a live graph node, from its widgets: whether the full

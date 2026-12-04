@@ -107,6 +107,17 @@ test("the video nodes check the file or the local path, whichever the mode reads
   assert.deepEqual(run("LoadVideo", { file: "" }).map((f) => f.input), ["file"]);
 });
 
+test("a clip loader fed another loader's clip_settings needs no file of its own", () => {
+  const clip = (inputs) => node("AUSBOSS_NODES_VideoCropRotatePadClip", { video: "", source_mode: "input folder", local_path: "", ...inputs }, "Piece");
+  const run = (inputs) => findEmptySources({ 1: clip(inputs), 2: node("AUSBOSS_NODES_SaveVideo", { frames: ["1", 0] }) }, definitionOf);
+  assert.deepEqual(run({ clip_settings: ["5", 10] }), []);
+  assert.deepEqual(run({}).map((f) => f.input), ["video"]);
+  const slot = (name, link) => ({ name, link });
+  const live = (link) => ({ comfyClass: "AUSBOSS_NODES_VideoCropRotatePadClip", widgets: [{ name: "video", value: "" }, { name: "source_mode", value: "input folder" }], inputs: [slot("clip_settings", link)] });
+  assert.equal(nodeLacksSource(live(7)), false);
+  assert.equal(nodeLacksSource(live(null)), true);
+});
+
 test("the message names the first loader and counts the rest", () => {
   const found = [
     { id: "1", title: "Your image", kind: "picture" },

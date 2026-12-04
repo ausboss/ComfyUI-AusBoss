@@ -2,7 +2,7 @@
 // small model is asked, as JSON in one hidden text input. Empty means the
 // built-in wording. Kept free of app imports so node:test covers it.
 
-const KEYS = ["describe", "next", "heard", "tidy"];
+const KEYS = ["describe", "next", "heard", "tidy", "who", "full"];
 // The longest wording the writer reads (LONGEST_ASK in nodes/_h3_model_asks.py).
 export const LONGEST_ASK = 8000;
 

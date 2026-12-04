@@ -10,7 +10,7 @@ const PICTURES = ["picture_1", "picture_2", "picture_3", "picture_4"];
 export const INPUT_NAMES = ["clip", ...PICTURES, "video", "video_sound", "voice", "song"];
 export const OUTPUT_NAMES = [
   "prompt", ...PICTURES, "video", "video_sound", "voice", "song", "song_under",
-  "frames", "width", "height", "keeps_clip_sound",
+  "frames", "width", "height", "keeps_clip_sound", "who_goes",
 ];
 
 // The setting that shows every socket, and every picture chip, all the time.
@@ -21,7 +21,7 @@ export const SHOW_ALL = "AusBoss.H3PromptWriter.ShowEverySocket";
 const PICTURE = /^picture_(\d+)$/;
 const inOrder = (names) => names.filter((name) => PICTURE.test(name))
   .sort((a, b) => Number(a.match(PICTURE)[1]) - Number(b.match(PICTURE)[1]));
-const COMES_AND_GOES_OUT = ["video", "video_sound", "voice", "song", "song_under", "keeps_clip_sound"];
+const COMES_AND_GOES_OUT = ["video", "video_sound", "voice", "song", "song_under", "keeps_clip_sound", "who_goes"];
 // An output that shows once the input of the same name has a wire.
 const FOLLOWS_ITS_INPUT = ["video", "video_sound", "voice", "song"];
 
@@ -48,7 +48,7 @@ export function socketsToShow({
   if (wired.has("video")) inputs.add("video_sound");
   FOLLOWS_ITS_INPUT.filter((name) => wired.has(name)).forEach((name) => outputs.add(name));
   if (wired.has("voice") && wired.has("song")) outputs.add("song_under");
-  if (wired.has("video")) outputs.add("keeps_clip_sound");
+  if (wired.has("video")) ["keeps_clip_sound", "who_goes"].forEach((name) => outputs.add(name));
   return { inputs, outputs };
 }
 

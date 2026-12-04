@@ -16,7 +16,7 @@ The node shows only the sockets you are using, so its face stays small.
 - **video_sound** appears once a video is connected.
 - An output appears once its input is connected: connect two pictures and
   two picture outputs show. **song_under** needs a voice and a song, and
-  **keeps_clip_sound** a video. **prompt**, **frames**, **width** and
+  **keeps_clip_sound** and **who_goes** a video. **prompt**, **frames**, **width** and
   **height** are always there.
 - A socket with a wire on it always shows.
 - The picture chips under the words work the same way: a chip shows for each
@@ -119,10 +119,17 @@ Connect a video, then pick what it is for:
   place, the moves and the camera stay. With two person pictures, the first
   replaces the person on the left and the second replaces the person on the
   right. To choose who goes, type one line per picture, for example
-  `@1 replaces the man in the hat`. Put spoken words in quotes and name
+  `@1 replaces the man in the red shirt`. Name them by their clothes or where
+  they are, not by a hat, glasses or a beard: those words can put the hat,
+  glasses or beard on your person. Put spoken words in quotes and name
   the speaker. If a voice comes from off screen, say so in the line.
   A line like `@1 dances.` is not read as who goes; only a description such
-  as `the man in the hat` is. With two people, name who speaks.
+  as `the man in the red shirt` is. With two people, name who speaks.
+  With one person in the clip and a text model on **clip**, you can leave
+  the box empty: the writer names who goes from the clip's first frame, by
+  what they do and wear but not what is on their head or face, and
+  describes your person from Picture 1, clothes included. With two or more
+  people in the clip, type who goes.
 - **change something**: keep the video and describe the change, for example
   `She wears a red raincoat`. Be specific about what should change. To change
   the whole look, connect a picture with the job **style** (or **place**, for
@@ -141,6 +148,9 @@ once a video is connected) and turn on
 **More → Clip's own sound**. The writer uses the clip to estimate when each
 line is spoken and keeps only the incoming people's words in the swap prompt.
 Type a time such as `3.2s:` to set it yourself. This switch starts off.
+With no words typed, your person talks only where the person they replace
+talks. Another voice in the sound, such as an interviewer off screen, stays
+in the sound, and your person's lips stay still for it.
 
 With an active video, **copy its moves**, **swap the person**, **change
 something** and **new voice** use the incoming clip to set the frame count. **Length** says **From the clip**;
@@ -236,9 +246,14 @@ sound in `audio1`.
 
 **keeps_clip_sound** is on when a video is connected and **Clip's own sound** is
 on, or the video job is **change something**. Use it to select the source audio
-for the finished clip. It is the last output; the existing outputs keep their
-positions. Keeping source audio still needs the workflow to pass that audio to
-its save node.
+for the finished clip. Keeping source audio still needs the workflow to pass
+that audio to its save node.
+
+**who_goes** is who goes in a person swap, as you typed it, such as "the woman
+in the white t-shirt". Wire it into Video ControlNet's **who**, so the person
+it follows is the one you named, in every shot. It is empty when nothing is
+typed (the words the model writes stay in the prompt only) and when two
+people go. It is the last output; the existing outputs keep their positions.
 
 Nothing plugged in means nothing is added. So a page can turn each one on and off
 with [Workflow Switches](#AUSBOSS_NODES_WorkflowSwitches): a bypassed loader reads
@@ -327,6 +342,7 @@ as not plugged in.
 | `frames` | output | INT | The clip's length in frames. |
 | `width`, `height` | output | INT | The shape of your video, or else of your first picture. |
 | `keeps_clip_sound` | output | BOOLEAN | Whether the finished clip should use the video's own sound. |
+| `who_goes` | output | STRING | Who goes in a person swap, as typed. Empty when nothing is typed. |
 
 ## Technical details
 
