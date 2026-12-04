@@ -323,7 +323,7 @@ class VideoClipNodeTests(unittest.TestCase):
         free = self.run_node(start_seconds=0.0, end_seconds=0.0)
         self.assertEqual(free[3], FRAMES)
         snapped = self.run_node(start_seconds=0.0, end_seconds=0.0, frame_snap="4n+1")
-        frames, mask, audio, count, fps, _, _, duration, stitcher, original = snapped
+        frames, mask, audio, count, fps, _, _, duration, stitcher, original = snapped[:10]
         self.assertEqual(original.shape[0], count)
         self.assertEqual(tuple(original.shape[1:3]), (HEIGHT, WIDTH))
         self.assertEqual(count, ((FRAMES - 1) // 4) * 4 + 1)

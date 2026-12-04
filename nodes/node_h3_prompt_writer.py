@@ -5,9 +5,10 @@ from __future__ import annotations
 import inspect
 import sys
 
-from ._h3_cast_helpers import DESCRIBE_PERSON, add_looks, EDIT, JOBS, KEEP, KEEPS_ITS_LENGTH, PERSON, PLACE, START, SWAP, THING, VIDEO_JOBS
+from ._h3_cast_helpers import DESCRIBE_PERSON, DESCRIBE_PERSON_ALL, DESCRIBE_WHO_GOES, add_looks, add_who_goes, EDIT, JOBS, KEEP, KEEPS_ITS_LENGTH, PERSON, PLACE, SHEET, START, SWAP, THING, VIDEO_JOBS
 from ._h3_prompt_helpers import find_beats, find_speech, split_sections, write_prompt
 from ._h3_script_helpers import CAMERAS, LOOKS, script_report
+from ._h3_swap_reader import read_swap
 from ._h3_model_asks import BUILT_IN as BUILT_IN_ASKS, parse_asks
 from ._h3_tidy_helpers import TIDY_SYSTEM, tidy_script
 from ._route_errors import safe_route_error
@@ -358,7 +359,7 @@ class AusBossH3PromptWriter:
             },
         }
 
-    RETURN_TYPES = ("STRING", "IMAGE", "IMAGE", "IMAGE", "IMAGE", "IMAGE", "AUDIO", "AUDIO", "AUDIO", "AUDIO", "INT", "INT", "INT", "BOOLEAN")
+    RETURN_TYPES = ("STRING", "IMAGE", "IMAGE", "IMAGE", "IMAGE", "IMAGE", "AUDIO", "AUDIO", "AUDIO", "AUDIO", "INT", "INT", "INT", "BOOLEAN", "STRING")
     RETURN_NAMES = (
         "prompt",
         "picture_1",
@@ -374,6 +375,7 @@ class AusBossH3PromptWriter:
         "width",
         "height",
         "keeps_clip_sound",
+        "who_goes",
     )
     OUTPUT_TOOLTIPS = (
         "The finished prompt. Wire it into H3's prompt.",
@@ -390,6 +392,8 @@ class AusBossH3PromptWriter:
         "The width of your video, or else of your first picture. Wire it into H3's width.",
         "The height of your video, or else of your first picture. Wire it into H3's height.",
         "On when the finished clip should keep your video's own sound: with clip_sound on, or always for change something.",
+        "Who goes in a person swap, as you typed it. Wire it into Video ControlNet's who, so the person it follows is the "
+        "one you named, in every shot. Empty when nothing is typed or two people go.",
     )
     FUNCTION = "run"
 
@@ -423,9 +427,23 @@ class AusBossH3PromptWriter:
         kinds = {1: job_1, 2: job_2, 3: job_3, 4: job_4}
         jobs = {slot: kinds[slot] for slot in given}
         video_job = "" if video is None else video_job
+        # Who goes, as typed, for Video ControlNet: it finds that person by these words in every piece. Words the
+        # model adds below are left out, since the finder then looks the person up by picture, in the same frames.
+        who_goes = ""
+        swappers = [slot for slot in sorted(jobs) if jobs[slot] in (PERSON, SHEET)]
+        if video_job == SWAP and len(swappers) == 1:
+            who_goes = read_swap(script, jobs).goes.get(swappers[0], "")
         if clip is not None and video_job == SWAP:
-            # The model on clip writes each new person's @N looks like line from their picture, when none is typed.
-            script = add_looks(script, jobs, lambda slot: model_asker(clip, given[slot])(asks.get("describe", DESCRIBE_PERSON), 60))
+            # With nothing typed about who goes, the model on clip names the one person in the clip's first frame.
+            typed = script
+            script = add_who_goes(script, jobs, lambda: model_asker(clip, video[:1])(asks.get("who", DESCRIBE_WHO_GOES), 40))
+            # The model on clip writes each new person's @N looks like line from their picture, when none is typed:
+            # hair and face, plus the clothes when it also had to name who goes, since then nothing typed names them.
+            if script != typed:
+                look, longest = asks.get("full", DESCRIBE_PERSON_ALL), 90
+            else:
+                look, longest = asks.get("describe", DESCRIBE_PERSON), 60
+            script = add_looks(script, jobs, lambda slot: model_asker(clip, given[slot])(look, longest))
         frames = clip_frames(seconds)
         if video_job in KEEPS_ITS_LENGTH:
             frames = video_frames(video.shape[0])
@@ -464,7 +482,8 @@ class AusBossH3PromptWriter:
             asks=asks,
         )
         ordered = [*given.values(), None, None, None, None][: len(PICTURES)]
-        return (text, *ordered, video, video_sound, voice, song, song_under, frames, *clip_shape(video, ordered[0]), keeps_clip_sound)
+        return (text, *ordered, video, video_sound, voice, song, song_under, frames, *clip_shape(video, ordered[0]), keeps_clip_sound,
+                who_goes)
 
     def run(self, script, seconds, full_prompt="", **inputs):
         # The Full prompt tab shows what the node wrote; an edit typed there is sent in its place.

@@ -27,7 +27,7 @@ export const ZH = {
   "Invert": "反转", "If nothing": "没选中时", "New picture": "换新图时", "Free VRAM": "释放显存", "Canvas": "画布",
   "Find": "查找", "If several": "有多个时", "Sureness": "把握度", "FPS": "帧率", "Scene cut": "场景切换", "Batch": "批量",
   "Model": "模型", "Mode": "模式", "Anchor": "对齐位置", "Pad fill": "扩边填充", "Pad color": "扩边颜色", "Color": "颜色",
-  "Empty fill": "空白填充", "Max zoom": "最大缩放", "Every nth": "每隔几帧", "Offset": "偏移", "Split after": "在此之后拆分",
+  "Empty fill": "空白填充", "Max zoom": "最大缩放", "Every nth": "每隔几帧", "Offset": "偏移", "Split after": "在此之后拆分", "Piece": "每块帧数", "Shared": "共用帧", "At a cut": "遇到剪切", "new piece": "新的一块", "carry on": "照常继续",
   "Mismatch": "尺寸不一致", "Value": "数值", "Split at": "拆分方式", "Numbering": "编号", "Limit": "数量上限",
   "Length": "长度", "Camera": "镜头", "Look": "风格", "Song starts at": "歌曲起点", "Moments on the beat": "时刻对齐节拍",
   "Language": "语言", "Clip's own sound": "素材自带声音", "Tidy up my lines": "整理我的台词", "Sound": "声音", "Music": "音乐", "Frame": "帧",
@@ -353,6 +353,15 @@ export const ZH = {
   "Clean edges": "清理边缘", "Clear haze": "清除薄雾", "Solid above": "高于此值为实", "Smooth video": "视频平滑",
   "white part": "白色部分", "black part": "黑色部分",
   "Detail size": "细节大小", "Detail": "细节", "color + light": "颜色 + 明暗", "light only": "仅明暗", "Edge safe": "保护边缘",
+  // ---- Video ControlNet
+  "Guide by": "引导方式", "Advanced": "高级", "Guides for": "引导步数", "Face points": "面部点", "Hands": "手部", "Pose every": "姿势间隔", "Pose model": "姿势模型", "Pose for": "姿势对象",
+  "pose": "姿势", "edges": "边缘", "own": "自己的", "light": "轻", "normal": "正常", "strong": "强", "custom": "自定义",
+  "everyone": "所有人", "left person": "左边的人", "right person": "右边的人", "biggest person": "最大的人",
+  "Whose moves to guide. For a person swap, pick the person being replaced: only their part of the picture is redrawn, the rest is kept from your clip.": "引导谁的动作。换人时选要被换掉的那个人：只重画这个人所在的部分，其余部分保留原视频。",
+  "Finds the pose on every Nth frame and moves the figure smoothly in between. 2 takes about half the time.": "每隔 N 帧找一次姿势，中间的帧平滑过渡。设为 2 大约省一半时间。",
+  "Guides the first part of the steps only, where the moves are decided. 40% keeps the timing and leaves the new person's look free.": "只引导前一部分步数，动作在这里决定。40% 能保住节奏，又让新的人保留自己的样子。",
+  // ---- Follow Video Latent
+  "Follow": "跟随",
   // ---- Check layout
   "Check layout": "检查布局",
   "Check again": "再检查一次",

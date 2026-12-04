@@ -18,6 +18,7 @@ import { momentStrip } from "../shared/moment_strip.mjs";
 import { writerGear } from "../shared/h3_writer_gear.mjs";
 import { swapReading, swapReadingFolded, swapReadingOpen, swapReadingShows } from "../shared/swap_reading.mjs";
 import { mountWidgetCard } from "../shared/widget_card.mjs";
+import { GRAPH_HEIGHT, videoControlGraph } from "../shared/video_control_graph.mjs";
 import { copiesGrain, grainFromLinked } from "../shared/grain_auto.mjs";
 import { FONT_UI, THEME } from "../shared/theme.mjs";
 import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, commitWidgetValue, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
@@ -372,6 +373,17 @@ const CARDS = {
       { widget: "batch_size", label: "Batch" },
     ],
   },
+  // Video Pieces: how a long clip is cut into pieces for a loop. Scene cut
+  // only means something while pieces start at cuts.
+  AUSBOSS_NODES_VideoPieces: {
+    minWidth: 300,
+    rows: [
+      { widget: "piece_frames", label: "Piece" },
+      { widget: "shared_frames", label: "Shared" },
+      { widget: "split_at_cuts", label: "At a cut", onText: "new piece", offText: "carry on" },
+      { widget: "scene_cut_threshold", label: "Scene cut", when: (values) => values.split_at_cuts },
+    ],
+  },
   AUSBOSS_NODES_FlashVSRUpscale: {
     minWidth: 340,
     rows: [
@@ -602,6 +614,25 @@ const CARDS = {
       { widget: "low", label: "Bottom", step: 0.05, decimals: 2, title: "The strength at the bottom of the curve box. 0 is off." },
     ],
   },
+  // Video ControlNet: what to follow and how hard, then Advanced. The graph
+  // under Advanced (js/shared/video_control_graph.mjs) owns the hidden
+  // `curve` widget: the strength over the video's time.
+  AUSBOSS_NODES_VideoControlNet: {
+    minWidth: 380, first: true, hide: ["curve"], socketless: ["curve"],
+    rows: [
+      { widget: "guide_by", label: "Guide by", kind: "segment" },
+      { widget: "strength", label: "Strength", kind: "segment" },
+      { widget: "custom_strength", label: "Value", step: 0.05, decimals: 2, when: (values) => values.strength === "custom" },
+      { widget: "pose_of", label: "Pose for", kind: "select", when: (values) => values.guide_by === "pose", title: "Whose moves to guide. For a person swap, pick the person being replaced: only their part of the picture is redrawn, the rest is kept from your clip." },
+      { group: "advanced", label: "Advanced" },
+      { panel: videoControlGraph, height: GRAPH_HEIGHT, when: (values, node) => Boolean(node?.properties?.ausboss_show_advanced) && values.guide_by !== "off" },
+      { widget: "guide_steps", label: "Guides for", suffix: "%", group: "advanced", title: "Guides the first part of the steps only, where the moves are decided. 40% keeps the timing and leaves the new person's look free." },
+      { widget: "face_points", label: "Face points", group: "advanced", when: (values) => values.guide_by === "pose" },
+      { widget: "hands", label: "Hands", group: "advanced", when: (values) => values.guide_by === "pose" },
+      { widget: "pose_every", label: "Pose every", suffix: "fr", group: "advanced", when: (values) => values.guide_by === "pose", title: "Finds the pose on every Nth frame and moves the figure smoothly in between. 2 takes about half the time." },
+      { widget: "pose_model", label: "Pose model", kind: "select", group: "advanced", when: (values) => values.guide_by === "pose" },
+    ],
+  },
   // Film Grain, Cut Out and Keep Detail show their result: the card sits
   // above the preview panel (js/input_preview), which owns the hidden
   // preview switch.
@@ -642,6 +673,15 @@ const CARDS = {
       { widget: "clear_haze", label: "Clear haze", group: "advanced" },
       { widget: "solid_above", label: "Solid above", group: "advanced" },
       { widget: "smooth_frames", label: "Smooth video", suffix: "fr", group: "advanced" },
+    ],
+  },
+  AUSBOSS_NODES_FollowVideoLatent: {
+    minWidth: 400, first: true,
+    rows: [
+      // Five choices on one pill on purpose: custom sits beside the levels
+      // it replaces and brings the strength row in under them.
+      { widget: "follow", label: "Follow", kind: "segment" },
+      { widget: "strength", label: "Strength", step: 0.001, decimals: 3, when: (v) => v.follow === "custom" },
     ],
   },
   AUSBOSS_NODES_KeepDetail: {

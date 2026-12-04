@@ -94,7 +94,7 @@ class SwapAppearanceTests(unittest.TestCase):
         audio = {'sample_rate': 16000, 'waveform': torch.zeros((1, 1, 16000))}
         for keep in (False, True):
             result = AusBossH3PromptWriter().write(SCRIPT, 12, picture_1=picture, video=video, video_sound=audio, video_job='swap the person', clip_sound=keep, sound='footsteps synchronized with the walk and quiet rooftop ambience')
-            self.assertEqual(len(result), 14)
+            self.assertEqual(len(result), 15)  # the 14 before, then who_goes
             self.assertIs(result[1], picture)
             self.assertIs(result[5], video)
             self.assertIsNone(result[6])
