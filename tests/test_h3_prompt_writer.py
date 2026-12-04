@@ -1234,7 +1234,7 @@ class VideoJobTests(unittest.TestCase):
                          video_job="swap the person")
         self.assertEqual(two[14], "")  # one person is followed; with two going, nothing is handed on
 
-    def test_an_empty_swap_box_describes_the_new_person_clothes_too(self):
+    def test_a_swap_describes_the_new_person_clothes_too(self):
         # With nothing typed, nobody names the new clothes, and H3 went back to the old outfit (the dance, v4,
         # 2026-12-01). So an empty box asks for the clothes too; a typed who-goes keeps the hair-and-face question.
         from nodes._h3_cast_helpers import DESCRIBE_PERSON, DESCRIBE_PERSON_ALL, DESCRIBE_WHO_GOES
@@ -1250,13 +1250,16 @@ class VideoJobTests(unittest.TestCase):
             asked_empty = list(calls)
             calls.clear()
             typed = node.write("Replace the dancer with @1.", 6, **swap)[0]
+            asked_typed = list(calls)
         finally:
             writer.model_asker = real
         self.assertEqual(asked_empty, [DESCRIBE_WHO_GOES, DESCRIBE_PERSON_ALL])
         self.assertIn("the dancing woman in the green hoodie", empty)
         self.assertIn("wearing a white shirt under a grey cardigan", empty)
-        self.assertEqual(calls, [DESCRIBE_PERSON])
-        self.assertNotIn("cardigan", typed)
+        # A typed who-goes names the old person's clothes, not the new ones: with hair and face only, each piece
+        # after a cut picked its own outfit (58 s party clip, 2026-12-04). So it asks for the clothes too.
+        self.assertEqual(asked_typed, [DESCRIBE_PERSON_ALL])
+        self.assertIn("cardigan", typed)
 
     def test_a_plain_swap_sentence_names_only_who_goes(self):
         for script, who in (

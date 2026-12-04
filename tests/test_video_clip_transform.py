@@ -273,6 +273,15 @@ class VideoClipNodeTests(unittest.TestCase):
         self.assertEqual(out[3], 24)
         self.assertAlmostEqual(out[7], 1.0)
 
+    def test_a_linked_loader_gets_the_trim_this_loader_really_loaded(self):
+        # Fixed frames, max seconds and frame snapping cut the clip after the shared window was read, so a second
+        # loader fed clip_settings loaded the whole clip back.
+        for trim in (dict(max_seconds=1.0), dict(fixed_frames=6), dict(frame_snap="4n+1")):
+            first = self.run_node(**trim)
+            linked = self.run_node(clip_settings=first[10])
+            self.assertEqual(linked[3], first[3], trim)
+            self.assertEqual(first[11], first[3], trim)
+
     def test_fixed_frames_wins_over_the_length_limits(self):
         self.assertEqual(self.run_node(fixed_frames=6, min_seconds=1.0)[3], 6)
 

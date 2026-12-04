@@ -186,7 +186,10 @@ def _reference_person(person, pick):
     there. Kept while the same frames come in, so a loop asks for it once."""
     frames = person[..., :3]
     count = int(frames.shape[0])
-    key = (tuple(frames.shape), pick, float(frames[:: max(1, count // 8), ::16, ::16].sum()))
+    # A hash of the pixels, not their sum: an all-red and an all-blue frame of one size summed the same and got the
+    # first clip's person back for the second clip.
+    sample = frames[:: max(1, count // 8), ::8, ::8].contiguous().cpu().float().numpy().tobytes()
+    key = (tuple(frames.shape), pick, hashlib.sha1(sample).hexdigest())
     if key in _REFERENCES:
         return _REFERENCES[key]
     picked = pose_frame_indices(count, REFERENCE_EVERY)

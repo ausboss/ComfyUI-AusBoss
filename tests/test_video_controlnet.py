@@ -1225,5 +1225,28 @@ class Node(unittest.TestCase):
         self.assertNotIn("step", vars(FakeModelPatch.model))
 
 
+class ReferenceCache(unittest.TestCase):
+    def test_a_new_clip_of_the_same_size_finds_its_own_person(self):
+        # An all-red then an all-blue clip of one size summed the same, and the second got the first clip's crop.
+        vc._REFERENCES.clear()
+        reads = []
+        saved = vc._people_boxes, vc.pick_start, vc.person_crop
+        vc._people_boxes = lambda frames: reads.append(frames.clone()) or [[{"x": 0, "y": 0, "width": 4, "height": 4}]]
+        vc.pick_start = lambda boxes, pick: (0, boxes[0][0])
+        vc.person_crop = lambda picture, box: picture
+        try:
+            red, blue = torch.zeros(4, 16, 16, 3), torch.zeros(4, 16, 16, 3)
+            red[..., 0], blue[..., 2] = 1.0, 1.0
+            first = vc._reference_person(red, "biggest")
+            second = vc._reference_person(blue, "biggest")
+            again = vc._reference_person(blue, "biggest")
+        finally:
+            vc._people_boxes, vc.pick_start, vc.person_crop = saved
+        self.assertEqual(len(reads), 2)
+        self.assertNotEqual(first.getpixel((0, 0)), second.getpixel((0, 0)))
+        self.assertIs(again, second)
+
+
 if __name__ == "__main__":
     unittest.main()
+

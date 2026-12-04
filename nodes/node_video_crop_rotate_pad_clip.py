@@ -380,6 +380,7 @@ class AusBossVideoCropRotatePadClip:
             path, start_seconds, end_seconds, max_frames, start_frame, end_frame, frame_load_cap, last_seconds
         )
         fixed_frames = int(fixed_frames)
+        limited = not fixed_frames and (float(min_seconds or 0) > 0 or float(max_seconds or 0) > 0)
         if not 0 <= fixed_frames <= 100000:
             raise ValueError("Fixed frames must be between 0 and 100000.")
         if fixed_frames:
@@ -406,11 +407,17 @@ class AusBossVideoCropRotatePadClip:
                 "frames with max_frames or fixed_frames."
             ),
         )
+        decoded = int(frames.shape[0])
         if fixed_frames and int(frames.shape[0]) != fixed_frames:
             raise ValueError("The source did not decode enough frames for Fixed frames. Reduce the requested length.")
         keep = fixed_frames or snap_frame_count(int(frames.shape[0]), frame_snap)
         if keep < frames.shape[0]:
             frames = frames[:keep]
+        # Fixed frames, the min/max limits and frame snapping move the trim after the window above was read, so the
+        # next loader gets the window this node really loaded (a wired frame_load_cap stays this node's own).
+        if not clip_settings and (fixed_frames or keep < decoded or limited):
+            window["start_seconds"] = float(start_seconds)
+            window["end_seconds"] = float(start_seconds) + int(frames.shape[0]) * nth / float(source_fps)
         spec = spec_from_values(**values)
         output, mask, geometry = await asyncio.to_thread(transform_tensor_batch_chunked, frames, spec)
         if resize_to_megapixels:

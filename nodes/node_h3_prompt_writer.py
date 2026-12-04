@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import sys
 
-from ._h3_cast_helpers import DESCRIBE_PERSON, DESCRIBE_PERSON_ALL, DESCRIBE_WHO_GOES, add_looks, add_who_goes, EDIT, JOBS, KEEP, KEEPS_ITS_LENGTH, PERSON, PLACE, SHEET, START, SWAP, THING, VIDEO_JOBS
+from ._h3_cast_helpers import CLIP_CLOTHES, DESCRIBE_PERSON, DESCRIBE_PERSON_ALL, DESCRIBE_WHO_GOES, add_looks, add_who_goes, EDIT, JOBS, KEEP, KEEPS_ITS_LENGTH, PERSON, PLACE, SHEET, START, SWAP, THING, VIDEO_JOBS
 from ._h3_prompt_helpers import find_beats, find_speech, split_sections, write_prompt
 from ._h3_script_helpers import CAMERAS, LOOKS, script_report
 from ._h3_swap_reader import read_swap
@@ -438,8 +438,10 @@ class AusBossH3PromptWriter:
             typed = script
             script = add_who_goes(script, jobs, lambda: model_asker(clip, video[:1])(asks.get("who", DESCRIBE_WHO_GOES), 40))
             # The model on clip writes each new person's @N looks like line from their picture, when none is typed:
-            # hair and face, plus the clothes when it also had to name who goes, since then nothing typed names them.
-            if script != typed:
+            # hair, face and clothes, unless the line keeps the clip's clothes. A typed who-goes names the old
+            # person's clothes, not the new ones, so with hair and face only each piece after a cut picked its own
+            # outfit (58 s party clip, 2026-12-04).
+            if not CLIP_CLOTHES.search(typed or ""):
                 look, longest = asks.get("full", DESCRIBE_PERSON_ALL), 90
             else:
                 look, longest = asks.get("describe", DESCRIBE_PERSON), 60
