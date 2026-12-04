@@ -19,6 +19,10 @@ The node shows only the sockets you are using, so its face stays small.
   **keeps_clip_sound** and **who_goes** a video. **prompt**, **frames**, **width** and
   **height** are always there.
 - A socket with a wire on it always shows.
+- In the Nodes 2.0 look on ComfyUI frontend 1.61.10 or newer, every socket
+  shows all the time. That frontend places each wire by its socket's place
+  in the list, so a hidden socket would move the wires under it off their
+  dots. The classic look still shows only the sockets in use.
 - The picture chips under the words work the same way: a chip shows for each
   picture or video you plugged in. If its loader is turned off, the chip
   turns faint and says **off**.

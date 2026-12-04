@@ -9,7 +9,7 @@
 //              Empty means the built-in wording.
 import { api } from "../../../scripts/api.js";
 import { app } from "../../../scripts/app.js";
-import { SHOW_ALL } from "./h3_sockets.mjs";
+import { SHOW_ALL, rowsCanHide } from "./h3_sockets.mjs";
 import { LONGEST_ASK, editedAsks, readAsks, wordingWarning, writeAsks } from "./h3_writer_gear_math.mjs";
 import { showToast } from "./index.mjs";
 import { gearIconSvg, openSettingsMenu, closeSettingsMenu } from "./settings_menu.mjs";
@@ -187,7 +187,9 @@ export function writerGear(node, card) {
       { section: "Display (this browser)" },
       {
         key: "sockets", label: "Sockets", type: "choice", options: ["in use", "all"], default: "in use", persist: false,
-        hint: "In use shows the sockets you use and the next free picture.",
+        hint: rowsCanHide({ nodes2: globalThis.LiteGraph?.vueNodesMode === true, version: globalThis.__COMFYUI_FRONTEND_VERSION__ })
+          ? "In use shows the sockets you use and the next free picture."
+          : "Nodes 2.0 on this ComfyUI shows every socket. In use works in the classic look.",
       },
       { section: "What the model on clip is asked (saved in this node)" },
       ...ASKS.map((ask) => ({
