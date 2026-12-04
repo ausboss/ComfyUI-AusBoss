@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.31.0 - 2026-12-04
 
 - **New node: Video Pieces 🆎.** It plans a long clip as pieces for a video
   model that makes only a few seconds at a time. A loop makes one piece each
