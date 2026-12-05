@@ -8,18 +8,28 @@
 //   classic    a hidden socket gets a position of its own, which takes it
 //              out of the stacked rows, and draws nothing.
 //   Nodes 2.0  one style rule hides the socket's row by its data-slot-key.
+//              From frontend 1.61.10 Nodes 2.0 places every socket by its
+//              number and a hidden row would move the wires off their
+//              dots, so there every socket shows in Nodes 2.0.
 //
 // If either lever is missing in the running frontend, every socket shows,
 // as it always did.
 import { app } from "../../../scripts/app.js";
 import { chainCallback } from "../shared/index.mjs";
 import { lookupLink } from "../shared/graph_links.mjs";
-import { SHOW_ALL, dropTarget, hiddenRowsRule, setSocketHidden, socketsToShow } from "../shared/h3_sockets.mjs";
+import {
+  SHOW_ALL, dropTarget, hiddenRowsRule, nodes2HidesRows, onLookSwitch, rowsCanHide, setSocketHidden, socketsToShow,
+} from "../shared/h3_sockets.mjs";
 
 const NODE_CLASS = "AUSBOSS_NODES_H3PromptWriter";
 const STYLE_ID = "ausboss-h3-sockets";
 
 const showAll = () => Boolean(app.extensionManager?.setting?.get?.(SHOW_ALL));
+const frontendVersion = () => globalThis.__COMFYUI_FRONTEND_VERSION__;
+// Every socket shows by the setting, or where the node is drawn now cannot
+// leave a row out.
+const everySocket = () => showAll()
+  || !rowsCanHide({ nodes2: globalThis.LiteGraph?.vueNodesMode === true, version: frontendVersion() });
 
 let warned = false;
 // Nothing here may stop a node from loading: on a throw the sockets show.
@@ -68,7 +78,7 @@ export function applySockets(node) {
   const show = socketsToShow({
     wiredInputs: plainInputs(node).filter((slot) => slot.link != null).map((slot) => slot.name),
     wiredOutputs: node.outputs.filter(outputWired).map((slot) => slot.name),
-    showAll: showAll(),
+    showAll: everySocket(),
     inputNames: plainInputs(node).map((slot) => slot.name),
     outputNames: node.outputs.map((slot) => slot.name),
   });
@@ -82,12 +92,14 @@ export function applySockets(node) {
     const hide = !show.outputs.has(slot.name);
     if (setSocketHidden(slot, hide) && hide) hiddenKeys.push(`out-${index}`);
   });
-  // When the hidden rows change, the nudge flips, so Nodes 2.0 measures the
-  // sockets again and every wire ends on its dot.
-  const hiddenNow = hiddenKeys.join(",");
+  // Nodes 2.0 hides rows only on a frontend that finds the dots on the page.
+  // When the hidden rows change, the nudge flips, so it measures the sockets
+  // again and every wire ends on its dot.
+  const rowKeys = nodes2HidesRows(frontendVersion()) ? hiddenKeys : [];
+  const hiddenNow = rowKeys.join(",");
   if (node._ausbossHiddenRows !== undefined && node._ausbossHiddenRows !== hiddenNow) node._ausbossNudge = !node._ausbossNudge;
   node._ausbossHiddenRows = hiddenNow;
-  node._ausbossSocketRule = hiddenRowsRule(node.id, hiddenKeys, Boolean(node._ausbossNudge));
+  node._ausbossSocketRule = hiddenRowsRule(node.id, rowKeys, Boolean(node._ausbossNudge));
   writeStyleRules();
 
   // The node gets a row taller or shorter with its sockets, so the panel
@@ -135,6 +147,11 @@ app.registerExtension({
       onChange: safely(() => writerNodes().forEach((node) => { applySockets(node); node.__ausbossCard?.refresh?.(); })),
     },
   ],
+  // On a newer frontend the classic look leaves out rows that Nodes 2.0
+  // shows, so a switch of look runs the rule again for every writer.
+  setup() {
+    onLookSwitch(globalThis.LiteGraph, safely(() => writerNodes().forEach((node) => applySockets(node))));
+  },
   beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData.name !== NODE_CLASS) return;
     const proto = nodeType.prototype;

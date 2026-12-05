@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { INPUT_NAMES, OUTPUT_NAMES, SHOW_ALL, chipsToShow, dropTarget, hiddenRowsRule, setSocketHidden, socketsToShow } from '../js/shared/h3_sockets.mjs';
+import {
+  INPUT_NAMES, OUTPUT_NAMES, SHOW_ALL, chipsToShow, dropTarget, hiddenRowsRule, nodes2HidesRows, onLookSwitch, rowsCanHide,
+  setSocketHidden, socketsToShow,
+} from '../js/shared/h3_sockets.mjs';
 
 const BASE_IN = ['clip', 'picture_1', 'video', 'voice', 'song'];
 const BASE_OUT = ['prompt', 'frames', 'width', 'height'];
@@ -193,4 +196,70 @@ test('a socket the rule does not know is always shown', () => {
   const { inputs, outputs } = socketsToShow({ inputNames: [...INPUT_NAMES, 'new_input'], outputNames: [...OUTPUT_NAMES, 'new_output'] });
   assert.ok(inputs.has('new_input'));
   assert.ok(outputs.has('new_output'));
+});
+
+// Nodes 2.0 up to frontend 1.61.9 found each socket's dot on the page; from
+// 1.61.10 it places every socket by its number in the list.
+test('Nodes 2.0 leaves out rows on a frontend that finds each dot on the page', () => {
+  for (const version of ['1.53.6', '1.58.5', '1.59.15', '1.60.3', '1.61.9']) assert.equal(nodes2HidesRows(version), true, version);
+});
+
+test('Nodes 2.0 shows every row from frontend 1.61.10, which places each socket by its number', () => {
+  for (const version of ['1.61.10', '1.61.13', '1.62.0', '1.100.2', '2.0.0', 'v1.61.13', ' 1.61.10 ']) {
+    assert.equal(nodes2HidesRows(version), false, version);
+  }
+});
+
+test('a frontend that names no version shows every row in Nodes 2.0', () => {
+  for (const version of [undefined, null, '', 'dev', '1.61']) assert.equal(nodes2HidesRows(version), false, String(version));
+});
+
+test('the classic look always leaves out the rows not in use, and Nodes 2.0 follows its frontend', () => {
+  assert.equal(rowsCanHide(), true);
+  assert.equal(rowsCanHide({ nodes2: false }), true);
+  assert.equal(rowsCanHide({ nodes2: false, version: '1.61.13' }), true);
+  assert.equal(rowsCanHide({ nodes2: true, version: '1.60.3' }), true);
+  assert.equal(rowsCanHide({ nodes2: true, version: '1.61.13' }), false);
+});
+
+test('a switch of look runs once, after the frontend is done setting the flag', async () => {
+  const liteGraph = { vueNodesMode: false };
+  let runs = 0;
+  assert.equal(onLookSwitch(liteGraph, () => { runs += 1; }), true);
+  liteGraph.vueNodesMode = false;
+  await Promise.resolve();
+  assert.equal(runs, 0, 'the same look again is no switch');
+  liteGraph.vueNodesMode = true;
+  assert.equal(liteGraph.vueNodesMode, true, 'the flag reads back what was set');
+  assert.equal(runs, 0, 'the run waits for the rest of the frontend\'s own switch');
+  await Promise.resolve();
+  assert.equal(runs, 1);
+  liteGraph.vueNodesMode = false;
+  await Promise.resolve();
+  assert.equal(runs, 2);
+  assert.equal(Object.keys(liteGraph).includes('vueNodesMode'), true, 'the flag is still listed on the object');
+});
+
+test('a flag another script already watches keeps its own getter and setter', async () => {
+  let stored = false;
+  let sets = 0;
+  const liteGraph = {};
+  Object.defineProperty(liteGraph, 'vueNodesMode', { configurable: true, enumerable: true, get: () => stored, set: (value) => { sets += 1; stored = value; } });
+  let runs = 0;
+  assert.equal(onLookSwitch(liteGraph, () => { runs += 1; }), true);
+  liteGraph.vueNodesMode = true;
+  await Promise.resolve();
+  assert.deepEqual({ stored, sets, runs, read: liteGraph.vueNodesMode }, { stored: true, sets: 1, runs: 1, read: true });
+});
+
+test('a flag that cannot be watched is left exactly as it was', () => {
+  const fixed = Object.defineProperty({}, 'vueNodesMode', { value: false, writable: true, configurable: false });
+  assert.equal(onLookSwitch(fixed, () => {}), false);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(fixed, 'vueNodesMode'), { value: false, writable: true, enumerable: false, configurable: false });
+  const readOnly = Object.defineProperty({}, 'vueNodesMode', { configurable: true, get: () => true });
+  assert.equal(onLookSwitch(readOnly, () => {}), false, 'a flag with no setter');
+  const frozen = Object.defineProperty({}, 'vueNodesMode', { value: true, writable: false, configurable: true });
+  assert.equal(onLookSwitch(frozen, () => {}), false, 'a flag nobody can set');
+  assert.equal(onLookSwitch({}, () => {}), false, 'no flag to watch');
+  assert.equal(onLookSwitch(undefined, () => {}), false);
 });
