@@ -104,9 +104,10 @@ await evalJs(`(() => {
           if (Math.abs(off) > 2) problems.push("a wire on " + (side === "in" ? "input " : "output ") + slot.name + " ends " + Math.abs(off) + " px " + (off > 0 ? "under" : "over") + " its dot");
         }
       }
-      // The face fits the node: rows that show with no room made for them
-      // hang out under the node's edge, where the canvas does not know them.
-      const face = document.querySelector('[data-node-id="' + node.id + '"]')?.getBoundingClientRect();
+      // Where every socket shows, the face fits the node: rows that show
+      // with no room made for them hang out under the node's edge, where
+      // the canvas does not know them.
+      const face = window.__h3.everyRow ? document.querySelector('[data-node-id="' + node.id + '"]')?.getBoundingClientRect() : null;
       const over = face ? Math.round(face.height / ds.scale - node.size[1] - LG.NODE_TITLE_HEIGHT) : 0;
       if (over > 4) problems.push("the face is " + over + " px taller than the node");
       return { inputs: seenIn.map(({ slot }) => slot.name), outputs: seenOut.map(({ slot }) => slot.name), problems };
@@ -142,9 +143,12 @@ await evalJs(`(() => {
   const add = (type, x, y) => { const node = LG.createNode(type); node.pos = [x, y]; app.graph.add(node); return node; };
   const input = (node, name) => node.inputs.findIndex((slot) => slot.name === name);
   const output = (node, name) => node.outputs.findIndex((slot) => slot.name === name);
-  window.__h3 = { wait, vueOn, everyNode, writers, shown, wired, read, fresh, add, input, output, node: null, sources: {} };
+  window.__h3 = { wait, vueOn, everyNode, writers, shown, wired, read, fresh, add, input, output, node: null, sources: {}, everyRow: false };
   return true;
 })()`);
+// The face check is for a Nodes 2.0 that shows every socket: there the node
+// has to make room for rows it would leave out in the classic look.
+await evalJs(`window.__h3.everyRow = ${!rowsCanHide({ nodes2: true, version: frontend })}`);
 
 let failed = 0;
 const sorted = (names) => [...names].sort();
