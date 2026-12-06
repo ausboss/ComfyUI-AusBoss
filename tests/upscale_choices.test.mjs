@@ -36,7 +36,7 @@ test("an entry's method comes from its label", () => {
 });
 
 test("each method reads only its own settings", () => {
-  assert.deepEqual(USES.seedvr2, ["vae", "seed", "color_fix"]);
+  assert.deepEqual(USES.seedvr2, ["vae", "seed", "color_fix", "video"]);
   assert.deepEqual(USES.kandinsky, ["vae", "creativity"]);
   assert.deepEqual(USES.classic, []);
   assert.equal(methodUses(SEEDVR2, "seed"), true);
@@ -44,7 +44,8 @@ test("each method reads only its own settings", () => {
   assert.equal(methodUses(KANDINSKY, "creativity"), true);
   assert.equal(methodUses(KANDINSKY, "seed"), false, "Kandinsky SR adds no noise");
   assert.equal(methodUses(KANDINSKY, "color_fix"), false);
-  for (const name of ["vae", "seed", "creativity", "color_fix"]) assert.equal(methodUses(MODEL, name), false, name);
+  for (const name of ["vae", "seed", "creativity", "color_fix", "video"]) assert.equal(methodUses(MODEL, name), false, name);
+  assert.equal(methodUses(KANDINSKY, "video"), false);
   assert.equal(methodUses("(no upscaler installed)", "vae"), false);
 });
 

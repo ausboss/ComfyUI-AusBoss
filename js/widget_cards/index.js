@@ -697,6 +697,7 @@ const CARDS = {
       { widget: "creativity", label: "Creativity", when: upscaleUses("creativity") },
       { widget: "seed", label: "Seed", when: upscaleUses("seed") },
       { widget: "color_fix", label: "Colour fix", when: upscaleUses("color_fix") },
+      { widget: "video", label: "Video", when: upscaleUses("video") },
     ],
   },
   AUSBOSS_NODES_FollowVideoLatent: {

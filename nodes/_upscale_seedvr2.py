@@ -4,6 +4,12 @@ The same chain the released SeedVR2 boxes in AusBoss workflows wire by
 hand: the picture is brought to SeedVR2's working size, cleaned up in one
 step, its colours set back to the picture's, and then brought to the exact
 size asked for. Nothing of ComfyUI's nodes is copied; they are called.
+
+A clip (``video=True``) goes through the same chain as one video, the way
+SeedVR2 was trained: its frames are encoded together, sampled in pieces of
+time that fit the card (ComfyUI's Split / Merge SeedVR2 Latents, which blend
+the pieces where they meet), and decoded together, so detail holds still
+from frame to frame instead of being guessed again for every frame.
 """
 
 from __future__ import annotations
@@ -18,6 +24,11 @@ from ._upscale_classic import rgb
 from .node_tiled_upscale import _core_nodes
 
 TILES = {"tile_size": 512, "overlap": 128, "temporal_size": 4096, "temporal_overlap": 8}
+# A clip: the VAE works through 64 frames at a time, as ComfyUI's own SeedVR2
+# video template does, and the sampled pieces of time share 2 latent frames
+# (8 frames of the clip), blended where they meet.
+CLIP_TILES = {**TILES, "temporal_size": 64}
+CLIP_OVERLAP = 2
 SAMPLER = {"steps": 1, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}
 NEEDS_CORE = (
     "Upscale could not find ComfyUI's SeedVR2 nodes ({missing}). "
@@ -41,8 +52,9 @@ def release() -> None:
     _cache.clear()
 
 
-def _chain() -> dict:
-    """ComfyUI's nodes the chain calls, each named once so the contract test sees it."""
+def _chain(video: bool = False) -> dict:
+    """ComfyUI's nodes the chain calls, each named once so the contract test sees it.
+    The two that split and join a clip's time are needed only for a clip."""
     core = _core_nodes()
     found = {
         "UNETLoader": core.get("UNETLoader"),
@@ -53,8 +65,11 @@ def _chain() -> dict:
         "KSampler": core.get("KSampler"),
         "VAEDecodeTiled": core.get("VAEDecodeTiled"),
         "SeedVR2PostProcessing": core.get("SeedVR2PostProcessing"),
+        "SeedVR2TemporalChunk": core.get("SeedVR2TemporalChunk"),
+        "SeedVR2TemporalMerge": core.get("SeedVR2TemporalMerge"),
     }
-    missing = [name for name, node in found.items() if node is None]
+    clip_only = ("SeedVR2TemporalChunk", "SeedVR2TemporalMerge")
+    missing = [name for name, node in found.items() if node is None and (video or name not in clip_only)]
     if missing:
         raise RuntimeError(NEEDS_CORE.format(missing=", ".join(missing)))
     return found
@@ -70,21 +85,53 @@ def _models(core: dict, filename: str, vae: str):
     return _cache["model"], _cache["vae"]
 
 
+def _sample(core: dict, model, latent: dict, seed: int) -> dict:
+    positive, negative = call(core["SeedVR2Conditioning"], "execute", model=model, vae_conditioning=latent)[:2]
+    return call(core["KSampler"], "sample", model=model, seed=int(seed), positive=positive, negative=negative,
+                latent_image=latent, **SAMPLER)[0]
+
+
+def _sample_clip(core: dict, model, latent: dict, seed: int) -> dict:
+    """Sample a clip's latent in pieces of time that fit the card, then join them."""
+    pieces, overlap = call(core["SeedVR2TemporalChunk"], "execute", latent=latent, temporal_overlap=CLIP_OVERLAP,
+                           chunking_mode={"chunking_mode": "auto"})[:2]
+    mm = _mm()
+    sampled = []
+    for piece in pieces:
+        if mm:
+            mm.throw_exception_if_processing_interrupted()
+        sampled.append(_sample(core, model, piece, seed))
+    if len(sampled) == 1:
+        return sampled[0]
+    return call(core["SeedVR2TemporalMerge"], "execute", latents=sampled, temporal_overlap=[int(overlap)])[0]
+
+
+def _mm():
+    try:
+        import comfy.model_management as mm
+    except ImportError:
+        return None
+    return mm
+
+
 def run_seedvr2(image: torch.Tensor, filename: str, height: int, width: int, *, vae: str, seed: int,
-                color_fix: str = "lab", **_) -> torch.Tensor:
-    """Clean up and enlarge ``image`` with SeedVR2 to exactly height x width."""
-    core = _chain()
+                color_fix: str = "lab", video: bool = False, **_) -> torch.Tensor:
+    """Clean up and enlarge ``image`` with SeedVR2 to exactly height x width.
+    With ``video`` the batch is one clip's frames, worked on together."""
+    core = _chain(video)
     model, loaded_vae = _models(core, filename, vae)
     work_h, work_w = methods.seedvr2_work_size(height, width)
+    tiles = CLIP_TILES if video else TILES
     resized = resample_batch(rgb(image), work_w, work_h, "lanczos").clamp(0.0, 1.0)
     prepared = call(core["SeedVR2Preprocess"], "execute", resized_images=resized)[0]
-    latent = call(core["VAEEncodeTiled"], "encode", vae=loaded_vae, pixels=prepared, **TILES)[0]
-    positive, negative = call(core["SeedVR2Conditioning"], "execute", model=model, vae_conditioning=latent)[:2]
-    sampled = call(core["KSampler"], "sample", model=model, seed=int(seed), positive=positive, negative=negative,
-                   latent_image=latent, **SAMPLER)[0]
-    decoded = call(core["VAEDecodeTiled"], "decode", vae=loaded_vae, samples=sampled, **TILES)[0]
+    latent = call(core["VAEEncodeTiled"], "encode", vae=loaded_vae, pixels=prepared, **tiles)[0]
+    del prepared
+    sampled = _sample_clip(core, model, latent, seed) if video else _sample(core, model, latent, seed)
+    del latent
+    decoded = call(core["VAEDecodeTiled"], "decode", vae=loaded_vae, samples=sampled, **tiles)[0]
     fixed = call(core["SeedVR2PostProcessing"], "execute", images=decoded, original_resized_images=resized,
                  color_correction_method=color_fix)[0]
+    del decoded
     return resample_batch(rgb(fixed), width, height, "lanczos").clamp(0.0, 1.0)
 
 

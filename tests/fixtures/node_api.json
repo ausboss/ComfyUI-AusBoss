@@ -1421,6 +1421,32 @@
       ]
     ]
   },
+  "AUSBOSS_NODES_Upscale": {
+    "required": [
+      "image",
+      "upscaler",
+      "scale",
+      "vae",
+      "creativity",
+      "seed",
+      "color_fix"
+    ],
+    "optional": [
+      "compare",
+      "compare_with",
+      "video"
+    ],
+    "outputs": [
+      [
+        "IMAGE",
+        "image"
+      ],
+      [
+        "IMAGE",
+        "compare_images"
+      ]
+    ]
+  },
   "AUSBOSS_NODES_VideoControlNet": {
     "required": [
       "model",
@@ -1695,31 +1721,6 @@
       [
         "IMAGE",
         "image"
-      ]
-    ]
-  },
-  "AUSBOSS_NODES_Upscale": {
-    "required": [
-      "image",
-      "upscaler",
-      "scale",
-      "vae",
-      "creativity",
-      "seed",
-      "color_fix"
-    ],
-    "optional": [
-      "compare",
-      "compare_with"
-    ],
-    "outputs": [
-      [
-        "IMAGE",
-        "image"
-      ],
-      [
-        "IMAGE",
-        "compare_images"
       ]
     ]
   }

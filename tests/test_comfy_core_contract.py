@@ -53,6 +53,8 @@ CORE_NODES = {
     "SeedVR2Conditioning": ("execute", ["model", "vae_conditioning"]),
     "VAEDecodeTiled": ("decode", ["vae", "samples", "tile_size", "overlap", "temporal_size", "temporal_overlap"]),
     "SeedVR2PostProcessing": ("execute", ["images", "original_resized_images", "color_correction_method"]),
+    "SeedVR2TemporalChunk": ("execute", ["latent", "temporal_overlap", "chunking_mode"]),
+    "SeedVR2TemporalMerge": ("execute", ["latents", "temporal_overlap"]),
     "TextGenerate": ("execute", ["clip", "prompt", "max_length", "sampling_mode", "image", "system_prompt"]),
     "UNETLoader": ("load_unet", ["unet_name", "weight_dtype"]),
     "CLIPLoader": ("load_clip", ["clip_name", "type", "device"]),

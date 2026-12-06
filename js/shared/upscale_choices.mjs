@@ -12,7 +12,7 @@ const PREFIXES = { SeedVR2: "seedvr2", "Kandinsky SR": "kandinsky", Model: "clas
 // The settings each method reads. Kandinsky SR adds no noise, so it takes
 // no seed.
 export const USES = Object.freeze({
-  seedvr2: Object.freeze(["vae", "seed", "color_fix"]),
+  seedvr2: Object.freeze(["vae", "seed", "color_fix", "video"]),
   kandinsky: Object.freeze(["vae", "creativity"]),
   classic: Object.freeze([]),
 });

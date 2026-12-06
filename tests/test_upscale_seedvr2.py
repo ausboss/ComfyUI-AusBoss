@@ -41,6 +41,10 @@ def fake_mappings():
         "KSampler": recorder("KSampler", "sample", lambda **k: (k["latent_image"],), instance=True),
         "VAEDecodeTiled": recorder("VAEDecodeTiled", "decode", lambda **k: (k["samples"]["samples"] * 2,), instance=True),
         "SeedVR2PostProcessing": recorder("SeedVR2PostProcessing", "execute", lambda **k: Output(k["images"])),
+        "SeedVR2TemporalChunk": recorder("SeedVR2TemporalChunk", "execute", lambda **k: Output(
+            [{"samples": k["latent"]["samples"][:5]}, {"samples": k["latent"]["samples"][3:]}], k["temporal_overlap"])),
+        "SeedVR2TemporalMerge": recorder("SeedVR2TemporalMerge", "execute", lambda **k: Output(
+            {"samples": torch.cat([k["latents"][0]["samples"], k["latents"][1]["samples"][k["temporal_overlap"][0]:]])})),
     }
 
 
@@ -80,6 +84,36 @@ class SeedVR2Tests(unittest.TestCase):
         self.assertEqual(post["color_correction_method"], "wavelet")
         self.assertIs(post["original_resized_images"], work)
         self.assertEqual(tuple(out.shape), (1, 1534, 2046, 3))
+
+    def test_pictures_never_split_time(self):
+        seedvr2.run_seedvr2(torch.rand(1, 32, 32, 3), "s.safetensors", 64, 64, vae="v.safetensors", seed=0)
+        self.assertNotIn("SeedVR2TemporalChunk", [name for name, _ in CALLS])
+
+    def test_clip_is_sampled_in_pieces_and_joined(self):
+        clip = torch.rand(9, 32, 48, 3)
+        out = seedvr2.run_seedvr2(clip, "s.safetensors", 64, 96, vae="v.safetensors", seed=5, video=True)
+        names = [name for name, _ in CALLS]
+        self.assertEqual(names, [
+            "UNETLoader", "VAELoader", "SeedVR2Preprocess", "VAEEncodeTiled", "SeedVR2TemporalChunk",
+            "SeedVR2Conditioning", "KSampler", "SeedVR2Conditioning", "KSampler", "SeedVR2TemporalMerge",
+            "VAEDecodeTiled", "SeedVR2PostProcessing",
+        ])
+        calls = dict(CALLS)
+        self.assertEqual(calls["SeedVR2TemporalChunk"]["temporal_overlap"], seedvr2.CLIP_OVERLAP)
+        self.assertEqual(calls["SeedVR2TemporalChunk"]["chunking_mode"], {"chunking_mode": "auto"})
+        self.assertEqual(calls["SeedVR2TemporalMerge"]["temporal_overlap"], [seedvr2.CLIP_OVERLAP])
+        for name in ("VAEEncodeTiled", "VAEDecodeTiled"):
+            self.assertEqual(calls[name]["temporal_size"], 64)
+        self.assertEqual(calls["SeedVR2Preprocess"]["resized_images"].shape[0], 9)
+        self.assertEqual(tuple(out.shape), (9, 64, 96, 3))
+
+    def test_clip_needs_the_split_and_join_nodes(self):
+        mappings = fake_mappings()
+        del mappings["SeedVR2TemporalMerge"]
+        self.pack.NODE_CLASS_MAPPINGS = mappings
+        with self.assertRaises(RuntimeError):
+            seedvr2.run_seedvr2(torch.rand(5, 8, 8, 3), "s.safetensors", 16, 16, vae="v", seed=0, video=True)
+        seedvr2.run_seedvr2(torch.rand(1, 8, 8, 3), "s.safetensors", 16, 16, vae="v", seed=0)
 
     def test_default_color_fix_is_lab(self):
         seedvr2.run_seedvr2(torch.rand(1, 32, 32, 3), "s.safetensors", 64, 64, vae="v.safetensors", seed=0)

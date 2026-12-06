@@ -4,15 +4,19 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
-- **New node: Upscale 🆎.** One node enlarges a picture with the upscaler
-  you pick: SeedVR2, Kandinsky SR, or an upscale model such as
+- **New node: Upscale 🆎.** One node enlarges a picture or a video with the
+  upscaler you pick: SeedVR2, Kandinsky SR, or an upscale model such as
   4x-UltraSharp. Open Compare to try several on the same picture. Each one
   gets a tab, and each tab shows its result on its own, wiped against your
   picture, or side by side, with a click for full size. The tab you leave
   picked is what the node puts out. With Compare closed only the picked
   upscaler runs and nothing extra is saved, so it costs a slow computer
   nothing more. Kandinsky ImageSR 2.0 runs in the pack itself, at x1, x2 or
-  x4, with no other pack to install. The ? page says which files to get.
+  x4, with no other pack to install. For a video, SeedVR2 with **Video** on
+  works on the frames together, so the detail holds still from frame to
+  frame. The ? page says which files to get.
+- **New example: Upscale Video.** Load a video, and it comes out larger and
+  sharper with its sound, through Upscale 🆎 and SeedVR2.
 
 ## 2.31.0 - 2026-12-04
 

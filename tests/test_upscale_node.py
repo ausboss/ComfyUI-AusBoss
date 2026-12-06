@@ -116,7 +116,8 @@ class NodeTests(unittest.TestCase):
     def test_inputs_in_spec_order(self):
         types_ = node_upscale.AusBossUpscale.INPUT_TYPES()
         self.assertEqual(list(types_["required"]), ["image", "upscaler", "scale", "vae", "creativity", "seed", "color_fix"])
-        self.assertEqual(list(types_["optional"]), ["compare", "compare_with"])
+        self.assertEqual(list(types_["optional"]), ["compare", "compare_with", "video"])
+        self.assertIs(types_["optional"]["video"][1]["default"], False)
         self.assertEqual(node_upscale.AusBossUpscale.RETURN_TYPES, ("IMAGE", "IMAGE"))
         self.assertEqual(node_upscale.AusBossUpscale.RETURN_NAMES, ("image", "compare_images"))
         self.assertEqual(types_["required"]["color_fix"][1]["default"], "lab")
@@ -135,9 +136,26 @@ class NodeTests(unittest.TestCase):
         self.run_node(upscaler=SEEDVR)
         _, filename, _, settings = CALLS[0]
         self.assertEqual(filename, "seedvr2_3b.safetensors")
-        self.assertEqual(settings, {"vae": "seedvr2_vae.safetensors", "seed": 3, "color_fix": "lab"})
+        self.assertEqual(settings, {"vae": "seedvr2_vae.safetensors", "seed": 3, "color_fix": "lab", "video": False})
         CALLS.clear()
         self.run_node(upscaler=MODEL)
+        self.assertEqual(CALLS[0][3], {})
+
+    def test_video_hands_seedvr2_the_whole_clip(self):
+        clip = torch.rand(9, 40, 60, 3)
+        image, _ = self.run_node(image=clip, upscaler=SEEDVR, video=True)["result"]
+        self.assertEqual(len(CALLS), 1)
+        self.assertEqual(CALLS[0][2], (9, 40, 60, 3))
+        self.assertIs(CALLS[0][3]["video"], True)
+        self.assertEqual(tuple(image.shape), (9, 80, 120, 3))
+
+    def test_pictures_go_one_by_one(self):
+        self.run_node(image=torch.rand(3, 40, 60, 3), upscaler=SEEDVR, video=False)
+        self.assertEqual([c[2] for c in CALLS], [(1, 40, 60, 3)] * 3)
+
+    def test_video_changes_nothing_for_a_model(self):
+        self.run_node(image=torch.rand(3, 40, 60, 3), upscaler=MODEL, video=True)
+        self.assertEqual([c[2] for c in CALLS], [(1, 40, 60, 3)] * 3)
         self.assertEqual(CALLS[0][3], {})
 
     def test_compare_gives_each_method_its_own_vae(self):

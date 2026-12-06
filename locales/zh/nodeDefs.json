@@ -2452,6 +2452,9 @@
       },
       "compare_with": {
         "name": "对比列表"
+      },
+      "video": {
+        "name": "视频"
       }
     },
     "outputs": {

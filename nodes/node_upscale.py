@@ -71,7 +71,9 @@ def _choices() -> list[str]:
 
 def _settings(method: methods.Method, scale: float, values: dict) -> dict:
     """The settings one method takes, in the form its run function takes them."""
-    settings = {name: values[name] for name in ("vae", "creativity", "seed", "color_fix") if name in method.uses}
+    settings = {name: values[name] for name in ("vae", "creativity", "seed", "color_fix", "video") if name in method.uses}
+    if "video" in settings:
+        settings["video"] = bool(settings["video"])
     if "creativity" in settings:
         settings["creativity"] = int(settings["creativity"])
     if "seed" in settings:
@@ -161,6 +163,7 @@ class AusBossUpscale:
             "optional": {
                 "compare": ("BOOLEAN", {"default": False, "tooltip": "Run every ticked upscaler and show them side by side. Off, only the picked one runs."}),
                 "compare_with": ("STRING", {"default": "", "tooltip": "The ticked upscalers, saved as a list. The Compare section fills this in."}),
+                "video": ("BOOLEAN", {"default": False, "tooltip": "SeedVR2 only. On when the pictures are a video's frames: SeedVR2 works on them together, so the detail holds still from frame to frame. Off for separate pictures."}),
             },
             "hidden": {"unique_id": "UNIQUE_ID", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
@@ -189,6 +192,8 @@ class AusBossUpscale:
                  settings: dict) -> torch.Tensor:
         if method.run is None:
             raise RuntimeError(f"Upscale: {method.prefix} is not available in this version.")
+        if settings.get("video"):
+            return rgb(method.run(rgb(image), filename, height, width, **settings))
         pictures = [method.run(rgb(image[i:i + 1]), filename, height, width, **settings) for i in range(image.shape[0])]
         return torch.cat([rgb(picture) for picture in pictures], dim=0)
 
@@ -208,14 +213,14 @@ class AusBossUpscale:
         return (method, copies[0]) if len(copies) == 1 else None
 
     def upscale(self, image, upscaler, scale, vae, creativity, seed, color_fix, compare=False, compare_with="",
-                unique_id=None, extra_pnginfo=None):
+                video=False, unique_id=None, extra_pnginfo=None):
         if not isinstance(image, torch.Tensor) or image.ndim != 4:
             raise ValueError("Upscale expected a BHWC IMAGE batch.")
         image = rgb(image)
         in_h, in_w = int(image.shape[1]), int(image.shape[2])
         methods.check_size(in_h, in_w, float(scale))
         height, width = methods.plan_size(in_h, in_w, float(scale))
-        values = {"vae": vae, "creativity": creativity, "seed": seed, "color_fix": color_fix}
+        values = {"vae": vae, "creativity": creativity, "seed": seed, "color_fix": color_fix, "video": video}
         mm = _mm()
         scope = _scope(unique_id, extra_pnginfo, id(self))
 

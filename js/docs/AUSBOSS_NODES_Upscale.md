@@ -1,8 +1,11 @@
 # Upscale
 
-Makes a picture larger and sharper with the upscaler you pick: SeedVR2,
-Kandinsky SR, or an upscale model such as 4x-UltraSharp. Use it as the last
-step before Save Image.
+Makes a picture or a video larger and sharper with the upscaler you pick:
+SeedVR2, Kandinsky SR, or an upscale model such as 4x-UltraSharp. Use it as
+the last step before Save Image or Save Video.
+
+For a video, pick SeedVR2 and turn **Video** on. SeedVR2 then works on the
+frames together, so the detail holds still from frame to frame.
 
 Not sure which upscaler suits your picture? Open **Compare**, tick a few,
 and run once. Each one gets a tab, and each tab shows its result against your
@@ -41,6 +44,23 @@ Refresh the page, or press `R`, after adding a file.
 - **Seed** (`seed`): SeedVR2 only. The same seed gives the same result.
 - **Colour fix** (`color_fix`, starts at `lab`): SeedVR2 only. How its
   colours are set back to your picture's. `lab` is the most faithful.
+- **Video** (`video`, starts off): SeedVR2 only. Turn it on when the pictures
+  are a video's frames, such as from Load Video. SeedVR2 then works on the
+  frames together and the detail holds still. Leave it off for separate
+  pictures, or they would be mixed into each other.
+
+## Videos
+
+Load Video → Upscale → Save Video, with SeedVR2 picked and **Video** on.
+Wire the clip's audio and fps straight to Save Video. The Upscale Video
+example is set up this way.
+
+- **SeedVR2 with Video on** is the one made for video: one clip, cleaned up
+  as a whole, with no flicker of its own.
+- **Kandinsky SR and upscale models** work one frame at a time. They run on a
+  video too, but the fine detail they add can shimmer from frame to frame.
+- A long or large video needs a lot of memory (RAM): the whole clip is held
+  at the new size. Trim it, or lower **Scale**, if it runs out.
 
 ## Compare
 
@@ -105,3 +125,11 @@ Closing Compare drops the held results.
   as many passes as the size needs, then a lanczos resize to the exact size.
 - **Held results** are kept as 8-bit pixels in system memory, for the latest
   run of each Upscale node only.
+- **SeedVR2 with Video on** encodes the whole clip with SeedVR2's video VAE
+  (64 frames at a time), samples it in pieces of time sized to the free
+  graphics memory with ComfyUI's Split / Merge SeedVR2 Latents (2 latent
+  frames shared and blended between pieces), and decodes it whole. Measured
+  on a 4.5 s clip, 480x864 to 960x1728: about as fast as frame by frame
+  (75 s against 69 s on an RTX 5090), and the change from one frame to the
+  next beyond the clip's own motion dropped from 1.63 to 1.37 times that of
+  a plain resize.
