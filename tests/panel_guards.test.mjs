@@ -126,6 +126,7 @@ test("a panel that should follow the node's height never declares computeSize", 
     "step_preview",
     "workflow_note",
     "strength_curve",
+    "upscale",
   ]);
   // Fixed by design: a toolbar - content whose height is a constant, not a
   // viewport onto something bigger.
@@ -405,6 +406,7 @@ test("every panel root class carries border-box and an overflow clip", () => {
     run_timer: ".ausboss-timer{",
     workflow_switches: ".ausboss-ws{",
     strength_curve: ".ausboss-curve{",
+    upscale: ".ausboss-upscale{",
   };
   for (const { name, source } of domWidgetEntries()) {
     const marker = roots[name];

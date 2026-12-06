@@ -23,6 +23,7 @@ Most of them are for image and video work. ComfyUI's core nodes already cover th
 - **[Edit Lock](#edit-lock):** an edit changes what you asked for, and the rest of the picture stays exactly where it was. No mask needed.
 - **[Stitch Inpaint](#stitch-inpaint):** after an inpaint or outpaint, everything you didn't ask to change is your original pixels again.
 - **[Video Crop + Rotate + Pad → Clip](#video-crop--rotate--pad--clip):** trim a clip on a timeline, and pad or crop it to a new shape.
+- **[Upscale](#upscale):** make a picture or a video larger and sharper with SeedVR2, Kandinsky SR or an upscale model, and compare them on your picture in one run.
 - **[Tiled Upscale](#tiled-upscale):** upscale a picture in tiles to the megapixels you set.
 - **[Image Folder](#image-folder):** tick pictures in a folder and run the workflow on each one.
 - **[Layout Boxes](#layout-boxes):** draw boxes where things and words go in the picture, for MOSS-Image.
@@ -115,6 +116,14 @@ Pick a folder, tick the pictures you want in a thumbnail gallery, and run the wo
 Resizes to a width and height, a longest or shortest edge, a megapixel count, or a scale factor. It can fit inside the size, stretch to it, fill it and crop the rest, or pad with a color you pick. New nodes start in megapixels mode, and saved workflows keep their mode. The card shows only the controls for the chosen mode, and width and height each take their own link.
 
 An optional mask is resized the same way. It returns `image`, `mask`, `width` and `height`. Padding shows up white in the mask, and with no mask wired in, the rest of the mask is black. `divisible_by` rounds the size to a multiple, and `interpolation` picks the resize filter.
+
+### Upscale
+
+Makes a picture or a video larger and sharper with the upscaler you pick: SeedVR2, Kandinsky SR, or an upscale model such as 4x-UltraSharp. Set **Scale** from 1 to 4. For a video, pick SeedVR2 and turn **Video** on: it works on the frames together, so the detail holds still. SeedVR2 cleans up blur, noise and blocky compression, Kandinsky SR adds fine detail such as hair and fabric, and an upscale model is quick and light.
+
+Open **Compare**, tick a few upscalers and run once: each gets a tab with its result against your picture, as the result alone, a wipe between the two, or side by side. Click the picture to look at it at full size. The tab you leave picked is what the node puts out. With Compare closed, only the picked upscaler runs and nothing extra is saved, so it costs no more than that upscaler.
+
+The [help page](js/docs/AUSBOSS_NODES_Upscale.md) lists the model files and where they go. [Try the Upscale Compare example →](example_workflows/Upscale%20Compare%20%28AusBoss%29.json) [Try the Upscale Video example →](example_workflows/Upscale%20Video%20%28AusBoss%29.json)
 
 ### Tiled Upscale
 
@@ -512,6 +521,8 @@ The workflows open with their image and video loaders empty, so you load your ow
 | [Mask by Name](example_workflows/Mask%20by%20Name%20%28AusBoss%29.json) | Type what to find in a picture, and get its mask and a cut-out with a see-through background | ComfyUI's own SAM 3.1 (ComfyUI 0.20 or newer) |
 | [Mask by Touch](example_workflows/Mask%20by%20Touch%20%28AusBoss%29.json) | Click a thing in a picture, or its whole subject, and get its mask and a cut-out with hair-fine edges | ComfyUI's own SAM 3.1 and its background-removal model (ComfyUI 0.21 or newer) |
 | [Simple Video Watermark Remover](example_workflows/Simple%20Video%20Watermark%20Remover%20%28AusBoss%29.json) | Find an overlay in a clip and remove it, with a one-frame comparison branch | ComfyUI's own SAM 3.1 (ComfyUI 0.20 or newer), plus `big-lama.pt` |
+| [Upscale Compare](example_workflows/Upscale%20Compare%20%28AusBoss%29.json) | Make a picture larger with an upscale model, and compare it with SeedVR2 and Kandinsky SR in one run | `4x-UltraSharpV2.safetensors`; SeedVR2 3B and Kandinsky ImageSR 2.0 are optional |
+| [Upscale Video](example_workflows/Upscale%20Video%20%28AusBoss%29.json) | Make a video larger and sharper with SeedVR2, with its sound | `seedvr2_3b_int8_convrot.safetensors`, `seedvr2_ema_vae_fp16.safetensors` |
 | [FlashVSR Video Upscale](example_workflows/FlashVSR%20Video%20Upscale%20%28AusBoss%29.json) | Make a clip larger and sharper with one node | `flashvsr_v1.1_fp16.safetensors` |
 
 Every example uses only core nodes and this pack. Speed and memory use depend on the models, the sizes, the frame count and whatever else is using the GPU.

@@ -1,0 +1,632 @@
+{
+  "id": "b9d0558b-8677-4871-b81e-ab2058d54d3b",
+  "revision": 0,
+  "last_node_id": 5,
+  "last_link_id": 4,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "AUSBOSS_NODES_WorkflowNote",
+      "pos": [
+        0,
+        30
+      ],
+      "size": [
+        440,
+        640
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "note",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "note"
+          }
+        }
+      ],
+      "outputs": [],
+      "title": "🆎 AusBoss",
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "ver": "2.24.0",
+        "Node name for S&R": "AUSBOSS_NODES_WorkflowNote"
+      },
+      "widgets_values": [
+        "{\"v\": 1, \"title\": \"Upscale Video\", \"subtitle\": \"Make a video larger and sharper, with its sound.\", \"author\": \"AusBoss\", \"layout\": \"card\", \"accent\": \"\", \"body\": \"[▶ AusBoss on YouTube](https://www.youtube.com/@ausbossdev) · videos on these nodes and workflows\\n\\n---\\n\\n1. Load your video.\\n2. In **Upscale**, set **Scale**: how many times larger each side gets. At 1 the video keeps its size and is only cleaned up.\\n3. Press **Run**, then play the result in **Save Video**. The sound comes along.\\n\\nTo try a short piece first, drag the right end of the bar under the player in Load Video.\\n\\n**Video** stays on for a video: SeedVR2 then works on the frames together, so the detail holds still from frame to frame. SeedVR2 cleans up blur, noise and blocky compression, and keeps your colours.\\n\\n**Upscaler** also lists Kandinsky SR and any upscale model you have. Those work one frame at a time, so fine detail can shimmer. To try several on the same video, open **Compare** on the node: it runs each one on the whole video, so use a short piece.\\n\\nA long or large video needs a lot of memory (RAM). Trim it, or lower **Scale**, if it runs out.\\n\\nNeeds ComfyUI 0.28.0 or newer, and AusBoss nodes newer than 2.31.0: the nightly version until 2.32.0 is out. No other pack is needed.\", \"models\": [{\"name\": \"seedvr2_3b_int8_convrot.safetensors\", \"dir\": \"diffusion_models\", \"size\": \"3.5 GB\", \"url\": \"https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors\", \"note\": \"SeedVR2 3B by ByteDance Seed, in Comfy-Org's int8 file\"}, {\"name\": \"seedvr2_ema_vae_fp16.safetensors\", \"dir\": \"vae\", \"size\": \"501 MB\", \"url\": \"https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors\", \"note\": \"the SeedVR2 VAE\"}], \"packs\": [{\"name\": \"ComfyUI-AusBoss\", \"url\": \"https://github.com/ausboss/ComfyUI-AusBoss\", \"node\": \"AUSBOSS_NODES_Upscale\"}], \"links\": [{\"label\": \"YouTube · ausbossdev\", \"url\": \"https://www.youtube.com/@ausbossdev\"}, {\"label\": \"GitHub · ausboss\", \"url\": \"https://github.com/ausboss\"}, {\"label\": \"Civitai · AusBoss\", \"url\": \"https://civitai.com/user/AusBoss\"}, {\"label\": \"X · Zanzibased\", \"url\": \"https://x.com/Zanzibased\"}]}",
+        ""
+      ],
+      "widgets_values_named": {
+        "note": "{\"v\": 1, \"title\": \"Upscale Video\", \"subtitle\": \"Make a video larger and sharper, with its sound.\", \"author\": \"AusBoss\", \"layout\": \"card\", \"accent\": \"\", \"body\": \"[▶ AusBoss on YouTube](https://www.youtube.com/@ausbossdev) · videos on these nodes and workflows\\n\\n---\\n\\n1. Load your video.\\n2. In **Upscale**, set **Scale**: how many times larger each side gets. At 1 the video keeps its size and is only cleaned up.\\n3. Press **Run**, then play the result in **Save Video**. The sound comes along.\\n\\nTo try a short piece first, drag the right end of the bar under the player in Load Video.\\n\\n**Video** stays on for a video: SeedVR2 then works on the frames together, so the detail holds still from frame to frame. SeedVR2 cleans up blur, noise and blocky compression, and keeps your colours.\\n\\n**Upscaler** also lists Kandinsky SR and any upscale model you have. Those work one frame at a time, so fine detail can shimmer. To try several on the same video, open **Compare** on the node: it runs each one on the whole video, so use a short piece.\\n\\nA long or large video needs a lot of memory (RAM). Trim it, or lower **Scale**, if it runs out.\\n\\nNeeds ComfyUI 0.28.0 or newer, and AusBoss nodes newer than 2.31.0: the nightly version until 2.32.0 is out. No other pack is needed.\", \"models\": [{\"name\": \"seedvr2_3b_int8_convrot.safetensors\", \"dir\": \"diffusion_models\", \"size\": \"3.5 GB\", \"url\": \"https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors\", \"note\": \"SeedVR2 3B by ByteDance Seed, in Comfy-Org's int8 file\"}, {\"name\": \"seedvr2_ema_vae_fp16.safetensors\", \"dir\": \"vae\", \"size\": \"501 MB\", \"url\": \"https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors\", \"note\": \"the SeedVR2 VAE\"}], \"packs\": [{\"name\": \"ComfyUI-AusBoss\", \"url\": \"https://github.com/ausboss/ComfyUI-AusBoss\", \"node\": \"AUSBOSS_NODES_Upscale\"}], \"links\": [{\"label\": \"YouTube · ausbossdev\", \"url\": \"https://www.youtube.com/@ausbossdev\"}, {\"label\": \"GitHub · ausboss\", \"url\": \"https://github.com/ausboss\"}, {\"label\": \"Civitai · AusBoss\", \"url\": \"https://civitai.com/user/AusBoss\"}, {\"label\": \"X · Zanzibased\", \"url\": \"https://x.com/Zanzibased\"}]}",
+        "ausboss_workflow_note_panel": ""
+      },
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    },
+    {
+      "id": 2,
+      "type": "AUSBOSS_NODES_LoadVideo",
+      "pos": [
+        500,
+        80
+      ],
+      "size": [
+        420,
+        760
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "video"
+          }
+        },
+        {
+          "name": "start_seconds",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "start_seconds"
+          }
+        },
+        {
+          "name": "end_seconds",
+          "type": "FLOAT",
+          "link": null,
+          "widget": {
+            "name": "end_seconds"
+          }
+        },
+        {
+          "name": "custom_width",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "custom_width"
+          }
+        },
+        {
+          "name": "custom_height",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "custom_height"
+          }
+        },
+        {
+          "name": "every_nth",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "every_nth"
+          }
+        },
+        {
+          "name": "max_frames",
+          "type": "INT",
+          "link": null,
+          "widget": {
+            "name": "max_frames"
+          }
+        },
+        {
+          "name": "single_frame",
+          "type": "BOOLEAN",
+          "link": null,
+          "widget": {
+            "name": "single_frame"
+          }
+        },
+        {
+          "name": "upload",
+          "type": "IMAGEUPLOAD",
+          "link": null,
+          "widget": {
+            "name": "upload"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "frames",
+          "type": "IMAGE",
+          "links": [
+            1
+          ]
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": [
+            3
+          ]
+        },
+        {
+          "name": "frame_count",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "links": [
+            4
+          ]
+        },
+        {
+          "name": "width",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "height",
+          "type": "INT",
+          "links": []
+        },
+        {
+          "name": "duration",
+          "type": "FLOAT",
+          "links": []
+        },
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "links": []
+        }
+      ],
+      "title": "Load Video - Your video",
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "ver": "2.24.0",
+        "Node name for S&R": "AUSBOSS_NODES_LoadVideo",
+        "ausboss_load_video_loop": true
+      },
+      "widgets_values": {
+        "video": "",
+        "start_seconds": 0,
+        "end_seconds": 0,
+        "custom_width": 0,
+        "custom_height": 0,
+        "every_nth": 1,
+        "max_frames": 0,
+        "single_frame": false
+      },
+      "widgets_values_named": {
+        "video": "",
+        "start_seconds": 0,
+        "end_seconds": 0,
+        "custom_width": 0,
+        "custom_height": 0,
+        "every_nth": 1,
+        "max_frames": 0,
+        "single_frame": false,
+        "upload": "image",
+        "ausboss_widget_card": "",
+        "ausboss_load_video_viewer": ""
+      },
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    },
+    {
+      "id": 3,
+      "type": "AUSBOSS_NODES_Upscale",
+      "pos": [
+        980,
+        80
+      ],
+      "size": [
+        360,
+        330
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "link": 1
+        },
+        {
+          "localized_name": "upscaler",
+          "name": "upscaler",
+          "type": "COMBO",
+          "widget": {
+            "name": "upscaler"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "scale",
+          "name": "scale",
+          "type": "FLOAT",
+          "widget": {
+            "name": "scale"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "vae",
+          "name": "vae",
+          "type": "COMBO",
+          "widget": {
+            "name": "vae"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "creativity",
+          "name": "creativity",
+          "type": "INT",
+          "widget": {
+            "name": "creativity"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "seed",
+          "name": "seed",
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "color_fix",
+          "name": "color_fix",
+          "type": "COMBO",
+          "widget": {
+            "name": "color_fix"
+          },
+          "link": null
+        },
+        {
+          "localized_name": "compare",
+          "name": "compare",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "compare"
+          },
+          "link": null,
+          "shape": 7
+        },
+        {
+          "localized_name": "compare_with",
+          "name": "compare_with",
+          "type": "STRING",
+          "widget": {
+            "name": "compare_with"
+          },
+          "link": null,
+          "shape": 7
+        },
+        {
+          "localized_name": "video",
+          "name": "video",
+          "type": "BOOLEAN",
+          "widget": {
+            "name": "video"
+          },
+          "link": null,
+          "shape": 7
+        }
+      ],
+      "outputs": [
+        {
+          "localized_name": "image",
+          "name": "image",
+          "type": "IMAGE",
+          "links": [
+            2
+          ]
+        },
+        {
+          "localized_name": "compare_images",
+          "name": "compare_images",
+          "type": "IMAGE",
+          "links": null
+        }
+      ],
+      "title": "Upscale",
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "Node name for S&R": "AUSBOSS_NODES_Upscale",
+        "models": [
+          {
+            "name": "seedvr2_ema_vae_fp16.safetensors",
+            "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors",
+            "directory": "vae"
+          }
+        ]
+      },
+      "widgets_values": [
+        "SeedVR2 · seedvr2_3b_int8_convrot.safetensors",
+        2,
+        "seedvr2_ema_vae_fp16.safetensors",
+        4,
+        0,
+        "lab",
+        false,
+        "",
+        true
+      ],
+      "widgets_values_named": {
+        "upscaler": "SeedVR2 · seedvr2_3b_int8_convrot.safetensors",
+        "scale": 2,
+        "vae": "seedvr2_ema_vae_fp16.safetensors",
+        "creativity": 4,
+        "seed": 0,
+        "color_fix": "lab",
+        "compare": false,
+        "compare_with": "",
+        "video": true
+      },
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    },
+    {
+      "id": 4,
+      "type": "AUSBOSS_NODES_SaveVideo",
+      "pos": [
+        1400,
+        80
+      ],
+      "size": [
+        440,
+        640
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "frames",
+          "type": "IMAGE",
+          "link": 2
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": 3
+        },
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": null
+        },
+        {
+          "name": "fps",
+          "type": "FLOAT",
+          "link": 4
+        },
+        {
+          "name": "filename_prefix",
+          "type": "STRING",
+          "link": null,
+          "widget": {
+            "name": "filename_prefix"
+          }
+        },
+        {
+          "name": "crf",
+          "type": "INT",
+          "link": null
+        },
+        {
+          "name": "format",
+          "type": "COMBO",
+          "link": null,
+          "widget": {
+            "name": "format"
+          }
+        },
+        {
+          "name": "pingpong",
+          "type": "BOOLEAN",
+          "link": null,
+          "widget": {
+            "name": "pingpong"
+          }
+        },
+        {
+          "name": "save_metadata",
+          "type": "BOOLEAN",
+          "link": null,
+          "widget": {
+            "name": "save_metadata"
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "name": "file_path",
+          "type": "STRING",
+          "links": []
+        }
+      ],
+      "title": "Save Video",
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "ver": "2.24.0",
+        "Node name for S&R": "AUSBOSS_NODES_SaveVideo",
+        "ausboss_save_video_loop": true
+      },
+      "widgets_values": {
+        "fps": 24,
+        "filename_prefix": "upscaled_video",
+        "crf": 19,
+        "format": "mp4 h264",
+        "pingpong": false,
+        "save_metadata": true
+      },
+      "widgets_values_named": {
+        "fps": 24,
+        "filename_prefix": "upscaled_video",
+        "crf": 19,
+        "format": "mp4 h264",
+        "pingpong": false,
+        "save_metadata": true,
+        "ausboss_widget_card": "",
+        "ausboss_save_video_viewer": ""
+      },
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    },
+    {
+      "id": 5,
+      "type": "AUSBOSS_NODES_RunTimer",
+      "pos": [
+        1515,
+        770
+      ],
+      "size": [
+        210,
+        67
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [],
+      "title": "Run Timer",
+      "properties": {
+        "cnr_id": "ausboss-nodes",
+        "ver": "2.24.0",
+        "Node name for S&R": "AUSBOSS_NODES_RunTimer"
+      },
+      "color": "#14424d",
+      "bgcolor": "#161f21"
+    }
+  ],
+  "links": [
+    [
+      1,
+      2,
+      0,
+      3,
+      0,
+      "IMAGE"
+    ],
+    [
+      2,
+      3,
+      0,
+      4,
+      0,
+      "IMAGE"
+    ],
+    [
+      3,
+      2,
+      1,
+      4,
+      1,
+      "AUDIO"
+    ],
+    [
+      4,
+      2,
+      3,
+      4,
+      3,
+      "FLOAT"
+    ]
+  ],
+  "groups": [
+    {
+      "id": 1,
+      "title": "1 · Your video",
+      "bounding": [
+        480,
+        0,
+        460,
+        880
+      ],
+      "color": "#1d5560",
+      "flags": {}
+    },
+    {
+      "id": 2,
+      "title": "2 · Upscale",
+      "bounding": [
+        960,
+        0,
+        400,
+        880
+      ],
+      "color": "#1d5560",
+      "flags": {}
+    },
+    {
+      "id": 3,
+      "title": "3 · Result",
+      "bounding": [
+        1380,
+        0,
+        480,
+        880
+      ],
+      "color": "#1d5560",
+      "flags": {}
+    }
+  ],
+  "definitions": {
+    "subgraphs": []
+  },
+  "config": {},
+  "extra": {
+    "ds": {
+      "scale": 0.73,
+      "offset": [
+        137,
+        20
+      ]
+    },
+    "reroutes": [
+      {
+        "id": 1,
+        "pos": [
+          950,
+          310
+        ],
+        "linkIds": [
+          3,
+          4
+        ]
+      },
+      {
+        "id": 2,
+        "parentId": 1,
+        "pos": [
+          1370,
+          310
+        ],
+        "linkIds": [
+          3,
+          4
+        ]
+      }
+    ],
+    "linkExtensions": [
+      {
+        "id": 3,
+        "parentId": 2
+      },
+      {
+        "id": 4,
+        "parentId": 2
+      }
+    ]
+  },
+  "version": 0.4
+}

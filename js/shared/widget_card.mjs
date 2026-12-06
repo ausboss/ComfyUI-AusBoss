@@ -209,6 +209,9 @@ function isFloatWidget(widget) {
 //                                            `trimZeros` drops the zeroes
 //                                            the steps never reach (1.00,
 //                                            not 1.000)
+//                                          - `options(node)` gives a select
+//                                            the choices it offers, a part
+//                                            of the widget's own list
 //                                          - `note(node, values)` is small
 //                                            type after the control ("= 0.27")
 //   { widget, kind: "textarea", placeholder?, height, grow?, looks? }
@@ -393,7 +396,9 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
     select.title = row.title ?? widgetTooltip(node, name, widget);
     const fill = (current) => {
       select.textContent = "";
-      const options = comboValues(widget);
+      // `options(node)` narrows the list to what suits the node's other
+      // settings (Upscale's VAEs for the picked upscaler).
+      const options = typeof row.options === "function" ? row.options(node) : comboValues(widget);
       const list = options.includes(current) || current === undefined || current === "" ? options : [...options, current];
       for (const value of list) {
         const option = el("option", "", choiceLabel(row, value, options, node)); option.value = String(value); select.append(option);

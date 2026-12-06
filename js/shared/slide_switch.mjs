@@ -21,13 +21,14 @@ function ensureCss() {
 .ausboss-slide button.on,.ausboss-slide button.on:hover{color:${T.onBrand};}
 .ausboss-slide.off-left button.on:first-of-type,.ausboss-slide.off-left button.on:first-of-type:hover{color:${T.ink};}
 .ausboss-slide.off-left.is-off .ausboss-slide-mark{background:${T.switchOff};}
+.ausboss-slide button svg{display:block;margin:auto;pointer-events:none;}
 .ausboss-slide button:focus-visible{outline:1px solid ${T.brand};outline-offset:1px;}
 @media (prefers-reduced-motion: reduce){.ausboss-slide-mark,.ausboss-slide button{transition:none;}}
 `;
   document.head.appendChild(style);
 }
 
-// options: [{ value, label, title }]. `label` names the whole switch for
+// options: [{ value, label, title, icon? }]. `label` names the whole switch for
 // screen readers. `offLeft` is for an off | on pair: while it is off the
 // marker is grey, so "on" is the only teal state. onChange(value) runs for
 // a click on a choice, also on the one that is already chosen.
@@ -68,7 +69,14 @@ export function makeSlideSwitch({ options, value, label = "", offLeft = false, f
     const button = document.createElement("button");
     button.type = "button";
     button.setAttribute("role", "radio");
-    button.textContent = option.label;
+    // An `icon` (a small SVG of the pack's own) stands in for the words,
+    // which then name the choice for screen readers.
+    if (option.icon) {
+      button.innerHTML = option.icon;
+      button.setAttribute("aria-label", option.label);
+    } else {
+      button.textContent = option.label;
+    }
     if (option.title) button.title = option.title;
     // Stopped here so a press on the switch never starts a node drag.
     button.addEventListener("pointerdown", (event) => event.stopPropagation(), { signal });
