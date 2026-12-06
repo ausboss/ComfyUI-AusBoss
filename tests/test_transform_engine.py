@@ -29,6 +29,7 @@ from nodes._transform_engine import (
     stable_file_fingerprint,
     transform_pil,
     transform_tensor_batch,
+    transform_tensor_batch_chunked,
 )
 
 # (width, height, ratio_width, ratio_height) -> box. The same table sits in
@@ -285,6 +286,48 @@ class TransformEngineTests(unittest.TestCase):
             path.write_bytes(b"two-two")
             os.utime(path, None)
             self.assertNotEqual(first, stable_file_fingerprint(path, {"crop": 0}))
+
+
+class UnchangedFrameTests(unittest.TestCase):
+    """A clip loaded with no turn, crop, padding or feather skips the per-frame PIL round trip and must still give
+    exactly what the round trip gives: the same 8-bit values, an empty mask and the same geometry."""
+
+    def _both(self, image, spec):
+        slow = transform_tensor_batch(image, spec)
+        fast = transform_tensor_batch_chunked(image, spec, chunk_size=3)
+        return slow, fast
+
+    def test_unchanged_frames_match_the_round_trip(self):
+        torch.manual_seed(0)
+        image = torch.rand(7, 18, 30, 3) * 1.1 - 0.05  # not on 8-bit steps, a little outside 0..1
+        for ratio in ("free", "source"):
+            with self.subTest(ratio=ratio):
+                (s_out, s_mask, s_geo), (f_out, f_mask, f_geo) = self._both(image, TransformSpec(crop_aspect_ratio=ratio))
+                self.assertTrue(torch.equal(s_out, f_out))
+                self.assertTrue(torch.equal(s_mask, f_mask))
+                self.assertEqual(s_geo, f_geo)
+                self.assertEqual(f_out.dtype, image.dtype)
+
+    def test_unchanged_frames_skip_the_round_trip(self):
+        from nodes import _transform_engine as engine
+
+        def refuse(*args, **kwargs):
+            raise AssertionError("the PIL round trip ran for frames nothing changes")
+
+        with unittest.mock.patch.object(engine, "transform_pil_batch", refuse):
+            out, mask, _ = transform_tensor_batch_chunked(torch.rand(5, 8, 8, 3), TransformSpec())
+        self.assertEqual(tuple(out.shape), (5, 8, 8, 3))
+        self.assertEqual(float(mask.abs().sum()), 0.0)
+
+    def test_a_real_change_still_takes_the_round_trip(self):
+        image = torch.rand(4, 12, 20, 3)
+        for spec in (TransformSpec(pad_left=2), TransformSpec(rotation_degrees=90), TransformSpec(crop_width=10),
+                     TransformSpec(feather=3, pad_top=1), TransformSpec(canvas_multiple=8)):
+            with self.subTest(spec=spec):
+                (s_out, s_mask, s_geo), (f_out, f_mask, f_geo) = self._both(image, spec)
+                self.assertTrue(torch.equal(s_out, f_out))
+                self.assertTrue(torch.equal(s_mask, f_mask))
+                self.assertEqual(s_geo, f_geo)
 
 
 class VideoDecodeTests(unittest.TestCase):

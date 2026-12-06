@@ -50,6 +50,7 @@ from registry_contract import (
 errors = []
 
 PUBLIC_NODE_IDS = {
+    "AUSBOSS_NODES_VideoControlNet",
     "AUSBOSS_NODES_AlignImage",
     "AUSBOSS_NODES_Callout",
     "AUSBOSS_NODES_CalloutTile",
@@ -64,6 +65,7 @@ PUBLIC_NODE_IDS = {
     "AUSBOSS_NODES_PhotoCamera",
     "AUSBOSS_NODES_FlashVSRUpscale",
     "AUSBOSS_NODES_Float",
+    "AUSBOSS_NODES_FollowVideoLatent",
     "AUSBOSS_NODES_FrameInterpolate",
     "AUSBOSS_NODES_FreeMemory",
     "AUSBOSS_NODES_H3PromptWriter",
@@ -109,6 +111,7 @@ PUBLIC_NODE_IDS = {
     "AUSBOSS_NODES_Upscale",
     "AUSBOSS_NODES_VideoCropRotatePad",
     "AUSBOSS_NODES_VideoCropRotatePadClip",
+    "AUSBOSS_NODES_VideoPieces",
     "AUSBOSS_NODES_WorkflowNote",
     "AUSBOSS_NODES_WorkflowNoteTile",
     "AUSBOSS_NODES_WorkflowSwitches",

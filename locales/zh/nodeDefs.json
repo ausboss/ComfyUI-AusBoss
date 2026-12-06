@@ -418,6 +418,9 @@
       },
       "13": {
         "name": "保留片段声音"
+      },
+      "14": {
+        "name": "替换谁"
       }
     }
   },
@@ -1921,6 +1924,56 @@
       }
     }
   },
+  "AUSBOSS_NODES_VideoPieces": {
+    "display_name": "视频分块 🆎",
+    "description": "为一次只能生成几秒的视频模型，把长片段规划成一块一块，供每轮生成一块的循环使用。每块重复前一块最后的几帧，让两块接得上；遇到镜头之间的剪切就从剪切处开始新的一块，所以一块里不会混进两个镜头。把 pieces 接到 Start Loop 的最大迭代（For，步长 1），把循环的迭代序号接到 piece。",
+    "inputs": {
+      "piece_frames": {
+        "name": "每块帧数"
+      },
+      "shared_frames": {
+        "name": "共用帧数"
+      },
+      "split_at_cuts": {
+        "name": "在剪切处分块"
+      },
+      "scene_cut_threshold": {
+        "name": "场景切换阈值"
+      },
+      "images": {
+        "name": "图像"
+      },
+      "clip_settings": {
+        "name": "片段设置"
+      },
+      "piece": {
+        "name": "第几块"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "块数"
+      },
+      "1": {
+        "name": "起始帧"
+      },
+      "2": {
+        "name": "帧数"
+      },
+      "3": {
+        "name": "共用帧"
+      },
+      "4": {
+        "name": "接续前一块"
+      },
+      "5": {
+        "name": "最长镜头起始帧"
+      },
+      "6": {
+        "name": "最长镜头帧数"
+      }
+    }
+  },
   "AUSBOSS_NODES_WorkflowNote": {
     "display_name": "工作流说明 🆎",
     "description": "用来分享的工作流卡片：大标题、Markdown 使用说明、工作流需要的模型（带下载按钮和存放的文件夹）、依赖的节点包，以及你的链接。每个模型和节点包都会和当前安装比对，标出已安装或缺失，打开工作流的人能清楚看到还差什么。点铅笔编辑；切换到横幅布局可以只显示标题。它不参与运行：没有输出。",
@@ -2261,6 +2314,111 @@
     "outputs": {
       "0": {
         "name": "曲线"
+      }
+    }
+  },
+  "AUSBOSS_NODES_VideoControlNet": {
+    "display_name": "视频 ControlNet 🆎",
+    "description": "通过 H3 Fun ControlNet，让 MiniMax H3 视频照搬一段已有视频的身体动作。把它接在模型上、采样器之前，并接入那段视频。按姿势跟随人的姿势；边缘跟随轮廓；自己的使用你接入的引导视频（深度、涂鸦或别处做的任何视频）。大多数视频选正常强度。在高级里，可以用曲线设定随视频时间变化的强度，并选择引导多少步。引导输出显示它跟随的视频。",
+    "inputs": {
+      "model": {
+        "name": "模型"
+      },
+      "model_patch": {
+        "name": "模型补丁"
+      },
+      "vae": {
+        "name": "vae"
+      },
+      "video": {
+        "name": "视频"
+      },
+      "guide_by": {
+        "name": "引导方式"
+      },
+      "strength": {
+        "name": "强度"
+      },
+      "custom_strength": {
+        "name": "自定义强度"
+      },
+      "guide_steps": {
+        "name": "引导步数"
+      },
+      "curve": {
+        "name": "强度曲线"
+      },
+      "face_points": {
+        "name": "面部点"
+      },
+      "hands": {
+        "name": "手部"
+      },
+      "pose_model": {
+        "name": "姿势模型"
+      },
+      "guide_video": {
+        "name": "引导视频"
+      },
+      "pose_every": {
+        "name": "姿势间隔",
+        "tooltip": "仅姿势：每隔 N 帧找一次姿势，中间的帧平滑过渡。设为 2 找姿势大约快一倍。"
+      },
+      "pose_of": {
+        "name": "姿势对象",
+        "tooltip": "仅姿势：引导谁的动作。换人时选要被换掉的那个人：视频里的其他人保持原样。"
+      },
+      "who": {
+        "name": "替换谁"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "模型"
+      },
+      "1": {
+        "name": "引导"
+      },
+      "2": {
+        "name": "找到"
+      },
+      "3": {
+        "name": "姿势"
+      },
+      "4": {
+        "name": "脸"
+      }
+    }
+  },
+  "AUSBOSS_NODES_FollowVideoLatent": {
+    "display_name": "跟随视频 Latent 🆎",
+    "description": "让 MiniMax H3 视频跟随一段已有视频的动作和节奏。把它放在空视频 latent 和采样器之间，并接入视频的帧。每一步都会把一点原视频混回去，所以换人时动作能踩准节拍。大多数视频选正常；紧跟得更紧，但原来的人可能会回来；自定义可以自己设定强度。关闭时 latent 原样通过，适合不该照搬原视频动作的编辑。",
+    "inputs": {
+      "latent": {
+        "name": "latent"
+      },
+      "vae": {
+        "name": "vae"
+      },
+      "frames": {
+        "name": "帧"
+      },
+      "follow": {
+        "name": "跟随"
+      },
+      "strength": {
+        "name": "强度"
+      },
+      "hold_frames": {
+        "name": "保留帧"
+      },
+      "hold": {
+        "name": "保留"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "latent"
       }
     }
   },

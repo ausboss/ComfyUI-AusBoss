@@ -134,12 +134,11 @@ OWN_MOVES_KEPT = (
 )
 OWN_PLACE_FROM = "the background of <Video 1> is not kept, and the place is {place}."
 OWN_PLACE_KEPT = "keep its place unless the script names a new one."
-SWAP_VIDEO = "<Video 1> supplies the place, the action, the timing, the camera movement and the look."
+SWAP_VIDEO = "<Video 1> supplies {supplies}."
 SWAP_IS = "{replaced} is {who} in <Video 1>, selected for replacement."
-SWAP_VIDEO_KEPT = (
-    "<Video 1>: partially_preserved - keep the place, the action, the timing, the camera movement and the look; "
-    "change only the {people}."
-)
+SWAP_VIDEO_KEPT = "<Video 1>: partially_preserved - keep {supplies}; change only the {people}."
+SWAP_VIDEO_RESTYLED = "<Video 1>: partially_preserved - keep {supplies}; change the {people} and the look."
+SWAP_SUPPLIES = ("the place", "the action", "the timing", "the camera movement", "the look")
 SWAP_KEPT = "{replaced}: removed - replace {who} with {main} throughout."
 ONE_GOES = "the original person"
 THE_PERSON = "the person in the shot"
@@ -170,10 +169,50 @@ def looks_on_own_lines(text):
 # person in the clip wears, H3 tends to open on the picture's own backdrop before cutting to the clip.
 DESCRIBE_PERSON = (
     "Describe only the hair and face of the person in this picture, in one short line for a video prompt: hair colour "
-    "and style, and glasses, a beard or other face details you can see. No clothes, no expression, no background. "
+    "and style, and glasses, a beard or other face details you can see. No clothes, no background, and nothing that "
+    "changes from moment to moment: no expression or smile, no open or closed eyes, no gaze, no head turn. "
     "Start with 'a man' or 'a woman'."
 )
 
+
+# With nothing typed, nothing names the new person's clothes either, and the dance swap went back to the old outfit at
+# 3-5 s and 20-22 s with only a hair-and-face line (2026-12-01). So an empty box asks for the clothes as well.
+DESCRIBE_PERSON_ALL = (
+    "Describe the person in this picture in one short line for a video prompt: hair colour and style, glasses, a beard "
+    "or other face details you can see, and what they wear, from top to shoes, as far as the picture shows. No pose, "
+    "no background, and nothing that changes from moment to moment: no expression or smile, no open or closed eyes, "
+    "no gaze, no head turn. Start with 'a man' or 'a woman'."
+)
+
+# What a photo shows for one moment. Said in a looks line, it holds for the whole video: "closed eyes" from the
+# photo kept a swapped woman's eyes shut (2026-12-02). Each needs a comma, "and" or "with" before it, so "a smiling
+# woman" and "good-looking" are left to their own rules.
+_SEP = r"(?:\s*,\s*|\s+and\s+|\s+with\s+)"
+_MOOD = r"(?:neutral|serious|blank|stern|calm|relaxed|pensive|thoughtful|focused|happy|sad|surprised|angry)"
+_UNTIL_AND = r"(?:(?!\s+(?:and|with)\b)[^,.;])*"  # the rest of that phrase, up to the next "and" or "with"
+_MOMENT = [
+    _SEP + r"(?:(?:her|his|their)\s+)?(?:eyes?\s+(?:closed|shut|open|half[- ]closed)|(?:closed|shut|half[- ]closed)\s+eyes?)\b",
+    _SEP + r"(?:a\s+|an\s+)?(?:slight\s+|soft\s+|gentle\s+|warm\s+|big\s+|wide\s+|faint\s+|broad\s+)?"
+    r"(?:smile|smiling|grin|grinning|frown|frowning|smirk|smirking|laughing)\b[^,.;]*",
+    r"(?:\s*,\s*|\s+and\s+|\s+)(?:looking|gazing|staring|glancing)\b[^,.;]*",
+    _SEP + r"(?:(?:her|his|their)\s+)?(?:(?:slightly\s+)?open\s+mouth|mouth\s+(?:slightly\s+)?(?:open|closed|agape))\b[^,.;]*",
+    _SEP + r"(?:(?:her|his|their)\s+)?head\s+(?:tilted|turned|bowed|lowered|raised)\b[^,.;]*",
+    # "a neutral expression", "face neutral": a face held still for the whole video
+    _SEP + r"(?:(?:her|his|their)\s+)?(?:an?\s+)?" + _MOOD + r"\s+(?:facial\s+)?(?:expression|face)\b" + _UNTIL_AND,
+    _SEP + r"(?:(?:her|his|their)\s+)?(?:facial\s+)?(?:expression|face)\s+(?:is\s+)?" + _MOOD + r"\b" + _UNTIL_AND,
+]
+
+
+def drop_moments(words):
+    """A looks line without the passing moment of its photo: expression, eyes open or shut, gaze, mouth, head turn."""
+    kept = re.sub(r"^(an?)\s+(?:smiling|grinning|laughing|frowning|smirking)\s+", r"\1 ", words, flags=re.I)
+    for pattern in _MOMENT:
+        kept = re.sub(pattern, "", kept, flags=re.I)
+    if kept != words:
+        # "a woman, long black hair" or "a man and short grey hair" after a cut reads "a woman with ..."
+        kept = re.sub(r"^(an?\s+(?:man|woman|person|boy|girl))(?:\s*,\s*|\s+and\s+)(?:with\s+)?", r"\1 with ", kept,
+                      flags=re.I)
+    return kept.strip(" .,;:")
 
 def add_looks(text, jobs, describe):
     """A swap's script with an @N looks like line for each new person who has none, written by describe(slot), a
@@ -189,9 +228,68 @@ def add_looks(text, jobs, describe):
         words = re.sub(r"^(?:the\s+)?(?:person|subject)\s+(?:in\s+the\s+picture\s+)?(?:is|looks\s+like)\s+", "", words, flags=re.I)
         # "and no visible beard": naming what isn't there can put it in the picture.
         words = re.sub(r",?\s*(?:and\s+|with\s+)*(?:no|without)\s+(?:visible\s+)?[^,.;]*", "", words, flags=re.I).strip(" .,;:")
+        words = drop_moments(words)
         if words:
             text = f"{text.rstrip()}\n@{slot} looks like {words[:1].lower() + words[1:]}"
     return text
+
+
+# Who the new person replaces, read from the clip's first frame. Naming the clip person's clothes is what a typed
+# "Replace the dancing woman in the green hoodie with @1." does: H3 then knows which clothes to change. What they
+# have on the head or face is left out: "the person ... wearing a white t-shirt and a black cap" put a black cap on
+# the new woman in the clip's first 2 s on every seed tried, and the same typed line without the cap gave none
+# (laugh, 2026-12-03). A beard named there is drawn the same way.
+DESCRIBE_WHO_GOES = (
+    "Look at the people in this video frame. If there is exactly one person, describe that person in one short phrase "
+    "for a video prompt, starting with 'the': what they are doing and the clothes on their body, like 'the dancing "
+    "woman in the green hoodie and grey sweatpants'. Say nothing about the head or face. If there are two or more "
+    "people, answer only SEVERAL. If there is nobody, answer only NOBODY."
+)
+# Worn on the head or face, or grown there: said of the person who goes, H3 draws it on the new person.
+_HEAD = (r"(?:baseball\s+cap|cap|hat|beanie|helmet|headband|bandana|headscarf|durag|do-rag|glasses|sunglasses|"
+         r"eyeglasses|spectacles|goggles|headphones|earbuds|earphones|beard|mustache|moustache|goatee|stubble)s?")
+_HEAD_ITEM = r"(?:(?:a|an|the|his|her|their)\s+)?(?:(?!(?:and|with|in|wearing)\b)[\w-]+\s+){0,3}?" + _HEAD + r"\b"
+_HEAD_BEFORE_MORE = re.compile(r"\b(in|wearing|with)\s+" + _HEAD_ITEM + r"\s*(?:,|\band\b)\s*", re.I)
+_HEAD_PART = re.compile(r"(?:\s*,\s*|\s+and\s+|\s+with\s+|\s+wearing\s+|\s+in\s+)" + _HEAD_ITEM
+                        + r"(?:\s+on)?(?=\s*$|\s*[,.;]|\s+(?:and|in|with|wearing|sitting|standing|who|on|at)\b)", re.I)
+_HEAD_WORD = re.compile(r"\b(?:bearded|bespectacled|mustached|moustached|capped|hatted)\s+", re.I)
+
+
+def drop_head_items(words: str) -> str:
+    """The words for the person who goes without what they have on the head or face (a cap, glasses, a beard), so
+    H3 does not draw it on the new person: "the man in a black cap and a white t-shirt" -> "the man in a white
+    t-shirt". Everything else stays."""
+    words = _HEAD_WORD.sub("", words)
+    words = _HEAD_BEFORE_MORE.sub(lambda m: m.group(1) + " ", words)
+    words = _HEAD_PART.sub("", words)
+    return " ".join(words.split()).strip(" ,;:")
+NAME_WHO_GOES = 'Your clip shows more than one person. Type who goes, like "Replace the man in the red shirt with @1."'
+_SEVERAL = re.compile(r"(?:several|two|three|four|many|multiple|more than one)\b", re.I)
+_NOBODY = re.compile(r"(?:nobody|no one|none|no person|no people)\b", re.I)
+
+
+def add_who_goes(text, jobs, describe):
+    """A swap with one new person and no "Replace ... with @N" typed gets that line, written by describe(), a small
+    picture-reading model shown the clip's first frame. A clip with more than one person stops with a plain message,
+    since only the user knows who goes. With nobody seen, or no answer, the script stays as typed and the prompt
+    names the original person."""
+    people = [slot for slot in sorted(jobs) if jobs[slot] in (PERSON, SHEET)]
+    if len(people) != 1 or people[0] in read_swap(text, jobs).goes:
+        return text
+    words = next((line for line in str(describe() or "").splitlines() if line.strip()), "")
+    words = re.sub(r'["“”*]', "", words).strip(" .,;:")
+    if _SEVERAL.match(words):
+        raise ValueError(NAME_WHO_GOES)
+    if not words or _NOBODY.match(words):
+        return text
+    words = re.sub(r",?\s*(?:and\s+|with\s+)*(?:no|without)\s+(?:visible\s+)?[^,.;]*", "", words, flags=re.I).strip(" .,;:")
+    words = drop_head_items(words)
+    words = re.sub(r"^(?:a|an|one)\s+", "the ", words, flags=re.I)
+    if not words.lower().startswith("the "):
+        words = f"the {words[:1].lower() + words[1:]}"
+    words = " ".join(words.split()[:20]).strip(" .,;:")
+    line = f"Replace {words[:1].lower() + words[1:]} with @{people[0]}."
+    return f"{line}\n{text.strip()}" if text.strip() else line
 
 
 def swap_appearances(text, jobs, video):
@@ -371,6 +469,12 @@ class Cast:
         items = [item for item in EDIT_SUPPLIES if item not in gone]
         return ", ".join(items[:-1]) + " and " + items[-1]
 
+    @property
+    def swap_supplies(self):
+        """What the source video of a swap still gives: a style picture brings the look."""
+        items = [item for item in SWAP_SUPPLIES if not (item == "the look" and self.of(STYLE))]
+        return ", ".join(items[:-1]) + " and " + items[-1]
+
     def of(self, *jobs):
         return [picture for picture in self.pictures if picture.job in jobs]
 
@@ -526,7 +630,7 @@ class Cast:
             if self.video_person:
                 lines.append(EDIT_IS.format(main=self.in_video))
         if self.video == SWAP:
-            lines.append(SWAP_VIDEO)
+            lines.append(SWAP_VIDEO.format(supplies=self.swap_supplies))
             lines += [SWAP_IS.format(replaced=gone, who=who) for gone, who, _ in self.swaps]
         worn = set(wearers.values())
         for picture in self.pictures:
@@ -603,7 +707,8 @@ class Cast:
             if self.video_person:
                 lines.append(EDIT_KEPT.format(main=self.in_video, shots=shot_list(seen(self.in_video))))
         if self.video == SWAP:
-            lines.append(SWAP_VIDEO_KEPT.format(people="people" if len(self.swaps) > 1 else "person"))
+            kept = SWAP_VIDEO_RESTYLED if self.of(STYLE) else SWAP_VIDEO_KEPT
+            lines.append(kept.format(supplies=self.swap_supplies, people="people" if len(self.swaps) > 1 else "person"))
             lines += [SWAP_KEPT.format(replaced=gone, who=who, main=new) for gone, who, new in self.swaps]
         for picture in self.pictures:
             if picture.job == END:

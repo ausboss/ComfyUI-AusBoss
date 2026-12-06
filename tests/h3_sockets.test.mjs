@@ -17,7 +17,7 @@ const expectShown = (wiredInputs, moreInputs, moreOutputs) => {
 
 test('the socket names are the node\'s own, in its order', () => {
   assert.deepEqual(INPUT_NAMES, ['clip', 'picture_1', 'picture_2', 'picture_3', 'picture_4', 'video', 'video_sound', 'voice', 'song']);
-  assert.deepEqual(OUTPUT_NAMES, ['prompt', 'picture_1', 'picture_2', 'picture_3', 'picture_4', 'video', 'video_sound', 'voice', 'song', 'song_under', 'frames', 'width', 'height', 'keeps_clip_sound']);
+  assert.deepEqual(OUTPUT_NAMES, ['prompt', 'picture_1', 'picture_2', 'picture_3', 'picture_4', 'video', 'video_sound', 'voice', 'song', 'song_under', 'frames', 'width', 'height', 'keeps_clip_sound', 'who_goes']);
 });
 
 test('a fresh node shows five inputs and four outputs', () => expectShown([], [], []));
@@ -28,8 +28,8 @@ test('four pictures show four inputs and four outputs', () => {
   const all = ['picture_1', 'picture_2', 'picture_3', 'picture_4'];
   expectShown(all, all, all);
 });
-test('a video shows its sound input, its output and the keeps-sound flag', () => expectShown(['video'], ['video_sound'], ['video', 'keeps_clip_sound']));
-test('a video with its sound shows both outputs', () => expectShown(['video', 'video_sound'], ['video_sound'], ['video', 'video_sound', 'keeps_clip_sound']));
+test('a video shows its sound input, its output, the keeps-sound flag and who goes', () => expectShown(['video'], ['video_sound'], ['video', 'keeps_clip_sound', 'who_goes']));
+test('a video with its sound shows both outputs', () => expectShown(['video', 'video_sound'], ['video_sound'], ['video', 'video_sound', 'keeps_clip_sound', 'who_goes']));
 test('a video sound alone shows its own row but no keeps-sound flag', () => expectShown(['video_sound'], ['video_sound'], ['video_sound']));
 test('a voice shows the voice output', () => expectShown(['voice'], [], ['voice']));
 test('a song shows the song output', () => expectShown(['song'], [], ['song']));

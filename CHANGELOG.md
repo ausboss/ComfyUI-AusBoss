@@ -13,6 +13,41 @@ All notable changes to ComfyUI-AusBoss are documented here.
   upscaler runs and nothing extra is saved, so it costs a slow computer
   nothing more. Kandinsky ImageSR 2.0 runs in the pack itself, at x1, x2 or
   x4, with no other pack to install. The ? page says which files to get.
+
+## 2.31.0 - 2026-12-04
+
+- **New node: Video Pieces 🆎.** It plans a long clip as pieces for a video
+  model that makes only a few seconds at a time. A loop makes one piece each
+  time round, and the node tells it where that piece starts and how long it
+  is. Each piece repeats the last frames of the one before, so they join
+  without a jump, and a new piece starts at every cut between shots.
+- **New node: Follow Video Latent 🆎.** It makes a MiniMax H3 video keep the
+  moves and timing of a clip you already have. Use it for a person swap on a
+  dance or any clip where the new person has to hit the same beats.
+- **New node: Video ControlNet 🆎.** It makes a MiniMax H3 video copy the
+  body moves of a clip through the H3 Fun ControlNet, from the pose, the
+  outlines or a guide of your own, with its strength set over the video's
+  time. In a swap it can draw only the person you replace (the biggest, the
+  one on the left or right, or someone you describe), so everyone else stays
+  as they are. It can also check a still for the person you replace, or for a
+  beard, a cap or glasses your picture does not have.
+- **H3 Prompt Writer 🆎 writes a swap from an empty prompt box.** With one
+  person in the clip it names them and describes the new person's clothes
+  from your picture, so a swap needs no typing.
+- **H3 Prompt Writer 🆎 keeps the new person's lips for their own lines.**
+  With the clip's own sound, a voice from someone off screen no longer comes
+  out of the new person's mouth.
+- **H3 Prompt Writer 🆎 takes the look from a style picture in a swap.** It
+  used to tell H3 to keep the clip's look as well.
+- **H3 Prompt Writer 🆎 leaves a photo's passing moment out of the looks
+  line.** Closed eyes, a smile or a head turn read from the picture no longer
+  hold for the whole video.
+- **Video Crop + Rotate + Pad → Clip 🆎 can load a piece of another loader's
+  clip.** Wire its new clip_settings input from the first loader, and it
+  loads that clip with the same trim, crop and size, from the frame you give
+  it. Video Pieces uses it to load each piece.
+- **The video loaders are faster when nothing is turned, cropped or padded.**
+  192 frames of 720p took about 3 seconds and now take about 0.6.
 - **Image Crop + Rotate + Pad 🆎 has a filename output.** It gives the
   picked file's name without its folder or ending, like Load Image does.
   Wire it to Save Image's filename and the result keeps the name. It is the

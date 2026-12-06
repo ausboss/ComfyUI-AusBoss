@@ -222,7 +222,10 @@ OTHERS_STAY = "Everyone else stays as they are in <Video 1>."
 # With the clip's own sound, every voice in it is heard, so the new person's lips say only their own lines.
 OWN_LINES_ONLY = "{main} keeps the lips closed whenever {main} is not saying a line of {main}'s own."
 SAYS_NOTHING = "{main} keeps the lips closed and says nothing the whole time."
-SPEAKS_AS_VIDEO = "{main} speaks as in <Video 1>, each word landing exactly on the lip movement of <Video 1>."
+# "Lip movement of <Video 1>" let the new person mouth an off-screen interviewer's words too (talk, 2026-12-03); tying
+# the words to the person being replaced and saying other voices are someone else's kept the lips closed for them.
+SPEAKS_AS_VIDEO = ("{main} speaks only where {who} speaks in <Video 1>, each word landing exactly on the lip movement of "
+                   "{who}. Any other voice in the sound belongs to someone else; {main} does not move the lips to those words.")
 CLIP_SOUND = "The original sound of <Video 1> continues throughout."
 FOLLOWS_CAMERA = "The camera follows the movement of <Video 1>."
 REST_AS_VIDEO = "Everything else stays as it is in <Video 1>."
@@ -1052,9 +1055,9 @@ def before_the_action(number, text, cast, wearers):
             else:
                 notes.append(TAKES_OVER.format(main=new, who=who))
         notes.append(ONE_PERSON if cast.whos == [ONE_GOES] else OTHERS_STAY)
-        for _, _, new in cast.swaps if cast.clip_sound else []:
+        for _, who, new in cast.swaps if cast.clip_sound else []:
             if cast.speaks_as_video:
-                notes.append(SPEAKS_AS_VIDEO.format(main=new))
+                notes.append(SPEAKS_AS_VIDEO.format(main=new, who=who))
             elif cast.typed_lines:
                 notes.append((OWN_LINES_ONLY if f"{new} (S" in text else SAYS_NOTHING).format(main=new))
     if number == 1 and cast.video == KEEP:
@@ -1188,6 +1191,11 @@ def summary_of(script, cast, new_places, soundtrack):
     task = task_of(cast)
     if cast.video == SWAP:
         swaps = " and ".join(f"{gone} with {new}" for gone, _, new in cast.swaps)
+        for picture in cast.of(STYLE)[:1]:
+            return (
+                f"[{task}] Replace {swaps} while preserving the original action, place and camera of <Video 1>. "
+                f"The whole video is redrawn in the visual style of {subject_label(picture.subject)}."
+            )
         return f"[{task}] Replace {swaps} while preserving the original action, place, camera and look of <Video 1>."
     if cast.video == REVOICE:
         return (

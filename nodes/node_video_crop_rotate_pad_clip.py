@@ -46,6 +46,39 @@ def snap_frame_count(count: int, rule: str) -> int:
     return ((count - 1) // step) * step + 1
 
 
+def clip_window_settings(path, video, source_mode, local_path, start_seconds, end_seconds, start_frame, end_frame,
+                         last_seconds, nth, force_rate, resize_to_megapixels, megapixels, resize_method,
+                         resolution_steps, values, max_frames=0):
+    """The whole trim window and every setting that shapes a frame, for a second loader to load pieces of it.
+    A wired frame_load_cap is left out (it limits only what this node loads); Length (max_frames) ends the window,
+    as the OUT handle shows it."""
+    start, end, _ = clip_load_window(path, start_seconds, end_seconds, 0, start_frame, end_frame, None, last_seconds)
+    if int(max_frames or 0) > 0:
+        meta = video_metadata(path)
+        rate = float(force_rate or 0) or float(meta["fps"])
+        limit = float(start) + int(max_frames) * max(1, int(nth)) / rate
+        end = min(float(end) or float(meta["duration"]), limit)
+    spec = spec_from_values(**values)
+    return {
+        "video": video, "source_mode": source_mode, "local_path": local_path,
+        "start_seconds": float(start), "end_seconds": float(end),
+        "every_nth": int(nth), "force_rate": float(force_rate or 0),
+        "resize_to_megapixels": bool(resize_to_megapixels), "megapixels": float(megapixels),
+        "resize_method": str(resize_method), "resolution_steps": int(resolution_steps),
+        "transform": {name: values[name] for name in transform_inputs() if name in values},
+        "fingerprint": spec.__dict__,
+    }
+
+
+def window_frame_count(path, window) -> int:
+    """Frames the window gives at the output rate (the forced rate, else the source's) after Every nth."""
+    meta = video_metadata(path)
+    end = window["end_seconds"] or float(meta["duration"])
+    rate = window["force_rate"] or float(meta["fps"])
+    frames = int((end - window["start_seconds"]) * rate + 1e-6)
+    return max(0, -(-frames // window["every_nth"]))
+
+
 class AusBossVideoCropRotatePadClip:
     CATEGORY = "🆎 AusBoss/Video"
     DESCRIPTION = (
@@ -263,11 +296,19 @@ class AusBossVideoCropRotatePadClip:
                            "A longer pick, or the whole video, is cut to this.",
             }),
         })
+        # Appended: a second loader that takes another's clip and settings, for a loop that loads one piece at a time.
+        optional["clip_settings"] = ("AUSBOSS_CLIP_SETTINGS", {
+            "tooltip": "Connect another Video Crop + Rotate + Pad -> Clip's clip_settings to load its clip with its trim, "
+                       "crop and size; this node's own clip and settings are then unused. start_frame then counts "
+                       "output frames from that clip's IN, so a loop can load one piece of a long clip at a time.",
+        })
         return {"required": required, "optional": optional}
 
     # Appended outputs only: saved workflows address these by index.
-    RETURN_TYPES = ("IMAGE", "MASK", "AUDIO", "INT", "FLOAT", "INT", "INT", "FLOAT", "AUSBOSS_STITCHER", "IMAGE")
-    RETURN_NAMES = ("frames", "mask", "audio", "frame_count", "fps", "width", "height", "duration", "stitcher", "original")
+    RETURN_TYPES = ("IMAGE", "MASK", "AUDIO", "INT", "FLOAT", "INT", "INT", "FLOAT", "AUSBOSS_STITCHER", "IMAGE",
+                    "AUSBOSS_CLIP_SETTINGS", "INT", "AUDIO")
+    RETURN_NAMES = ("frames", "mask", "audio", "frame_count", "fps", "width", "height", "duration", "stitcher", "original",
+                    "clip_settings", "window_frames", "window_audio")
     OUTPUT_TOOLTIPS = (
         "Every frame of the trim window, transformed, as a BHWC batch.",
         "BHW generated-area mask per frame: rotation corners and padding, feathered.",
@@ -280,6 +321,9 @@ class AusBossVideoCropRotatePadClip:
         "For Stitch Inpaint: pastes the source frames back over a generated clip "
         "of this size, blending only across the padded and rotated-in area.",
         "The selected source frames before rotation, crop, padding, or resize; same timing as frames.",
+        "This clip and its trim, crop and size, for another of these loaders to load a piece of it.",
+        "How many frames the whole trim window gives at the output rate, however many this node loaded.",
+        "The sound of the whole trim window, however many frames this node loaded.",
     )
     FUNCTION = "load_transform"
 
@@ -310,14 +354,33 @@ class AusBossVideoCropRotatePadClip:
         last_seconds=0.0,
         min_seconds=0.0,
         max_seconds=0.0,
+        clip_settings=None,
         **values,
     ):
+        if clip_settings:
+            # Another loader's clip: its window, crop and size; start_frame counts output frames from its IN.
+            got = dict(clip_settings)
+            video, source_mode, local_path = got["video"], got["source_mode"], got["local_path"]
+            every_nth, force_rate = got["every_nth"], got["force_rate"]
+            resize_to_megapixels, megapixels = got["resize_to_megapixels"], got["megapixels"]
+            resize_method, resolution_steps = got["resize_method"], got["resolution_steps"]
+            values = {**values, **got["transform"]}
+            window_start, window_end = float(got["start_seconds"]), float(got["end_seconds"])
+            rate = float(force_rate or 0) or float(video_metadata(resolve_video_path(source_mode, video, local_path))["fps"])
+            offset = max(0, int(start_frame or 0)) * max(1, int(every_nth)) / rate
+            start_seconds, end_seconds = window_start + offset, window_end
+            start_frame = end_frame = None
+            max_frames, last_seconds, fixed_frames = 0, 0.0, 0
         path = resolve_video_path(source_mode, video, local_path)
         nth = max(1, int(every_nth))
+        window = clip_window_settings(path, video, source_mode, local_path, start_seconds, end_seconds, start_frame,
+                                      end_frame, last_seconds, nth, force_rate, resize_to_megapixels, megapixels,
+                                      resize_method, resolution_steps, values, max_frames)
         start_seconds, end_seconds, cap = clip_load_window(
             path, start_seconds, end_seconds, max_frames, start_frame, end_frame, frame_load_cap, last_seconds
         )
         fixed_frames = int(fixed_frames)
+        limited = not fixed_frames and (float(min_seconds or 0) > 0 or float(max_seconds or 0) > 0)
         if not 0 <= fixed_frames <= 100000:
             raise ValueError("Fixed frames must be between 0 and 100000.")
         if fixed_frames:
@@ -344,11 +407,17 @@ class AusBossVideoCropRotatePadClip:
                 "frames with max_frames or fixed_frames."
             ),
         )
+        decoded = int(frames.shape[0])
         if fixed_frames and int(frames.shape[0]) != fixed_frames:
             raise ValueError("The source did not decode enough frames for Fixed frames. Reduce the requested length.")
         keep = fixed_frames or snap_frame_count(int(frames.shape[0]), frame_snap)
         if keep < frames.shape[0]:
             frames = frames[:keep]
+        # Fixed frames, the min/max limits and frame snapping move the trim after the window above was read, so the
+        # next loader gets the window this node really loaded (a wired frame_load_cap stays this node's own).
+        if not clip_settings and (fixed_frames or keep < decoded or limited):
+            window["start_seconds"] = float(start_seconds)
+            window["end_seconds"] = float(start_seconds) + int(frames.shape[0]) * nth / float(source_fps)
         spec = spec_from_values(**values)
         output, mask, geometry = await asyncio.to_thread(transform_tensor_batch_chunked, frames, spec)
         if resize_to_megapixels:
@@ -376,6 +445,9 @@ class AusBossVideoCropRotatePadClip:
             float(duration),
             stitcher,
             frames,
+            window,
+            window_frame_count(path, window),
+            lazy_audio_range(path, window["start_seconds"], window["end_seconds"] or float(video_metadata(path)["duration"])),
         )
 
     @classmethod
@@ -392,6 +464,8 @@ class AusBossVideoCropRotatePadClip:
         # are checked when the node runs (clip_load_window, fixed_clip_window,
         # decode_video_range), where wired values are known; ComfyUI starts
         # async nodes such as this one ahead of the others.
+        if source_mode == "input folder" and not str(video or "").strip():
+            return True  # a loader fed clip_settings needs no clip of its own; without one the run names the problem
         try:
             resolve_video_path(source_mode, video, local_path)
         except Exception as exc:
@@ -416,6 +490,16 @@ class AusBossVideoCropRotatePadClip:
         stitch_grow=0,
         **values,
     ):
+        settings = values.pop("clip_settings", None)
+        if settings:
+            got = dict(settings)
+            try:
+                path = resolve_video_path(got["source_mode"], got["video"], got["local_path"])
+            except Exception:
+                return float("nan")
+            keep = {name: values.get(name) for name in ("start_frame", "frame_load_cap", "end_frame")}
+            return stable_file_fingerprint(path, {**{k: v for k, v in got.items() if k != "fingerprint"}, **keep,
+                                                  "fingerprint": str(got.get("fingerprint"))})
         # The preview position (seek_mode, frame_index, frame_time) never
         # changes the output, so it stays out of the fingerprint. That alone
         # cannot stop a scrub from re-running the clip - every input is in

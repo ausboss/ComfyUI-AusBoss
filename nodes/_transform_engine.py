@@ -446,6 +446,32 @@ def transform_tensor_batch(
     return output.to(device=device, dtype=dtype), mask.to(device=device, dtype=dtype), geometry
 
 
+def _changes_nothing(spec: TransformSpec, image: torch.Tensor) -> bool:
+    """No turn, crop, padding, feather or canvas step: every frame comes out as it went in (RGB only)."""
+    s = spec.normalized()
+    height, width = int(image.shape[1]), int(image.shape[2])
+    return (
+        image.shape[-1] == 3
+        and s.rotation_degrees == 0.0
+        and s.crop_aspect_ratio in ("free", "source")
+        and not (s.crop_x or s.crop_y or s.crop_width or s.crop_height)
+        and not (s.pad_left or s.pad_top or s.pad_right or s.pad_bottom or s.feather)
+        and width % s.canvas_multiple == 0
+        and height % s.canvas_multiple == 0
+    )
+
+
+def _unchanged_frames(image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, TransformGeometry]:
+    """What the PIL round trip gives for frames nothing changes, without it: the same 8-bit values, an empty mask.
+    The round trip took about 3 s per 192 frames of 720p, every piece of a long video."""
+    output = image.detach().to(dtype=torch.float32, copy=True)
+    output.clamp_(0.0, 1.0).mul_(255.0).round_().div_(255.0)
+    height, width = int(image.shape[1]), int(image.shape[2])
+    mask = torch.zeros(tuple(image.shape[:3]), dtype=image.dtype, device=image.device)
+    geometry = TransformGeometry(width, height, 0, 0, width, height, 0, 0, 0, 0, width, height)
+    return output.to(dtype=image.dtype), mask, geometry
+
+
 def transform_tensor_batch_chunked(
     image: torch.Tensor, spec: TransformSpec, chunk_size: int = 16
 ) -> tuple[torch.Tensor, torch.Tensor, TransformGeometry]:
@@ -460,6 +486,8 @@ def transform_tensor_batch_chunked(
         received = tuple(image.shape) if isinstance(image, torch.Tensor) else type(image).__name__
         raise ValueError(f"Transform: input 'image' expected a BHWC batch, received {received}.")
     total = int(image.shape[0])
+    if total and _changes_nothing(spec, image):
+        return _unchanged_frames(image)
     size = max(1, int(chunk_size))
     output = mask = geometry = None
     progress = frame_progress(total)

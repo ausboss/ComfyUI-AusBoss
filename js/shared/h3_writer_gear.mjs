@@ -21,6 +21,8 @@ const TITLE = "H3 Prompt Writer settings";
 const CORNER_RESERVE = 30;
 
 export const ASKS = [
+  { key: "who", label: "Find who goes", hint: "In a swap with nothing typed about who goes, names the one person in your clip from its first frame." },
+  { key: "full", label: "Describe the new person, clothes too", hint: "In a swap with nothing typed, writes the new person's hair, face and clothes from their picture, so the outfit changes too." },
   { key: "describe", label: "Describe a new person", hint: "In a swap, writes how a new person looks from their picture." },
   { key: "next", label: "Fill in the next moments", hint: "After one typed line, writes what happens next. {seconds}, {first} and {count} are filled in." },
   { key: "heard", label: "Hear the place", hint: "Writes the steady sound of the place. {lines} is filled in." },

@@ -60,6 +60,11 @@ CORE_NODES = {
     "TextEncodeFibo2": ("execute", ["clip", "prompt", "negative_prompt", "vae", "images", "width", "height", "batch_size"]),
     "KSampler": ("sample", ["model", "seed", "steps", "cfg", "sampler_name", "scheduler", "positive", "negative", "latent_image", "denoise"]),
     "VAEDecode": ("decode", ["samples", "vae"]),
+    "CheckpointLoaderSimple": ("load_checkpoint", ["ckpt_name"]),
+    "SDPoseKeypointExtractor": ("execute", ["model", "vae", "image", "batch_size", "bboxes"]),
+    "RTDETR_detect": ("execute", ["model", "image", "threshold", "class_name", "max_detections"]),
+    "SDPoseDrawKeypoints": ("execute", ["keypoints", "draw_body", "draw_hands", "draw_face", "draw_feet", "stick_width", "face_point_size", "score_threshold", "draw_head"]),
+    "Canny": ("execute", ["image", "low_threshold", "high_threshold"]),
 }
 # Read with a fallback while a workflow runs: (module, name, what leans on it).
 INTERNALS = [

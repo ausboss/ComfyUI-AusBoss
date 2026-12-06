@@ -914,10 +914,10 @@ class VideoJobTests(unittest.TestCase):
         node = AusBossH3PromptWriter()
         frames = torch.zeros(40, 8, 8, 3)
         hat = torch.zeros(1, 8, 8, 3)
-        self.assertTrue(node.write("He wears @1.", 6, picture_1=hat, video=frames, video_job="change something")[-1])
-        self.assertFalse(node.write("@1 dances.", 6, picture_1=hat, video=frames, video_job="copy its moves")[-1])
-        self.assertTrue(node.write("@1 dances.", 6, picture_1=hat, video=frames, video_job="copy its moves", clip_sound=True)[-1])
-        self.assertFalse(node.write("@1 dances.", 6, picture_1=hat, clip_sound=True)[-1])
+        self.assertTrue(node.write("He wears @1.", 6, picture_1=hat, video=frames, video_job="change something")[13])
+        self.assertFalse(node.write("@1 dances.", 6, picture_1=hat, video=frames, video_job="copy its moves")[13])
+        self.assertTrue(node.write("@1 dances.", 6, picture_1=hat, video=frames, video_job="copy its moves", clip_sound=True)[13])
+        self.assertFalse(node.write("@1 dances.", 6, picture_1=hat, clip_sound=True)[13])
 
     def test_a_clip_that_keeps_its_sound_gets_no_score_from_the_music_box(self):
         node = AusBossH3PromptWriter()
@@ -1025,6 +1025,20 @@ class VideoJobTests(unittest.TestCase):
         self.assertIn("<Video 1>: partially_preserved", parts["retention_analysis"])
         self.assertIn("the background of <Picture 1> is not transferred", parts["retention_analysis"])
 
+    def test_a_swap_with_a_style_picture_takes_the_look_from_it(self):
+        # The swap kept "the look of <Video 1>" beside "the visual style of <Subject 3>", and H3 kept the clip's look.
+        parts = parts_of("", jobs={1: "person", 2: "style"}, video="swap the person")
+        self.assertIn("<Video 1> supplies the place, the action, the timing and the camera movement.",
+                      parts["subject_definitions"])
+        self.assertIn("preserving the original action, place and camera of <Video 1>. "
+                      "The whole video is redrawn in the visual style of <Subject 3>.", parts["summary"])
+        self.assertIn("<Video 1>: partially_preserved - keep the place, the action, the timing and the camera movement; "
+                      "change the person and the look.", parts["retention_analysis"])
+        self.assertNotIn("look of <Video 1>", "\n".join(parts.values()))
+        plain = parts_of("", jobs={1: "person"}, video="swap the person")
+        self.assertIn("the camera movement and the look.", plain["subject_definitions"])
+        self.assertIn("camera and look of <Video 1>.", plain["summary"])
+
     def test_a_connected_model_writes_the_new_persons_looks_in_a_swap(self):
         from nodes._h3_cast_helpers import add_looks
         asked = []
@@ -1046,6 +1060,106 @@ class VideoJobTests(unittest.TestCase):
         said = "a man with curly brown hair, wearing dark-framed glasses, and no visible beard or facial hair."
         self.assertEqual(add_looks("Swap him for @1.", {1: "person"}, lambda slot: said),
                          "Swap him for @1.\n@1 looks like a man with curly brown hair, wearing dark-framed glasses")
+
+    def test_the_looks_line_drops_what_changes_from_moment_to_moment(self):
+        # "closed eyes" from a photo's looks line kept the swapped woman's eyes shut (2026-12-02): a looks line keeps
+        # what lasts (hair, face, clothes) and drops expression, eyes open or shut, gaze, mouth and head turn.
+        from nodes._h3_cast_helpers import add_looks
+        cases = {
+            "a woman with dark, wavy, shoulder-length hair and closed eyes": "a woman with dark, wavy, shoulder-length hair",
+            "a man with closed eyes and short grey hair": "a man with short grey hair",
+            "a woman with long red hair, smiling, wearing a green dress": "a woman with long red hair, wearing a green dress",
+            "a woman with a slight smile, long black hair and her eyes open": "a woman with long black hair",
+            "a woman looking to the left, with blonde hair in a bun": "a woman with blonde hair in a bun",
+            "a smiling woman with brown hair": "a woman with brown hair",
+            "a man with a beard, his mouth slightly open": "a man with a beard",
+            "a woman with short hair, head tilted to the side": "a woman with short hair",
+            "a good-looking man wearing a grey suit": "a good-looking man wearing a grey suit",
+            "a man wearing a suit with an open collar": "a man wearing a suit with an open collar",
+            # "face neutral" came back for a typed swap (2026-12-03): an expression, however it is put
+            "a woman with brown hair tied in two buns with yellow ribbons, face neutral":
+                "a woman with brown hair tied in two buns with yellow ribbons",
+            "a man with short hair and a neutral expression": "a man with short hair",
+            "a woman with a serious expression and long black hair": "a woman with long black hair",
+            "a man with a beard, his expression calm": "a man with a beard",
+            "a woman with a round face and freckles": "a woman with a round face and freckles",
+        }
+        for said, kept in cases.items():
+            with self.subTest(said=said):
+                self.assertEqual(add_looks("Swap him for @1.", {1: "person"}, lambda slot, said=said: said),
+                                 f"Swap him for @1.\n@1 looks like {kept}")
+
+    def test_who_goes_leaves_out_what_is_on_the_head_or_face(self):
+        # Said of the person who goes, a cap or a beard is drawn on the new person (laugh: "... wearing a white
+        # t-shirt and a black cap" put a black cap on her). Typed words stay as typed.
+        from nodes._h3_cast_helpers import DESCRIBE_WHO_GOES, add_who_goes, drop_head_items
+        self.assertIn("Say nothing about the head or face", DESCRIBE_WHO_GOES)
+        cases = {
+            "the person sitting in a chair wearing a white t-shirt and a black cap":
+                "the person sitting in a chair wearing a white t-shirt",
+            "the man in a black cap and a white t-shirt": "the man in a white t-shirt",
+            "the man wearing glasses and a blue shirt": "the man wearing a blue shirt",
+            "the bearded man in a red shirt": "the man in a red shirt",
+            "the man with a beard in a red shirt": "the man in a red shirt",
+            "the man in a black hoodie, sunglasses and jeans": "the man in a black hoodie and jeans",
+            "the man sitting in a chair with headphones on": "the man sitting in a chair",
+            "the man with a goatee and a hoodie": "the man with a hoodie",
+            "the woman in a red hat": "the woman",
+            "the woman with the green bandana and the black jacket": "the woman with the black jacket",
+            # Nothing on the head or face: unchanged, "cap" inside another word included.
+            "the dancing woman in the sage green hoodie and grey sweatpants":
+                "the dancing woman in the sage green hoodie and grey sweatpants",
+            "the girl in the light grey shirt, black tie and short black skirt":
+                "the girl in the light grey shirt, black tie and short black skirt",
+            "the man in a capri suit": "the man in a capri suit",
+            "the boy on the right in the blue jacket": "the boy on the right in the blue jacket",
+        }
+        for said, kept in cases.items():
+            with self.subTest(said=said):
+                self.assertEqual(drop_head_items(said), kept)
+        self.assertEqual(add_who_goes("", {1: "person"}, lambda: "The person sitting in a chair wearing a white "
+                                                                 "t-shirt and a black cap."),
+                         "Replace the person sitting in a chair wearing a white t-shirt with @1.")
+        typed = "Replace the man in the black cap with @1."
+        self.assertEqual(add_who_goes(typed, {1: "person"}, lambda: "the man in a cap"), typed)
+
+    def test_a_connected_model_names_who_goes_when_nothing_is_typed(self):
+        from nodes._h3_cast_helpers import NAME_WHO_GOES, add_looks, add_who_goes
+        asked = []
+
+        def clip_says(answer):
+            def describe():
+                asked.append(answer)
+                return answer
+            return describe
+
+        dancer = clip_says('"The dancing woman in the sage green hoodie and grey sweatpants."')
+        script = add_who_goes("", {1: "person"}, dancer)
+        self.assertEqual(script, "Replace the dancing woman in the sage green hoodie and grey sweatpants with @1.")
+        # The looks line still comes from the picture, so an empty box ends like a typed swap.
+        script = add_looks(script, {1: "person"}, lambda slot: "a woman with long dark hair")
+        text = write_prompt(script, seconds=8.0, jobs={1: "person"}, video="swap the person")
+        self.assertIn("the dancing woman in the sage green hoodie and grey sweatpants", text)
+        self.assertNotIn("the original person in <Video 1>", text)
+        # Typed lines stay; the line goes on top of them.
+        self.assertEqual(add_who_goes("@1 waves at the end.", {1: "person"}, clip_says("A man in a red shirt")),
+                         "Replace the man in a red shirt with @1.\n@1 waves at the end.")
+        # A typed who-goes wins, and the model is not asked.
+        asked.clear()
+        typed = "Replace the man in the red shirt with @1."
+        self.assertEqual(add_who_goes(typed, {1: "person"}, dancer), typed)
+        self.assertEqual(asked, [])
+        # Two new people, or a picture that is not a person: nothing to guess.
+        self.assertEqual(add_who_goes("", {1: "person", 2: "person"}, dancer), "")
+        self.assertEqual(add_who_goes("", {1: "place"}, dancer), "")
+        # Nobody seen, or no answer: the prompt names the original person, as before.
+        self.assertEqual(add_who_goes("", {1: "person"}, clip_says("NOBODY")), "")
+        self.assertEqual(add_who_goes("", {1: "person"}, clip_says("")), "")
+        # More than one person in the clip: only the user knows who goes.
+        for answer in ("SEVERAL", "Several people.", "two women dancing"):
+            with self.assertRaises(ValueError) as caught:
+                add_who_goes("", {1: "person"}, clip_says(answer))
+            self.assertEqual(str(caught.exception), NAME_WHO_GOES)
 
     def test_a_swap_reads_the_looks_sentence_on_the_same_line(self):
         from nodes._h3_cast_helpers import add_looks
@@ -1091,6 +1205,61 @@ class VideoJobTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("a woman with a dark bob", text)
         self.assertNotIn("[Shot 2]", text)
+
+    def test_who_goes_hands_on_only_typed_words(self):
+        # Video ControlNet finds the person you replace by these words in every piece. The cuts clip (2026-12-03):
+        # a man for 2 s, then a woman; with the woman typed, only the prompt changed, and the finder still followed
+        # the man it found in the first piece. Words the model wrote from a frame are not handed on: the finder then
+        # looks the person up by picture, in the same frames.
+        import nodes.node_h3_prompt_writer as writer
+        node, real = AusBossH3PromptWriter(), writer.model_asker
+        writer.model_asker = lambda clip, image: (lambda question, longest: "The man in the black cap.")
+        one, clip = torch.zeros(1, 8, 8, 3), torch.zeros(40, 8, 8, 3)
+        swap = dict(clip=object(), picture_1=one, video=clip, video_job="swap the person")
+        try:
+            typed = node.write("Replace the woman in the white t-shirt with @1.", 6, **swap)
+            empty = node.write("", 6, **swap)
+        finally:
+            writer.model_asker = real
+        self.assertEqual(len(typed), len(AusBossH3PromptWriter.RETURN_TYPES))
+        self.assertEqual(AusBossH3PromptWriter.RETURN_NAMES[14], "who_goes")
+        self.assertEqual(typed[14], "the woman in the white t-shirt")
+        self.assertEqual(empty[14], "")
+        self.assertIn("the man in the black cap", empty[0])
+        no_model = node.write("Swap the guy for @1.", 6, picture_1=one, video=clip, video_job="swap the person")
+        self.assertEqual(no_model[14], "the guy")
+        moves = node.write("@1 dances.", 6, picture_1=one, video=clip, video_job="copy its moves")
+        self.assertEqual(moves[14], "")
+        two = node.write("Replace the man with @1 and the woman with @2.", 6, picture_1=one, picture_2=one, video=clip,
+                         video_job="swap the person")
+        self.assertEqual(two[14], "")  # one person is followed; with two going, nothing is handed on
+
+    def test_a_swap_describes_the_new_person_clothes_too(self):
+        # With nothing typed, nobody names the new clothes, and H3 went back to the old outfit (the dance, v4,
+        # 2026-12-01). So an empty box asks for the clothes too; a typed who-goes keeps the hair-and-face question.
+        from nodes._h3_cast_helpers import DESCRIBE_PERSON, DESCRIBE_PERSON_ALL, DESCRIBE_WHO_GOES
+        import nodes.node_h3_prompt_writer as writer
+        answers = {DESCRIBE_WHO_GOES: "The dancing woman in the green hoodie.",
+                   DESCRIBE_PERSON_ALL: "A woman with long dark hair, wearing a white shirt under a grey cardigan.",
+                   DESCRIBE_PERSON: "A woman with long dark hair."}
+        node, calls, real = AusBossH3PromptWriter(), [], writer.model_asker
+        writer.model_asker = lambda clip, image: (lambda question, longest: calls.append(question) or answers[question])
+        swap = dict(clip=object(), picture_1=torch.zeros(1, 8, 8, 3), video=torch.zeros(40, 8, 8, 3), video_job="swap the person")
+        try:
+            empty = node.write("", 6, **swap)[0]
+            asked_empty = list(calls)
+            calls.clear()
+            typed = node.write("Replace the dancer with @1.", 6, **swap)[0]
+            asked_typed = list(calls)
+        finally:
+            writer.model_asker = real
+        self.assertEqual(asked_empty, [DESCRIBE_WHO_GOES, DESCRIBE_PERSON_ALL])
+        self.assertIn("the dancing woman in the green hoodie", empty)
+        self.assertIn("wearing a white shirt under a grey cardigan", empty)
+        # A typed who-goes names the old person's clothes, not the new ones: with hair and face only, each piece
+        # after a cut picked its own outfit (58 s party clip, 2026-12-04). So it asks for the clothes too.
+        self.assertEqual(asked_typed, [DESCRIBE_PERSON_ALL])
+        self.assertIn("cardigan", typed)
 
     def test_a_plain_swap_sentence_names_only_who_goes(self):
         for script, who in (
@@ -1526,7 +1695,7 @@ class NodeTests(unittest.TestCase):
 
     def test_connected_means_on(self):
         node = AusBossH3PromptWriter()
-        text, *pictures, video, video_sound, voice, song, under, frames, width, height, keeps = node.write(LINES, 6, picture_1=PICTURE)
+        text, *pictures, video, video_sound, voice, song, under, frames, width, height, keeps, who = node.write(LINES, 6, picture_1=PICTURE)
         self.assertFalse(keeps)
         self.assertIs(pictures[0], PICTURE)
         self.assertEqual(pictures[1:], [None, None, None])
@@ -1583,7 +1752,7 @@ class NodeTests(unittest.TestCase):
 
     def test_with_a_voice_the_song_goes_under_the_clip(self):
         audio = self.audio(30.0)
-        text, *_, voice, song, under, _, _, _, _ = AusBossH3PromptWriter().write(SAYS, 10, picture_1=PICTURE, voice=self.audio(), song=audio)
+        text, *_, voice, song, under, _, _, _, _, _ = AusBossH3PromptWriter().write(SAYS, 10, picture_1=PICTURE, voice=self.audio(), song=audio)
         self.assertNotIn("<Audio 2>", text)
         self.assertIsNotNone(voice)
         self.assertIsNone(song)
@@ -1605,7 +1774,7 @@ class NodeTests(unittest.TestCase):
         self.assertLess(self.under_level(0.01), 0.01)
 
     def test_without_a_voice_the_song_goes_to_h3(self):
-        text, *_, song, under, _, _, _, _ = AusBossH3PromptWriter().write(LINES, 6, picture_1=PICTURE, song=self.audio())
+        text, *_, song, under, _, _, _, _, _ = AusBossH3PromptWriter().write(LINES, 6, picture_1=PICTURE, song=self.audio())
         self.assertIsNotNone(song)
         self.assertIsNone(under)
         self.assertIn("<Audio 1>: fully_copy", text)
@@ -1623,7 +1792,7 @@ class NodeTests(unittest.TestCase):
     def test_a_pasted_prompt_needs_nothing_connected(self):
         output = AusBossH3PromptWriter().write(SIX, 6)
         self.assertEqual(output[0], SIX)
-        self.assertEqual(output[-3:-1], (1344, 756))
+        self.assertEqual(output[11:13], (1344, 756))
 
     def test_a_video_comes_out_with_its_job(self):
         frames = torch.zeros(100, 8, 8, 3)
@@ -1653,9 +1822,9 @@ class NodeTests(unittest.TestCase):
         tall = torch.zeros(1, 736, 560, 3)
         wide = torch.zeros(1, 480, 832, 3)
         video = torch.zeros(100, 720, 1280, 3)
-        self.assertEqual(node.write("@1 sits in @2.", 6, picture_1=tall, picture_2=wide, job_2="place")[-3:-1], (560, 736))
-        self.assertEqual(node.write("@2 waves.", 6, picture_2=wide, job_2="person")[-3:-1], (832, 480))
-        self.assertEqual(node.write("@1 dances.", 6, picture_1=tall, video=video)[-3:-1], (1280, 720))
+        self.assertEqual(node.write("@1 sits in @2.", 6, picture_1=tall, picture_2=wide, job_2="place")[11:13], (560, 736))
+        self.assertEqual(node.write("@2 waves.", 6, picture_2=wide, job_2="person")[11:13], (832, 480))
+        self.assertEqual(node.write("@1 dances.", 6, picture_1=tall, video=video)[11:13], (1280, 720))
 
     def test_a_short_clip_keeps_all_it_has(self):
         frames = torch.zeros(20, 2, 2, 3)
@@ -1838,7 +2007,12 @@ class ClipSoundTests(unittest.TestCase):
         for script in ("@1 replaces the man in the hat.", ""):
             parts = parts_of(script, clip_sound=True, speech=plain([(0.4, 1.9), (2.3, 4.0)]), **SWAP_JOBS)
             line = parts["detailed_description"]
-            self.assertIn("<Subject 2> speaks as in <Video 1>, each word landing exactly on the lip movement of <Video 1>.", line)
+            self.assertIn("<Subject 2> speaks only where ", line)
+            self.assertIn("Any other voice in the sound belongs to someone else; <Subject 2> does not move the lips to those words.", line)
+            if script:   # the words land on the replaced person's lips, not on every voice in the sound
+                self.assertIn("<Subject 2> speaks only where the man in the hat speaks in <Video 1>, each word landing exactly on "
+                              "the lip movement of the man in the hat.", line)
+            self.assertNotIn("lip movement of <Video 1>", line)
             self.assertNotIn("says nothing", line)
             self.assertNotIn("keeps the lips closed", line)
             self.assertEqual(parts["overall_soundscape"], "The original sound of <Video 1> continues throughout.")
@@ -1885,7 +2059,7 @@ class ClipSoundTests(unittest.TestCase):
         self.assertIn("Who told you", off[0])
         hat = node.write("@1 replaces the man in the hat.", 6, picture_1=PICTURE, video=frames, video_sound=sound, video_job="swap the person",
                          clip_sound=True)[0]
-        self.assertIn("<Subject 2> speaks as in <Video 1>", hat)
+        self.assertIn("<Subject 2> speaks only where the man in the hat speaks in <Video 1>", hat)
         self.assertNotIn("says nothing", hat)
         moves = node.write('@1 dances.', 6, picture_1=PICTURE, video=frames, video_sound=sound, video_job="copy its moves", clip_sound=True)
         self.assertEqual(moves[0], node.write('@1 dances.', 6, picture_1=PICTURE, video=frames, video_sound=sound, video_job="copy its moves")[0])

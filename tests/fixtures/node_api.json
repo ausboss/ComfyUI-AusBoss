@@ -243,6 +243,26 @@
       ]
     ]
   },
+  "AUSBOSS_NODES_FollowVideoLatent": {
+    "required": [
+      "latent",
+      "vae",
+      "frames",
+      "follow"
+    ],
+    "optional": [
+      "strength",
+      "hold_frames",
+      "hold",
+      "keep"
+    ],
+    "outputs": [
+      [
+        "LATENT",
+        "latent"
+      ]
+    ]
+  },
   "AUSBOSS_NODES_FrameInterpolate": {
     "required": [
       "frames",
@@ -364,6 +384,10 @@
       [
         "BOOLEAN",
         "keeps_clip_sound"
+      ],
+      [
+        "STRING",
+        "who_goes"
       ]
     ]
   },
@@ -1397,28 +1421,50 @@
       ]
     ]
   },
-  "AUSBOSS_NODES_Upscale": {
+  "AUSBOSS_NODES_VideoControlNet": {
     "required": [
-      "image",
-      "upscaler",
-      "scale",
+      "model",
+      "model_patch",
       "vae",
-      "creativity",
-      "seed",
-      "color_fix"
+      "video",
+      "guide_by",
+      "strength"
     ],
     "optional": [
-      "compare",
-      "compare_with"
+      "custom_strength",
+      "guide_steps",
+      "curve",
+      "face_points",
+      "hands",
+      "pose_model",
+      "guide_video",
+      "pose_every",
+      "pose_of",
+      "person",
+      "vision_model",
+      "who",
+      "new_person"
     ],
     "outputs": [
       [
-        "IMAGE",
-        "image"
+        "MODEL",
+        "model"
       ],
       [
         "IMAGE",
-        "compare_images"
+        "guide"
+      ],
+      [
+        "BOOLEAN",
+        "found"
+      ],
+      [
+        "STRING",
+        "pose"
+      ],
+      [
+        "MASK",
+        "face"
       ]
     ]
   },
@@ -1518,7 +1564,8 @@
       "fixed_frames",
       "last_seconds",
       "min_seconds",
-      "max_seconds"
+      "max_seconds",
+      "clip_settings"
     ],
     "outputs": [
       [
@@ -1560,6 +1607,61 @@
       [
         "IMAGE",
         "original"
+      ],
+      [
+        "AUSBOSS_CLIP_SETTINGS",
+        "clip_settings"
+      ],
+      [
+        "INT",
+        "window_frames"
+      ],
+      [
+        "AUDIO",
+        "window_audio"
+      ]
+    ]
+  },
+  "AUSBOSS_NODES_VideoPieces": {
+    "required": [
+      "piece_frames",
+      "shared_frames",
+      "split_at_cuts",
+      "scene_cut_threshold"
+    ],
+    "optional": [
+      "images",
+      "clip_settings",
+      "piece"
+    ],
+    "outputs": [
+      [
+        "INT",
+        "pieces"
+      ],
+      [
+        "INT",
+        "start"
+      ],
+      [
+        "INT",
+        "frames"
+      ],
+      [
+        "INT",
+        "shared"
+      ],
+      [
+        "BOOLEAN",
+        "continues"
+      ],
+      [
+        "INT",
+        "longest_start"
+      ],
+      [
+        "INT",
+        "longest_frames"
       ]
     ]
   },
@@ -1593,6 +1695,31 @@
       [
         "IMAGE",
         "image"
+      ]
+    ]
+  },
+  "AUSBOSS_NODES_Upscale": {
+    "required": [
+      "image",
+      "upscaler",
+      "scale",
+      "vae",
+      "creativity",
+      "seed",
+      "color_fix"
+    ],
+    "optional": [
+      "compare",
+      "compare_with"
+    ],
+    "outputs": [
+      [
+        "IMAGE",
+        "image"
+      ],
+      [
+        "IMAGE",
+        "compare_images"
       ]
     ]
   }
