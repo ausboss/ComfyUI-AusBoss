@@ -31,20 +31,28 @@ def recorder(name, method, answer, instance=False):
     return type(name, (), {method: classmethod(lambda cls, *a, **k: call(*a, **k))})
 
 
+def split(k):
+    """Two pieces of 6 time frames, sharing what was asked, like ComfyUI's auto split on a small card."""
+    samples, size = k["latent"]["samples"], 6
+    if samples.shape[2] <= size:
+        return [k["latent"]], 0
+    overlap = min(k["temporal_overlap"], size - 1)
+    return [{"samples": samples[:, :, :size]}, {"samples": samples[:, :, size - overlap:]}], overlap
+
+
 def fake_mappings():
     return {
         "UNETLoader": recorder("UNETLoader", "load_unet", lambda **k: ("dit",), instance=True),
         "VAELoader": recorder("VAELoader", "load_vae", lambda **k: ("vae",), instance=True),
         "SeedVR2Preprocess": recorder("SeedVR2Preprocess", "execute", lambda resized_images: Output(resized_images * 0.5)),
-        "VAEEncodeTiled": recorder("VAEEncodeTiled", "encode", lambda **k: ({"samples": k["pixels"]},), instance=True),
+        "VAEEncodeTiled": recorder("VAEEncodeTiled", "encode", lambda **k: ({"samples": k["pixels"].permute(3, 0, 1, 2).unsqueeze(0)},), instance=True),
         "SeedVR2Conditioning": recorder("SeedVR2Conditioning", "execute", lambda **k: Output("pos", "neg")),
         "KSampler": recorder("KSampler", "sample", lambda **k: (k["latent_image"],), instance=True),
-        "VAEDecodeTiled": recorder("VAEDecodeTiled", "decode", lambda **k: (k["samples"]["samples"] * 2,), instance=True),
+        "VAEDecodeTiled": recorder("VAEDecodeTiled", "decode", lambda **k: (k["samples"]["samples"][0].permute(1, 2, 3, 0) * 2,), instance=True),
         "SeedVR2PostProcessing": recorder("SeedVR2PostProcessing", "execute", lambda **k: Output(k["images"])),
-        "SeedVR2TemporalChunk": recorder("SeedVR2TemporalChunk", "execute", lambda **k: Output(
-            [{"samples": k["latent"]["samples"][:5]}, {"samples": k["latent"]["samples"][3:]}], k["temporal_overlap"])),
+        "SeedVR2TemporalChunk": recorder("SeedVR2TemporalChunk", "execute", lambda **k: Output(*split(k))),
         "SeedVR2TemporalMerge": recorder("SeedVR2TemporalMerge", "execute", lambda **k: Output(
-            {"samples": torch.cat([k["latents"][0]["samples"], k["latents"][1]["samples"][k["temporal_overlap"][0]:]])})),
+            {"samples": torch.cat([k["latents"][0]["samples"], k["latents"][1]["samples"][:, :, k["temporal_overlap"][0]:]], dim=2)})),
     }
 
 
@@ -95,13 +103,15 @@ class SeedVR2Tests(unittest.TestCase):
         names = [name for name, _ in CALLS]
         self.assertEqual(names, [
             "UNETLoader", "VAELoader", "SeedVR2Preprocess", "VAEEncodeTiled", "SeedVR2TemporalChunk",
-            "SeedVR2Conditioning", "KSampler", "SeedVR2Conditioning", "KSampler", "SeedVR2TemporalMerge",
-            "VAEDecodeTiled", "SeedVR2PostProcessing",
+            "SeedVR2TemporalChunk", "SeedVR2Conditioning", "KSampler", "SeedVR2Conditioning", "KSampler",
+            "SeedVR2TemporalMerge", "VAEDecodeTiled", "SeedVR2PostProcessing",
         ])
+        splits = [kwargs for name, kwargs in CALLS if name == "SeedVR2TemporalChunk"]
+        # First asked with no overlap to learn the piece size (6), then with a third of it.
+        self.assertEqual([s["temporal_overlap"] for s in splits], [0, 2])
+        self.assertEqual(splits[1]["chunking_mode"], {"chunking_mode": "auto"})
         calls = dict(CALLS)
-        self.assertEqual(calls["SeedVR2TemporalChunk"]["temporal_overlap"], seedvr2.CLIP_OVERLAP)
-        self.assertEqual(calls["SeedVR2TemporalChunk"]["chunking_mode"], {"chunking_mode": "auto"})
-        self.assertEqual(calls["SeedVR2TemporalMerge"]["temporal_overlap"], [seedvr2.CLIP_OVERLAP])
+        self.assertEqual(calls["SeedVR2TemporalMerge"]["temporal_overlap"], [2])
         for name in ("VAEEncodeTiled", "VAEDecodeTiled"):
             self.assertEqual(calls[name]["temporal_size"], 64)
         self.assertEqual(calls["SeedVR2Preprocess"]["resized_images"].shape[0], 9)
@@ -111,7 +121,7 @@ class SeedVR2Tests(unittest.TestCase):
         mappings = fake_mappings()
         del mappings["SeedVR2TemporalMerge"]
         self.pack.NODE_CLASS_MAPPINGS = mappings
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(RuntimeError, "0.28.0 or newer.*turn Video off"):
             seedvr2.run_seedvr2(torch.rand(5, 8, 8, 3), "s.safetensors", 16, 16, vae="v", seed=0, video=True)
         seedvr2.run_seedvr2(torch.rand(1, 8, 8, 3), "s.safetensors", 16, 16, vae="v", seed=0)
 
@@ -123,6 +133,86 @@ class SeedVR2Tests(unittest.TestCase):
         self.pack.NODE_CLASS_MAPPINGS = {}
         with self.assertRaises(RuntimeError):
             seedvr2.run_seedvr2(torch.rand(1, 8, 8, 3), "s.safetensors", 16, 16, vae="v", seed=0)
+
+    def test_a_clip_that_fits_is_sampled_whole(self):
+        seedvr2.run_seedvr2(torch.rand(5, 8, 8, 3), "s.safetensors", 16, 16, vae="v", seed=0, video=True)
+        names = [name for name, _ in CALLS]
+        self.assertEqual(names.count("SeedVR2TemporalChunk"), 1)
+        self.assertNotIn("SeedVR2TemporalMerge", names)
+
+    def test_a_wide_overlap_is_used_where_pieces_are_long(self):
+        mappings = fake_mappings()
+        seen = []
+
+        def long_split(k):
+            seen.append(k["temporal_overlap"])
+            samples = k["latent"]["samples"]
+            size = 18
+            overlap = min(k["temporal_overlap"], size - 1)
+            return [{"samples": samples[:, :, :size]}, {"samples": samples[:, :, size - overlap:]}], overlap
+
+        mappings["SeedVR2TemporalChunk"] = recorder("SeedVR2TemporalChunk", "execute", lambda **k: Output(*long_split(k)))
+        self.pack.NODE_CLASS_MAPPINGS = mappings
+        seedvr2.run_seedvr2(torch.rand(30, 8, 8, 3), "s.safetensors", 16, 16, vae="v", seed=0, video=True)
+        self.assertEqual(seen, [0, seedvr2.CLIP_OVERLAP])
+
+    def test_window_size(self):
+        frame = 100 * 200 * 3 * 2
+        self.assertEqual(seedvr2.window_size(50, 100, 200, None), 50, "no card: one window")
+        self.assertEqual(seedvr2.window_size(50, 100, 200, frame * 400), 50, "fits in a quarter of the card")
+        size = seedvr2.window_size(500, 100, 200, frame * 400)
+        self.assertEqual(size, 97)  # 100 frames fit; 4n+1 below it
+        self.assertEqual((size - 1) % 4, 0)
+        self.assertEqual(seedvr2.window_size(500, 100, 200, frame * 4), seedvr2.MIN_WINDOW, "never under the floor")
+        self.assertEqual(seedvr2.window_size(500, 100, 200, frame * 400, value_bytes=4), 49)
+
+    def test_windows_cover_the_clip_and_share_frames(self):
+        for frames, size in ((107, 21), (22, 21), (300, 57), (58, 57), (21, 21), (5, 21), (1000, 97)):
+            spans = seedvr2.windows(frames, size)
+            self.assertEqual(spans[0][0], 0)
+            self.assertEqual(spans[-1][1], frames)
+            for (start, end) in spans:
+                self.assertEqual(end - start, min(size, frames))
+            for (a, b), (c, d) in zip(spans, spans[1:]):
+                self.assertLess(a, c)
+                self.assertGreaterEqual(b - c, min(seedvr2.WINDOW_OVERLAP, size // 2), (frames, size, spans))
+            total = torch.zeros(frames)
+            for at, (start, end) in enumerate(spans):
+                weights = seedvr2.blend_weights(spans, at)
+                self.assertEqual(weights.shape[0], end - start)
+                self.assertTrue(bool((weights > 0).all()))
+                total[start:end] += weights
+            self.assertTrue(bool((total > 0).all()))
+            if len(spans) == 2:
+                self.assertTrue(torch.allclose(total, torch.ones(frames)), "two windows fade into each other exactly")
+
+    def test_a_long_clip_goes_in_windows_and_blends_back(self):
+        clip = torch.rand(60, 16, 16, 3)
+        whole = seedvr2.run_seedvr2(clip, "s.safetensors", 32, 32, vae="v", seed=3, video=True)
+        CALLS.clear()
+        before = seedvr2._card_bytes
+        work_h, work_w = seedvr2.methods.seedvr2_work_size(32, 32)
+        seedvr2._card_bytes = lambda: work_h * work_w * 3 * 4 * 25 * 4  # 25 frames fit in a quarter
+        try:
+            windowed = seedvr2.run_seedvr2(clip, "s.safetensors", 32, 32, vae="v", seed=3, video=True)
+        finally:
+            seedvr2._card_bytes = before
+        posts = [kwargs["original_resized_images"].shape[0] for name, kwargs in CALLS if name == "SeedVR2PostProcessing"]
+        self.assertGreater(len(posts), 1)
+        self.assertTrue(all(count == 25 for count in posts), posts)
+        self.assertEqual(sum(1 for name, _ in CALLS if name == "UNETLoader"), 0, "the model stays loaded between windows")
+        self.assertEqual(tuple(windowed.shape), (60, 32, 32, 3))
+        # The fake chain changes each frame on its own, so the blend gives back the whole-clip result.
+        self.assertTrue(torch.allclose(windowed, whole, atol=1e-5))
+
+    def test_pictures_are_never_windowed(self):
+        before = seedvr2._card_bytes
+        seedvr2._card_bytes = lambda: 1
+        try:
+            seedvr2.run_seedvr2(torch.rand(30, 8, 8, 3), "s.safetensors", 16, 16, vae="v", seed=0)
+        finally:
+            seedvr2._card_bytes = before
+        self.assertEqual(sum(1 for name, _ in CALLS if name == "SeedVR2PostProcessing"), 1)
 
 
 if __name__ == "__main__":

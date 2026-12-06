@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  USES, defaultVae, methodOf, methodUses, parseCompareWith, serializeCompareWith, resolveTicks, tickRows, vaeFits, vaeOptions,
+  USES, defaultVae, methodOf, methodUses, parseCompareWith, runUses, serializeCompareWith, resolveTicks, tickRows, vaeFits, vaeOptions,
 } from "../js/shared/upscale_choices.mjs";
 
 const SEEDVR2 = "SeedVR2 · seedvr2_3b_int8_convrot.safetensors";
@@ -133,4 +133,15 @@ test("a ticked upscaler saved by its file name finds the one copy in a subfolder
     ["Kandinsky SR · kandinsky/diffusion_pytorch_model.safetensors", "Model · x.pth", "Model · gone.pth"],
   );
   assert.deepEqual(resolveTicks(installed, []), []);
+});
+
+test("Video shows while any SeedVR2 the run uses reads it: picked, or ticked with Compare open", () => {
+  assert.equal(runUses({ upscaler: SEEDVR2 }, "video"), true);
+  assert.equal(runUses({ upscaler: MODEL }, "video"), false);
+  const ticked = serializeCompareWith([MODEL, SEEDVR2]);
+  assert.equal(runUses({ upscaler: MODEL, compare: true, compare_with: ticked }, "video"), true);
+  assert.equal(runUses({ upscaler: MODEL, compare: false, compare_with: ticked }, "video"), false, "Compare closed: only the pick runs");
+  assert.equal(runUses({ upscaler: MODEL, compare: true, compare_with: serializeCompareWith([KANDINSKY]) }, "video"), false);
+  assert.equal(runUses({ upscaler: MODEL, compare: true, compare_with: "not json" }, "video"), false);
+  assert.equal(runUses(undefined, "video"), false);
 });

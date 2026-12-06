@@ -33,15 +33,29 @@ export function methodOf(choice) {
   return file ? PREFIXES[choice.slice(0, at)] ?? null : null;
 }
 
+// A setting a run reads: the picked upscaler's, or with Compare open, any
+// ticked upscaler's (Video changes a ticked SeedVR2 tab too).
+export function runUses(values, name) {
+  if (methodUses(values?.upscaler, name)) return true;
+  return values?.compare === true && parseCompareWith(values?.compare_with).some((choice) => methodUses(choice, name));
+}
+
 export function methodUses(choice, name) {
   const method = methodOf(choice);
   return Boolean(method && USES[method].includes(name));
 }
 
+// "flux" in a VAE's path means FLUX.1's, which Kandinsky SR reads; FLUX.2 and
+// later VAEs make a different latent and never match it.
+const LATER_FLUX = /flux[\W_]?[2-9]/;
+
 function vaeMatches(method, name, hints = VAE_HINTS[method]) {
   const lowered = String(name).toLowerCase();
   const base = lowered.split(/[\\/]/).pop();
-  return hints.some((hint) => (hint.endsWith(".safetensors") ? base === hint : lowered.includes(hint)));
+  return hints.some((hint) => {
+    if (hint.endsWith(".safetensors")) return base === hint;
+    return lowered.includes(hint) && !(hint === "flux" && LATER_FLUX.test(lowered));
+  });
 }
 
 // The VAEs that suit the entry's method, in the order ComfyUI lists them.

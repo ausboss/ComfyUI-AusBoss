@@ -53,6 +53,7 @@ class ClassicTests(unittest.TestCase):
         self.real_nodes.NODE_CLASS_MAPPINGS = fake.NODE_CLASS_MAPPINGS
         FakeLoader.loaded.clear()
         FakeUpscale.calls = 0
+        classic.release()
 
     def tearDown(self):
         if self.real_mappings is None:
@@ -93,6 +94,18 @@ class ClassicTests(unittest.TestCase):
         self.real_nodes.NODE_CLASS_MAPPINGS = {}
         with self.assertRaises(RuntimeError):
             classic.run_classic(torch.rand(1, 8, 8, 3), "x.pth", 16, 16)
+
+
+    def test_the_model_loads_once_for_many_frames(self):
+        for _ in range(5):
+            classic.run_classic(torch.rand(1, 8, 8, 3), "4x-UltraSharp.pth", 16, 16)
+        self.assertEqual(FakeLoader.loaded, ["4x-UltraSharp.pth"])
+        classic.run_classic(torch.rand(1, 8, 8, 3), "2x-Other.pth", 16, 16)
+        self.assertEqual(FakeLoader.loaded, ["4x-UltraSharp.pth", "2x-Other.pth"])
+        classic.release()
+        classic.run_classic(torch.rand(1, 8, 8, 3), "2x-Other.pth", 16, 16)
+        self.assertEqual(FakeLoader.loaded[-1], "2x-Other.pth")
+        self.assertEqual(len(FakeLoader.loaded), 3)
 
 
 if __name__ == "__main__":

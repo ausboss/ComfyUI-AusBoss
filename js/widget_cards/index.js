@@ -29,7 +29,7 @@ import { SEAM_MENU, SEAM_MUTE_TITLES, isBlendIn, seamCornerReserve } from "../sh
 import { NUMBER_LOOK_MENU, TEXT_LOOK_MENU, setTextLook, textLook, textLookCornerReserve } from "../shared/text_look.mjs";
 import { fineEdgeLabel } from "../shared/touch_math.mjs";
 import { valueToTake, wiredLimits } from "../shared/wired_limits.mjs";
-import { methodUses, vaeOptions } from "../shared/upscale_choices.mjs";
+import { methodUses, runUses, vaeOptions } from "../shared/upscale_choices.mjs";
 
 // The Source lists preview the hovered file straight from ComfyUI's /view.
 const viewUrl = (value) => api.apiURL(`/view?${mediaViewQuery(value)}`);
@@ -697,7 +697,7 @@ const CARDS = {
       { widget: "creativity", label: "Creativity", when: upscaleUses("creativity") },
       { widget: "seed", label: "Seed", when: upscaleUses("seed") },
       { widget: "color_fix", label: "Colour fix", when: upscaleUses("color_fix") },
-      { widget: "video", label: "Video", when: upscaleUses("video") },
+      { widget: "video", label: "Video", when: (values) => runUses(values, "video") },
     ],
   },
   AUSBOSS_NODES_FollowVideoLatent: {

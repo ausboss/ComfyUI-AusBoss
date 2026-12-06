@@ -150,5 +150,13 @@ class ChoiceTests(unittest.TestCase):
         self.assertFalse(methods.is_kandinsky_sr(str(root / "missing.safetensors")))
 
 
+    def test_later_flux_vaes_do_not_suit_kandinsky(self):
+        kandinsky = methods.METHODS["kandinsky"]
+        for name in ("flux2-vae.safetensors", "FLUX.2/flux2_vae.safetensors", "flux_2_vae.safetensors", "flux3_vae.safetensors"):
+            self.assertFalse(methods.vae_matches(kandinsky, name), name)
+        for name in ("flux_vae.safetensors", "FLUX/flux1-vae.safetensors", "ae.safetensors", "flux-vae-bf16.safetensors"):
+            self.assertTrue(methods.vae_matches(kandinsky, name), name)
+
+
 if __name__ == "__main__":
     unittest.main()

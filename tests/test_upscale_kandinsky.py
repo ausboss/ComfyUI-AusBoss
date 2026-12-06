@@ -153,5 +153,22 @@ class ModelTests(unittest.TestCase):
         ksr.release()
 
 
+    def test_a_vae_of_another_kind_is_refused(self):
+        class Loader:
+            channels = 128
+
+            def load_vae(self, vae_name):
+                return (types.SimpleNamespace(latent_channels=Loader.channels),)
+
+        ksr.release()
+        with patch.object(ksr, "_core_nodes", lambda: {"VAELoader": Loader}):
+            with self.assertRaises(ksr.methods.WrongVae) as caught:
+                ksr._vae("flux2-vae.safetensors")
+            self.assertIn("FLUX.1", str(caught.exception))
+            Loader.channels = 16
+            self.assertEqual(ksr._vae("ae.safetensors").latent_channels, 16)
+        ksr.release()
+
+
 if __name__ == "__main__":
     unittest.main()

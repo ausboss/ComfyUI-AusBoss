@@ -11,11 +11,13 @@ export const PATCH_LIMIT = 1024;
 
 const isObject = (value) => value !== null && typeof value === "object";
 
-// The comparison a run sent (`output.upscale_compare[0]`), or null. Each tab
-// keeps `index`, its place in the list the server sent: the patch route
-// names a tab by it.
+// The comparison a run sent, or null. A list input runs the node once per
+// item and the server holds only the last item's comparison, so the last
+// one sent is the one shown. Each tab keeps `index`, its place in the list
+// the server sent: the patch route names a tab by it.
 export function tabsFromMessage(message) {
-  const sent = message?.upscale_compare?.[0];
+  const all = message?.upscale_compare;
+  const sent = Array.isArray(all) ? all[all.length - 1] : undefined;
   if (!isObject(sent) || typeof sent.run !== "string" || !sent.run || !Array.isArray(sent.tabs)) return null;
   const tabs = [];
   sent.tabs.forEach((tab, index) => {

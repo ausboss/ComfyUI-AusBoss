@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import json
 import math
 import os
+import re
 import struct
 import sys
 from typing import Callable
@@ -20,6 +21,13 @@ TOO_BIG_MP = 128
 SEEDVR2_MAX_PIXELS = 12_000_000
 SEEDVR2_MULTIPLE = 32
 SEPARATOR = " · "
+# "flux" in a VAE's path means FLUX.1's, which Kandinsky SR reads; FLUX.2 and
+# later VAEs make a different latent and never match it.
+LATER_FLUX = re.compile(r"flux[\W_]?[2-9]")
+
+
+class WrongVae(ValueError):
+    """The VAE loaded is not the kind the upscaler reads."""
 
 KANDINSKY_STEPS = (1, 2, 4)
 # Nine creativity levels per scale, each one of the timesteps baked into the
@@ -212,7 +220,7 @@ def vae_matches(method: Method, name: str, hints=None) -> bool:
         if hint.endswith(".safetensors"):
             if base == hint:
                 return True
-        elif hint in lowered:
+        elif hint in lowered and not (hint == "flux" and LATER_FLUX.search(lowered)):
             return True
     return False
 

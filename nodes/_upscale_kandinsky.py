@@ -30,6 +30,10 @@ BAKED_TIMESTEPS = (
 )
 NOT_A_KANDINSKY_FILE = "Upscale: {name} is not a Kandinsky ImageSR 2.0 file (it has no {missing})."
 NEEDS_VAE = "Upscale: Kandinsky SR needs ComfyUI's Load VAE node. Update ComfyUI."
+# Kandinsky SR works in FLUX.1's latent: 16 channels.
+LATENT_CHANNELS = 16
+WRONG_VAE = ("Upscale: Kandinsky SR needs the FLUX.1 VAE (ae.safetensors). {name} makes another kind of "
+             "latent. Pick the FLUX.1 VAE in VAE.")
 
 _loaded: dict = {}
 
@@ -151,7 +155,11 @@ def _vae(name: str):
         loader = _core_nodes().get("VAELoader")
         if loader is None:
             raise RuntimeError(NEEDS_VAE)
-        _loaded["vae"] = (name, call(loader, "load_vae", vae_name=name)[0])
+        loaded = call(loader, "load_vae", vae_name=name)[0]
+        channels = getattr(loaded, "latent_channels", None)
+        if isinstance(channels, int) and channels != LATENT_CHANNELS:
+            raise methods.WrongVae(WRONG_VAE.format(name=name))
+        _loaded["vae"] = (name, loaded)
     return _loaded["vae"][1]
 
 

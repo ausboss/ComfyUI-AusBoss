@@ -18,6 +18,22 @@ NEEDS_CORE = (
     "Update ComfyUI, or pick another upscaler."
 )
 
+# The loaded model, kept while the same file runs again: a video's frames run
+# one by one, and loading the file for each frame cost more than enlarging it.
+_cache: dict = {}
+
+
+def release() -> None:
+    """Forget the loaded upscale model."""
+    _cache.clear()
+
+
+def _model(loader, filename: str):
+    if _cache.get("name") != filename:
+        _cache.clear()
+        _cache.update(name=filename, model=loader.execute(model_name=filename).result[0])
+    return _cache["model"]
+
 
 def rgb(image: torch.Tensor) -> torch.Tensor:
     """A BHWC float batch with exactly three channels."""
@@ -35,16 +51,13 @@ def run_classic(image: torch.Tensor, filename: str, height: int, width: int, **_
     loader, runner = core.get("UpscaleModelLoader"), core.get("ImageUpscaleWithModel")
     if not hasattr(loader, "execute") or not hasattr(runner, "execute"):
         raise RuntimeError(NEEDS_CORE)
-    model = loader.execute(model_name=filename).result[0]
-    try:
-        # Always one pass, so Scale 1 (or a 1x model) still cleans the picture up;
-        # more passes only while the picture grows and is still too small.
-        start = rgb(image)
-        grown = rgb(runner.execute(upscale_model=model, image=start).result[0])
-        if grown.shape[1] > start.shape[1] or grown.shape[2] > start.shape[2]:
-            grown = _model_enlarge(model, grown, width, height)
-    finally:
-        del model
+    model = _model(loader, filename)
+    # Always one pass, so Scale 1 (or a 1x model) still cleans the picture up;
+    # more passes only while the picture grows and is still too small.
+    start = rgb(image)
+    grown = rgb(runner.execute(upscale_model=model, image=start).result[0])
+    if grown.shape[1] > start.shape[1] or grown.shape[2] > start.shape[2]:
+        grown = _model_enlarge(model, grown, width, height)
     return resample_batch(grown, width, height, "lanczos").clamp(0.0, 1.0)
 
 

@@ -44,10 +44,11 @@ Refresh the page, or press `R`, after adding a file.
 - **Seed** (`seed`): SeedVR2 only. The same seed gives the same result.
 - **Colour fix** (`color_fix`, starts at `lab`): SeedVR2 only. How its
   colours are set back to your picture's. `lab` is the most faithful.
-- **Video** (`video`, starts off): SeedVR2 only. Turn it on when the pictures
-  are a video's frames, such as from Load Video. SeedVR2 then works on the
-  frames together and the detail holds still. Leave it off for separate
-  pictures, or they would be mixed into each other.
+- **Video** (`video`, starts off): SeedVR2 only, shown while SeedVR2 is picked
+  or ticked in Compare. Turn it on when the pictures are a video's frames,
+  such as from Load Video. SeedVR2 then works on the frames together and the
+  detail holds still. Leave it off for separate pictures, or they would be
+  mixed into each other. Needs ComfyUI 0.28.0 or newer.
 
 ## Videos
 
@@ -60,7 +61,9 @@ example is set up this way.
 - **Kandinsky SR and upscale models** work one frame at a time. They run on a
   video too, but the fine detail they add can shimmer from frame to frame.
 - A long or large video needs a lot of memory (RAM): the whole clip is held
-  at the new size. Trim it, or lower **Scale**, if it runs out.
+  at the new size. Trim it, or lower **Scale**, if it runs out. On the
+  graphics card, a clip too long for it is worked on in overlapping pieces
+  by itself.
 
 ## Compare
 
@@ -125,10 +128,13 @@ Closing Compare drops the held results.
   as many passes as the size needs, then a lanczos resize to the exact size.
 - **Held results** are kept as 8-bit pixels in system memory, for the latest
   run of each Upscale node only.
-- **SeedVR2 with Video on** encodes the whole clip with SeedVR2's video VAE
-  (64 frames at a time), samples it in pieces of time sized to the free
-  graphics memory with ComfyUI's Split / Merge SeedVR2 Latents (2 latent
-  frames shared and blended between pieces), and decodes it whole. Measured
+- **SeedVR2 with Video on** encodes the clip with SeedVR2's video VAE,
+  samples it in pieces of time sized to the free graphics memory with
+  ComfyUI's Split / Merge SeedVR2 Latents (up to 5 latent frames shared, the
+  middle one blended), and decodes it whole. The VAE takes every frame it
+  encodes onto the graphics card at once, so a clip whose frames would fill
+  more than a quarter of the card's memory is worked on in windows of frames
+  that share 8 frames and fade from one into the next. Measured
   on a 4.5 s clip, 480x864 to 960x1728: about as fast as frame by frame
   (75 s against 69 s on an RTX 5090), and the change from one frame to the
   next beyond the clip's own motion dropped from 1.63 to 1.37 times that of

@@ -154,3 +154,9 @@ test("a pan moves the patch with the pointer and stays inside the result", () =>
   assert.deepEqual(panPatch(patch, 10.6, 0, result), { x: 989, y: 1000, w: 500, h: 400 }, "whole pixels");
   assert.deepEqual(panPatch({ x: 0, y: 0, w: 3000, h: 2000 }, 40, 40, result), { x: 0, y: 0, w: 3000, h: 2000 }, "nothing to pan");
 });
+
+test("a list input sends one comparison per item: the last one, which the server holds, is shown", () => {
+  const first = message().upscale_compare[0];
+  const last = { ...first, run: "last-run" };
+  assert.equal(tabsFromMessage({ upscale_compare: [first, last] }).run, "last-run");
+});

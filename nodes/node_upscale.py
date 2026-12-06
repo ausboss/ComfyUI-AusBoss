@@ -31,6 +31,7 @@ COLOR_FIXES = ["lab", "wavelet", "adain", "none"]
 FILE_NOT_FOUND = "file not found"
 OUT_OF_MEMORY = "ran out of memory on this card"
 VAE_NOT_FOUND = "no VAE for it here"
+WRONG_VAE = "its VAE does not suit it"
 NEEDS_VAE = "Upscale: {name} needs a VAE. Pick one in VAE, or put its VAE file in models/vae."
 NO_UPSCALER = "(no upscaler installed)"
 NOT_INSTALLED = ("Upscale: the upscaler {choice!r} is not installed here. Pick another one, "
@@ -51,6 +52,18 @@ def _oom_types(mm) -> tuple:
     if found is None or found is Exception:
         found = torch.cuda.OutOfMemoryError
     return (found, MemoryError)
+
+
+def _is_oom(error: BaseException, mm) -> bool:
+    """Out of memory, also when ComfyUI wraps it in another error (SeedVR2's
+    colour fix raises a RuntimeError from the OOM of its last try)."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, _oom_types(mm)) or "out of memory" in str(error).lower() or " oom " in f" {error} ".lower():
+            return True
+        error = error.__cause__ or error.__context__
+    return False
 
 
 def _vae_list() -> list[str]:
@@ -120,8 +133,18 @@ def _scope(unique_id, extra_pnginfo, fallback) -> str:
     return f"{workflow}:{unique_id if unique_id is not None else fallback}"
 
 
-def _tab_order(upscaler: str, listed: list[str]) -> list[str]:
-    """The tabs as they are ticked; the picked upscaler leads when it is not ticked."""
+def _tab_order(upscaler: str, listed: list[str], same=None) -> list[str]:
+    """The tabs as they are ticked; the picked upscaler leads when it is not ticked.
+    ``same(choice)`` names the file an entry runs: two entries for one file
+    (a file name and its subfolder copy) make one tab, under the picked name
+    when it is one of them."""
+    if same is not None:
+        picked = same(upscaler)
+        listed = [upscaler if picked is not None and same(choice) == picked else choice for choice in listed]
+        firsts: dict = {}
+        for choice in listed:
+            firsts.setdefault(same(choice) or ("missing", choice), choice)
+        listed = [choice for choice in listed if firsts[same(choice) or ("missing", choice)] == choice]
     tabs = list(dict.fromkeys(listed))
     return tabs if upscaler in tabs else [upscaler] + tabs
 
@@ -197,6 +220,12 @@ class AusBossUpscale:
         pictures = [method.run(rgb(image[i:i + 1]), filename, height, width, **settings) for i in range(image.shape[0])]
         return torch.cat([rgb(picture) for picture in pictures], dim=0)
 
+    @classmethod
+    def _runs_file(cls, choice: str):
+        """The method and file an entry runs, or None when it is not here."""
+        found = cls._installed(choice)
+        return (found[0].key, found[1]) if found else None
+
     @staticmethod
     def _installed(choice: str):
         """The method and file of one entry, or None when it is not here."""
@@ -239,11 +268,12 @@ class AusBossUpscale:
             result = self._run_one(method, filename, image, height, width, _settings(method, scale, values))
             return {"result": (result, result)}
 
-        tabs = _tab_order(upscaler, _compare_list(compare_with))
-        total_mp = len(tabs) * image.shape[0] * height * width / 1e6
+        tabs = _tab_order(upscaler, _compare_list(compare_with), self._runs_file)
+        running = sum(1 for choice in tabs if self._installed(choice))
+        total_mp = running * image.shape[0] * height * width / 1e6
         if total_mp > COMPARE_LIMIT_MP:
             raise ValueError(
-                f"Upscale: comparing {len(tabs)} upscalers at this size makes {total_mp:.0f} MP of results; "
+                f"Upscale: comparing {running} upscalers at this size makes {total_mp:.0f} MP of results; "
                 f"the limit is {COMPARE_LIMIT_MP} MP. Tick fewer, or lower Scale."
             )
         return self._compare(image, upscaler, tabs, float(scale), values, height, width, scope, mm)
@@ -261,6 +291,15 @@ class AusBossUpscale:
 
         # The picked upscaler runs first; the tabs and the batch keep the ticked order.
         done: dict = {}
+        try:
+            self._run_tabs(image, upscaler, tabs, found, settings, keys, height, width, scope, run, done, mm)
+        except BaseException:
+            # A cancel or an error: let go of the model that was running.
+            self._unload(mm)
+            raise
+        return self._finish(image, upscaler, tabs, height, width, run, done)
+
+    def _run_tabs(self, image, upscaler, tabs, found, settings, keys, height, width, scope, run, done, mm):
         for choice in sorted(tabs, key=lambda c: c != upscaler):
             if mm:
                 mm.throw_exception_if_processing_interrupted()
@@ -280,8 +319,14 @@ class AusBossUpscale:
             started = time.perf_counter()
             try:
                 result = self._run_one(method, filename, image, height, width, settings[choice])
-            except _oom_types(mm):
+            except methods.WrongVae:
+                # A compared upscaler with an unsuitable VAE is skipped; the picked one says why.
                 if choice == upscaler:
+                    raise
+                done[choice] = WRONG_VAE
+                continue
+            except Exception as error:
+                if choice == upscaler or not _is_oom(error, mm):
                     raise
                 self._unload(mm)
                 done[choice] = OUT_OF_MEMORY
@@ -291,6 +336,7 @@ class AusBossUpscale:
             self._unload(mm)
             done[choice] = key
 
+    def _finish(self, image, upscaler, tabs, height, width, run, done):
         shown, ready = [], []
         for choice in tabs:
             entry = {"choice": choice, "seconds": None, "width": width, "height": height, "preview": None, "skipped": None}
@@ -316,18 +362,21 @@ class AusBossUpscale:
             part.div_(255.0)
             if choice == upscaler:
                 picked_result = part
-        STORE.publish(run)
+        # Every file is written before the run replaces the last one held, so a
+        # failed write leaves the comparison on screen working.
         payload = {
             "run": run.run_id,
             "picked": upscaler,
             "input": save_temp_preview(_shrunk(image, PREVIEW_PIXELS), self._prefix, "Upscale"),
             "tabs": shown,
         }
+        STORE.publish(run)
         return {"ui": {"upscale_compare": [payload]}, "result": (picked_result, batch)}
 
     @staticmethod
     def _unload(mm) -> None:
         _upscale_seedvr2.release()
+        _upscale_classic.release()
         if _upscale_kandinsky is not None and hasattr(_upscale_kandinsky, "release"):
             _upscale_kandinsky.release()
         if mm:

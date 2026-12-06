@@ -349,5 +349,71 @@ class NodeTests(unittest.TestCase):
         self.assertEqual(len(out["ui"]["upscale_compare"][0]["tabs"]), 1)
 
 
+    def test_a_wrapped_out_of_memory_skips_a_compared_tab(self):
+        def broke(*_, **__):
+            try:
+                raise torch.cuda.OutOfMemoryError("CUDA out of memory")
+            except torch.cuda.OutOfMemoryError as error:
+                raise RuntimeError("SeedVR2PostProcessing: color correction OOM at one frame") from error
+        methods.wire("seedvr2", broke)
+        out = self.run_node(compare=True, compare_with=[SEEDVR])
+        self.assertEqual(out["ui"]["upscale_compare"][0]["tabs"][1]["skipped"], "ran out of memory on this card")
+
+        def other(*_, **__):
+            raise RuntimeError("something else")
+        methods.wire("seedvr2", other)
+        with self.assertRaisesRegex(RuntimeError, "something else"):
+            self.run_node(compare=True, compare_with=[SEEDVR], unique_id="8")
+
+    def test_a_vae_of_another_kind_skips_a_compared_tab(self):
+        def wrong(*_, **__):
+            raise methods.WrongVae("Upscale: wrong VAE")
+        methods.wire("seedvr2", wrong)
+        out = self.run_node(compare=True, compare_with=[SEEDVR])
+        self.assertEqual(out["ui"]["upscale_compare"][0]["tabs"][1]["skipped"], "its VAE does not suit it")
+        with self.assertRaises(methods.WrongVae):
+            self.run_node(upscaler=SEEDVR, compare=True, compare_with=[MODEL], unique_id="8")
+
+    def test_cancel_lets_go_of_the_running_model(self):
+        def cancelled(*_, **__):
+            node_upscale._upscale_seedvr2._cache.update(key="loaded")  # loaded, then stopped while sampling
+            raise InterruptedError("stopped")
+        methods.wire("seedvr2", cancelled)
+        with self.assertRaises(InterruptedError):
+            self.run_node(upscaler=SEEDVR, compare=True, compare_with=[OTHER])
+        self.assertEqual(FakeMM.unloads, 1)
+        self.assertEqual(node_upscale._upscale_seedvr2._cache, {})
+
+    def test_one_file_ticked_under_two_names_runs_once(self):
+        lists = {"diffusion_models": ["seedvr2_3b.safetensors"],
+                 "upscale_models": ["sub/4x-UltraSharp.pth", "2x-Other.pth"],
+                 "vae": ["seedvr2_vae.safetensors"]}
+        with patch.object(Folders, "get_filename_list", lambda self, folder: lists.get(folder, [])):
+            out = self.run_node(upscaler=MODEL, compare=True, compare_with=["Model · sub/4x-UltraSharp.pth", OTHER])
+        self.assertEqual([c[1] for c in CALLS], ["sub/4x-UltraSharp.pth", "2x-Other.pth"])
+        self.assertEqual([tab["choice"] for tab in out["ui"]["upscale_compare"][0]["tabs"]], [MODEL, OTHER])
+        self.assertEqual(tuple(out["result"][1].shape), (2, 80, 120, 3))
+
+    def test_missing_tabs_do_not_count_toward_the_size_limit(self):
+        with patch.object(node_upscale, "COMPARE_LIMIT_MP", 0.02):  # two 80 x 120 results fit, three do not
+            self.run_node(compare=True, compare_with=[MODEL, "Model · gone.pth", "Model · not-here.pth"])
+            with self.assertRaisesRegex(ValueError, "Tick fewer"):
+                self.run_node(compare=True, compare_with=[MODEL, SEEDVR, OTHER])
+
+    def test_a_failed_preview_write_keeps_the_last_comparison(self):
+        image = torch.rand(1, 40, 60, 3)
+        first = self.run_node(image=image, compare=True, compare_with=[MODEL, SEEDVR])["ui"]["upscale_compare"][0]
+
+        real = node_upscale.save_temp_preview
+
+        def full(picture, *args, **kwargs):
+            if tuple(picture.shape[1:3]) == (40, 60):  # the input's preview, written last
+                raise OSError(28, "No space left on device")
+            return real(picture, *args, **kwargs)
+        with patch.object(node_upscale, "save_temp_preview", full), self.assertRaises(OSError):
+            self.run_node(image=torch.rand(1, 40, 60, 3), compare=True, compare_with=[MODEL, OTHER])
+        self.assertTrue(STORE.cut_patch(first["run"], 1, "b", 0, 0, 8, 8))
+
+
 if __name__ == "__main__":
     unittest.main()
