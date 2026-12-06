@@ -156,8 +156,12 @@ def _vae(name: str):
         if loader is None:
             raise RuntimeError(NEEDS_VAE)
         loaded = call(loader, "load_vae", vae_name=name)[0]
+        # A picture VAE with 16 channels, as FLUX.1's. A video VAE (Wan 2.1's has
+        # 16 channels too) makes a latent with time in it, which Kandinsky SR
+        # cannot read.
         channels = getattr(loaded, "latent_channels", None)
-        if isinstance(channels, int) and channels != LATENT_CHANNELS:
+        dims = getattr(loaded, "latent_dim", 2)
+        if (isinstance(channels, int) and channels != LATENT_CHANNELS) or (isinstance(dims, int) and dims != 2):
             raise methods.WrongVae(WRONG_VAE.format(name=name))
         _loaded["vae"] = (name, loaded)
     return _loaded["vae"][1]

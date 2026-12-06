@@ -30,7 +30,9 @@ export function methodOf(choice) {
   const at = choice.indexOf(SEPARATOR);
   if (at < 0) return null;
   const file = choice.slice(at + SEPARATOR.length);
-  return file ? PREFIXES[choice.slice(0, at)] ?? null : null;
+  const prefix = choice.slice(0, at);
+  // Own keys only: a saved "constructor · x" must not find Object's own.
+  return file && Object.hasOwn(PREFIXES, prefix) ? PREFIXES[prefix] : null;
 }
 
 // A setting a run reads: the picked upscaler's, or with Compare open, any

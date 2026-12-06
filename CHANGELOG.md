@@ -14,8 +14,9 @@ All notable changes to ComfyUI-AusBoss are documented here.
   nothing more. Kandinsky ImageSR 2.0 runs in the pack itself, at x1, x2 or
   x4, with no other pack to install. For a video, SeedVR2 with **Video** on
   works on the frames together, so the detail holds still from frame to
-  frame, and a clip too long for the graphics card goes in overlapping
-  pieces (ComfyUI 0.28.0 or newer). The ? page says which files to get.
+  frame, and a clip too long for the graphics card or the memory goes in
+  overlapping pieces. SeedVR2 needs ComfyUI 0.28.0 or newer. The ? page says
+  which files to get.
 - **New example: Upscale Video.** Load a video, and it comes out larger and
   sharper with its sound, through Upscale 🆎 and SeedVR2.
 

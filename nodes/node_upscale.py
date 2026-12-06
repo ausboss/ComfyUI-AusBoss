@@ -55,12 +55,15 @@ def _oom_types(mm) -> tuple:
 
 
 def _is_oom(error: BaseException, mm) -> bool:
-    """Out of memory, also when ComfyUI wraps it in another error (SeedVR2's
-    colour fix raises a RuntimeError from the OOM of its last try)."""
+    """Out of memory, by ComfyUI's own test where it has one, also when ComfyUI
+    wraps it in another error (SeedVR2's colour fix raises a RuntimeError from
+    the OOM of its last try). The words of a message are never read: a file
+    name could hold them."""
+    check = getattr(mm, "is_oom", None) if mm else None
     seen = set()
     while error is not None and id(error) not in seen:
         seen.add(id(error))
-        if isinstance(error, _oom_types(mm)) or "out of memory" in str(error).lower() or " oom " in f" {error} ".lower():
+        if isinstance(error, _oom_types(mm)) or (callable(check) and check(error)):
             return True
         error = error.__cause__ or error.__context__
     return False
@@ -294,8 +297,12 @@ class AusBossUpscale:
         try:
             self._run_tabs(image, upscaler, tabs, found, settings, keys, height, width, scope, run, done, mm)
         except BaseException:
-            # A cancel or an error: let go of the model that was running.
-            self._unload(mm)
+            # A cancel or an error: let go of the model that was running. A
+            # failure while letting go never hides the cancel or error itself.
+            try:
+                self._unload(mm)
+            except Exception as cleanup:
+                print(f"[AusBoss] Upscale: could not free memory after a stop: {cleanup}")
             raise
         return self._finish(image, upscaler, tabs, height, width, run, done)
 
@@ -323,6 +330,7 @@ class AusBossUpscale:
                 # A compared upscaler with an unsuitable VAE is skipped; the picked one says why.
                 if choice == upscaler:
                     raise
+                self._unload(mm)
                 done[choice] = WRONG_VAE
                 continue
             except Exception as error:

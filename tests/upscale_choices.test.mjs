@@ -145,3 +145,12 @@ test("Video shows while any SeedVR2 the run uses reads it: picked, or ticked wit
   assert.equal(runUses({ upscaler: MODEL, compare: true, compare_with: "not json" }, "video"), false);
   assert.equal(runUses(undefined, "video"), false);
 });
+
+test("a saved label that names a built-in word is no method and breaks nothing", () => {
+  for (const label of ["constructor · gone.safetensors", "toString · x", "__proto__ · y"]) {
+    assert.equal(methodOf(label), null, label);
+    assert.equal(methodUses(label, "video"), false, label);
+  }
+  const ticked = JSON.stringify(["constructor · gone.safetensors"]);
+  assert.equal(runUses({ upscaler: MODEL, compare: true, compare_with: ticked }, "video"), false);
+});

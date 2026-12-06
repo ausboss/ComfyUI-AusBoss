@@ -7,6 +7,8 @@ size.
 
 from __future__ import annotations
 
+import os
+
 import torch
 
 from . import _upscale_methods as methods
@@ -28,10 +30,21 @@ def release() -> None:
     _cache.clear()
 
 
+def _stamp(filename: str):
+    """The file and when it last changed, so a file replaced under the same
+    name is loaded again."""
+    try:
+        path = methods._folders().get_full_path("upscale_models", filename)
+        return (filename, os.path.getmtime(path), os.path.getsize(path)) if path else (filename,)
+    except Exception:
+        return (filename,)
+
+
 def _model(loader, filename: str):
-    if _cache.get("name") != filename:
+    stamp = _stamp(filename)
+    if _cache.get("stamp") != stamp:
         _cache.clear()
-        _cache.update(name=filename, model=loader.execute(model_name=filename).result[0])
+        _cache.update(stamp=stamp, model=loader.execute(model_name=filename).result[0])
     return _cache["model"]
 
 

@@ -18,7 +18,8 @@ The **Upscaler** list shows what is installed, one entry per model file:
 - **SeedVR2**: a file with `seedvr2` in its name in `models/diffusion_models`,
   such as `seedvr2_3b_int8_convrot.safetensors`, plus its VAE
   `seedvr2_ema_vae_fp16.safetensors` in `models/vae`. It cleans up blur, noise
-  and blocky compression, and keeps your picture's colours.
+  and blocky compression, and keeps your picture's colours. It needs ComfyUI
+  0.28.0 or newer.
 - **Kandinsky SR**: the Kandinsky ImageSR 2.0 transformer file in
   `models/diffusion_models`. The official file is
   `transformer/diffusion_pytorch_model.safetensors` from
@@ -48,7 +49,7 @@ Refresh the page, or press `R`, after adding a file.
   or ticked in Compare. Turn it on when the pictures are a video's frames,
   such as from Load Video. SeedVR2 then works on the frames together and the
   detail holds still. Leave it off for separate pictures, or they would be
-  mixed into each other. Needs ComfyUI 0.28.0 or newer.
+  mixed into each other.
 
 ## Videos
 
@@ -61,9 +62,10 @@ example is set up this way.
 - **Kandinsky SR and upscale models** work one frame at a time. They run on a
   video too, but the fine detail they add can shimmer from frame to frame.
 - A long or large video needs a lot of memory (RAM): the whole clip is held
-  at the new size. Trim it, or lower **Scale**, if it runs out. On the
-  graphics card, a clip too long for it is worked on in overlapping pieces
-  by itself.
+  at the new size. Trim it, or lower **Scale**, if it runs out. A clip too
+  long for the graphics card or the memory at once is worked on in
+  overlapping pieces by itself, and a piece that still runs out of graphics
+  memory is tried again smaller.
 
 ## Compare
 
@@ -106,7 +108,9 @@ With Compare open:
 - the page only gets small previews (at most 2 megapixels);
 - the full-size view asks for just the part you are looking at.
 
-Closing Compare drops the held results.
+The held results are let go at the node's next run with Compare closed.
+All Upscale nodes together hold at most 2 GB of them; past that, the oldest
+node's results go first.
 
 ## Technical details
 
@@ -127,14 +131,19 @@ Closing Compare drops the held results.
 - **Upscale models** run through ComfyUI's Upscale Image (using Model) node,
   as many passes as the size needs, then a lanczos resize to the exact size.
 - **Held results** are kept as 8-bit pixels in system memory, for the latest
-  run of each Upscale node only.
+  run of each Upscale node only. With Compare open, both outputs come from
+  these pixels, so they are 8-bit too (Save Image writes 8-bit pixels in any
+  case).
 - **SeedVR2 with Video on** encodes the clip with SeedVR2's video VAE,
   samples it in pieces of time sized to the free graphics memory with
-  ComfyUI's Split / Merge SeedVR2 Latents (up to 5 latent frames shared, the
-  middle one blended), and decodes it whole. The VAE takes every frame it
-  encodes onto the graphics card at once, so a clip whose frames would fill
-  more than a quarter of the card's memory is worked on in windows of frames
-  that share 8 frames and fade from one into the next. Measured
+  ComfyUI's Split / Merge SeedVR2 Latents (5 latent frames shared where the
+  pieces are long enough, else 3, so the merge always fades), and decodes it
+  whole. The VAE takes every frame it encodes onto the graphics card at once,
+  so a clip whose frames would fill more than a quarter of the card's memory
+  (or half of what is free on it), or whose working copies would fill half of
+  the free system memory, is worked on in windows of frames that share 8
+  frames and fade from one into the next. A window that runs out of graphics
+  memory is tried again at half the size, down to 5 frames. Measured
   on a 4.5 s clip, 480x864 to 960x1728: about as fast as frame by frame
   (75 s against 69 s on an RTX 5090), and the change from one frame to the
   next beyond the clip's own motion dropped from 1.63 to 1.37 times that of

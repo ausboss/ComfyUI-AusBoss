@@ -169,6 +169,17 @@ class ModelTests(unittest.TestCase):
             self.assertEqual(ksr._vae("ae.safetensors").latent_channels, 16)
         ksr.release()
 
+    def test_a_video_vae_with_16_channels_is_refused(self):
+        class Loader:
+            def load_vae(self, vae_name):  # Wan 2.1's VAE: 16 channels, but its latent has time in it
+                return (types.SimpleNamespace(latent_channels=16, latent_dim=3),)
+
+        ksr.release()
+        with patch.object(ksr, "_core_nodes", lambda: {"VAELoader": Loader}):
+            with self.assertRaises(ksr.methods.WrongVae):
+                ksr._vae("Kandinsky/wan_2.1_vae.safetensors")
+        ksr.release()
+
 
 if __name__ == "__main__":
     unittest.main()

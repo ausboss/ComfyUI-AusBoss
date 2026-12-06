@@ -12,8 +12,9 @@ the pieces where they meet), and decoded together, so detail holds still
 from frame to frame instead of being guessed again for every frame.
 
 SeedVR2's VAE puts every frame it encodes on the card at once, so a clip
-longer than the card holds is worked on in windows of frames that overlap
-and are blended where they meet.
+longer than the card (or the computer's memory) holds is worked on in
+windows of frames that overlap and are blended where they meet. A window
+that still runs out of card memory is tried again in smaller windows.
 """
 
 from __future__ import annotations
@@ -33,21 +34,30 @@ TILES = {"tile_size": 512, "overlap": 128, "temporal_size": 4096, "temporal_over
 # (8 frames of the clip), blended where they meet.
 CLIP_TILES = {**TILES, "temporal_size": 64}
 # Sampled pieces of time share up to this many latent frames. ComfyUI's merge
-# keeps the outer thirds of a shared stretch as context and blends the middle,
-# so it takes 5 to blend one frame and 2 only switches from one piece to the
-# next. Kept under a third of a piece, so a small card does not sample the
-# same frames many times.
+# keeps the outer thirds of a shared stretch as context and fades across the
+# middle: 5 fades over one frame and 3 over half of one, while 4, 2 and 1 only
+# switch from one piece to the next (see clip_overlap).
 CLIP_OVERLAP = 5
 # The clip's own pixels may take this share of the card's memory while the VAE
-# encodes them; a longer clip goes in windows of frames.
+# encodes them, and no more than CARD_FREE_SHARE of what is free on it; a
+# longer clip goes in windows of frames.
 CLIP_MEMORY_SHARE = 0.25
-# Windows hold at least this many frames (4n+1) and share WINDOW_OVERLAP.
+CARD_FREE_SHARE = 0.5
+# A window's frames are held in memory about this many times over as float32
+# (the resized frames, the decoded ones, the colour-fixed ones, the enlarged
+# ones), and may take RAM_FREE_SHARE of the memory left after the result.
+RAM_COPIES = 4
+RAM_FREE_SHARE = 0.5
+# Windows hold at least this many frames (4n+1) and share WINDOW_OVERLAP. A
+# window that runs out of card memory is retried at half its size, down to
+# SMALLEST_WINDOW.
 MIN_WINDOW = 21
+SMALLEST_WINDOW = 5
 WINDOW_OVERLAP = 8
 SAMPLER = {"steps": 1, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}
 NEEDS_CORE = (
     "Upscale could not find ComfyUI's SeedVR2 nodes ({missing}). "
-    "Update ComfyUI, or pick another upscaler."
+    "SeedVR2 needs ComfyUI 0.28.0 or newer: update ComfyUI, or pick another upscaler."
 )
 VIDEO_NEEDS_CORE = (
     "Upscale: Video needs ComfyUI 0.28.0 or newer, which can split a clip's time for SeedVR2 "
@@ -111,17 +121,30 @@ def _sample(core: dict, model, latent: dict, seed: int) -> dict:
                 latent_image=latent, **SAMPLER)[0]
 
 
-def _split(core: dict, latent: dict, overlap: int):
-    return call(core["SeedVR2TemporalChunk"], "execute", latent=latent, temporal_overlap=overlap,
-                chunking_mode={"chunking_mode": "auto"})[:2]
+def _split(core: dict, latent: dict, overlap: int, size: int | None = None):
+    """ComfyUI's split: pieces that fit the card, or pieces of ``size`` latent frames."""
+    mode = {"chunking_mode": "auto"} if size is None else {"chunking_mode": "manual", "frames_per_chunk": 4 * (size - 1) + 1}
+    return call(core["SeedVR2TemporalChunk"], "execute", latent=latent, temporal_overlap=overlap, chunking_mode=mode)[:2]
+
+
+def clip_overlap(size: int) -> int:
+    """Latent frames two sampled pieces of ``size`` share: CLIP_OVERLAP where it
+    stays within a third of a piece, so a small card does not sample the same
+    frames many times; else 3, the least that fades; else none."""
+    if size >= 3 * CLIP_OVERLAP:
+        return CLIP_OVERLAP
+    return 3 if size >= 6 else 0
 
 
 def _sample_clip(core: dict, model, latent: dict, seed: int) -> dict:
-    """Sample a clip's latent in pieces of time that fit the card, then join them."""
+    """Sample a clip's latent in pieces of time that fit the card, then join them.
+    The first split only finds the piece size; the second keeps that size, so
+    the overlap is chosen for the pieces really sampled."""
     pieces, overlap = _split(core, latent, 0)
     if len(pieces) > 1:
         size = int(pieces[0]["samples"].shape[2])
-        pieces, overlap = _split(core, latent, min(CLIP_OVERLAP, max(1, size // 3)))
+        del pieces
+        pieces, overlap = _split(core, latent, clip_overlap(size), size)
     mm = _mm()
     sampled = []
     for piece in pieces:
@@ -141,14 +164,27 @@ def _mm():
     return mm
 
 
-def window_size(frames: int, work_h: int, work_w: int, card_bytes: int | None, value_bytes: int = 2) -> int:
-    """How many frames of a clip go to the card at once (4n+1, at least
-    MIN_WINDOW): all of them when they fit in CLIP_MEMORY_SHARE of it."""
-    if not card_bytes or card_bytes <= 0:
+def window_size(frames: int, work_h: int, work_w: int, card_bytes: int | None, value_bytes: int = 2,
+                ram_bytes: int | None = None) -> int:
+    """How many frames of a clip go through the chain at once (4n+1, at least
+    MIN_WINDOW): all of them when their pixels fit in ``card_bytes`` of the
+    card and their working copies in ``ram_bytes`` of memory. None = no limit."""
+    pixels = max(1, work_h * work_w * 3)
+    limits = []
+    if card_bytes is not None:
+        limits.append(int(card_bytes) // (pixels * value_bytes))
+    if ram_bytes is not None:
+        limits.append(int(ram_bytes) // (pixels * 4 * RAM_COPIES))
+    if not limits:
         return frames
-    fit = int(card_bytes * CLIP_MEMORY_SHARE) // max(1, work_h * work_w * 3 * value_bytes)
-    fit = max(MIN_WINDOW, (fit - 1) // 4 * 4 + 1)
+    fit = max(MIN_WINDOW, (min(limits) - 1) // 4 * 4 + 1)
     return frames if frames <= fit else fit
+
+
+def smaller_window(size: int) -> int:
+    """The next window size to try after ``size`` ran out of card memory: about
+    half, 4n+1, never under SMALLEST_WINDOW."""
+    return max(SMALLEST_WINDOW, (size // 2 - 1) // 4 * 4 + 1)
 
 
 def windows(frames: int, size: int, overlap: int = WINDOW_OVERLAP) -> list[tuple[int, int]]:
@@ -177,13 +213,47 @@ def blend_weights(spans: list[tuple[int, int]], at: int) -> torch.Tensor:
 
 
 def _card_bytes() -> int | None:
+    """Bytes a window's pixels may take on the card: CLIP_MEMORY_SHARE of it,
+    and no more than CARD_FREE_SHARE of what is free once ComfyUI has made
+    room the way its own VAE would (another program may hold the rest)."""
     mm = _mm()
     if mm is None:
         return None
     try:
-        return int(mm.get_total_memory(mm.get_torch_device()))
+        device = mm.get_torch_device()
+        share = int(mm.get_total_memory(device) * CLIP_MEMORY_SHARE)
+        try:
+            mm.free_memory(share, device)
+        except Exception:
+            pass
+        return min(share, int(mm.get_free_memory(device) * CARD_FREE_SHARE))
     except Exception:
         return None
+
+
+def _ram_bytes(result_bytes: int) -> int | None:
+    """Bytes a window's working copies may take in memory: RAM_FREE_SHARE of
+    what is free once the result itself has its place."""
+    mm = _mm()
+    if mm is None:
+        return None
+    try:
+        free = int(mm.get_free_memory(torch.device("cpu")))
+    except Exception:
+        return None
+    return max(0, int((free - result_bytes) * RAM_FREE_SHARE))
+
+
+def _is_oom(error: BaseException) -> bool:
+    mm = _mm()
+    check = getattr(mm, "is_oom", None)
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        if isinstance(error, torch.cuda.OutOfMemoryError) or (callable(check) and check(error)):
+            return True
+        error = error.__cause__ or error.__context__
+    return False
 
 
 def _value_bytes(loaded_vae) -> int:
@@ -209,6 +279,36 @@ def _one_pass(core: dict, model, loaded_vae, resized: torch.Tensor, seed: int, c
     return rgb(fixed)
 
 
+def _in_windows(core: dict, model, loaded_vae, source: torch.Tensor, size: int, height: int, width: int,
+                seed: int, color_fix: str) -> torch.Tensor:
+    """A clip worked on in windows of ``size`` frames, blended into one result.
+    Each window is brought to the working size on its own, so the whole clip
+    is only ever held at its own size and at the size asked for."""
+    work_h, work_w = methods.seedvr2_work_size(height, width)
+    frames = int(source.shape[0])
+    spans = windows(frames, size)
+    if len(spans) > 1:
+        print(f"[AusBoss] Upscale: SeedVR2 works on this clip in {len(spans)} windows of {size} frames.")
+    mm = _mm()
+    out = torch.zeros((frames, height, width, 3), dtype=torch.float32)
+    total = torch.zeros(frames)
+    for at, (start, end) in enumerate(spans):
+        if mm:
+            mm.throw_exception_if_processing_interrupted()
+        resized = resample_batch(source[start:end], work_w, work_h, "lanczos").clamp(0.0, 1.0)
+        fixed = _one_pass(core, model, loaded_vae, resized, seed, color_fix, True)
+        del resized
+        weights = blend_weights(spans, at)
+        # A few frames at a time, so the enlarged window is never held twice.
+        for first in range(0, end - start, 8):
+            part = resample_batch(fixed[first:first + 8], width, height, "lanczos").clamp(0.0, 1.0).cpu()
+            out[start + first:start + first + part.shape[0]].add_(part.mul_(weights[first:first + 8].view(-1, 1, 1, 1)))
+            del part
+        del fixed
+        total[start:end] += weights
+    return out.div_(total.view(-1, 1, 1, 1)).clamp_(0.0, 1.0)
+
+
 def run_seedvr2(image: torch.Tensor, filename: str, height: int, width: int, *, vae: str, seed: int,
                 color_fix: str = "lab", video: bool = False, **_) -> torch.Tensor:
     """Clean up and enlarge ``image`` with SeedVR2 to exactly height x width.
@@ -216,29 +316,28 @@ def run_seedvr2(image: torch.Tensor, filename: str, height: int, width: int, *, 
     core = _chain(video)
     model, loaded_vae = _models(core, filename, vae)
     work_h, work_w = methods.seedvr2_work_size(height, width)
-    resized = resample_batch(rgb(image), work_w, work_h, "lanczos").clamp(0.0, 1.0)
-    frames = int(resized.shape[0])
-    size = window_size(frames, work_h, work_w, _card_bytes(), _value_bytes(loaded_vae)) if video else frames
-    spans = windows(frames, size)
-    if len(spans) == 1:
-        fixed = _one_pass(core, model, loaded_vae, resized, seed, color_fix, video)
+    if not video:
+        resized = resample_batch(rgb(image), work_w, work_h, "lanczos").clamp(0.0, 1.0)
+        fixed = _one_pass(core, model, loaded_vae, resized, seed, color_fix, False)
         return resample_batch(fixed, width, height, "lanczos").clamp(0.0, 1.0)
 
-    print(f"[AusBoss] Upscale: SeedVR2 works on this clip in {len(spans)} windows of {size} frames.")
+    # The clip waits in memory, not on the card, while its windows take turns.
+    source = rgb(image).cpu()
+    frames = int(source.shape[0])
+    result_bytes = frames * height * width * 3 * 4
+    size = window_size(frames, work_h, work_w, _card_bytes(), _value_bytes(loaded_vae), _ram_bytes(result_bytes))
     mm = _mm()
-    out = torch.zeros((frames, height, width, 3), dtype=torch.float32)
-    total = torch.zeros(frames)
-    for at, (start, end) in enumerate(spans):
+    while True:
+        try:
+            return _in_windows(core, model, loaded_vae, source, size, height, width, seed, color_fix)
+        except Exception as error:
+            smaller = smaller_window(size)
+            if smaller >= size or not _is_oom(error):
+                raise
+        size = smaller
         if mm:
-            mm.throw_exception_if_processing_interrupted()
-        fixed = _one_pass(core, model, loaded_vae, resized[start:end], seed, color_fix, video)
-        part = resample_batch(fixed, width, height, "lanczos").clamp(0.0, 1.0).cpu()
-        del fixed
-        weights = blend_weights(spans, at)
-        out[start:end] += part * weights.view(-1, 1, 1, 1)
-        total[start:end] += weights
-        del part
-    return (out / total.view(-1, 1, 1, 1)).clamp(0.0, 1.0)
+            mm.soft_empty_cache()
+        print(f"[AusBoss] Upscale: SeedVR2 ran out of card memory; trying again in windows of {size} frames.")
 
 
 methods.wire("seedvr2", run_seedvr2)

@@ -367,10 +367,12 @@ class NodeTests(unittest.TestCase):
 
     def test_a_vae_of_another_kind_skips_a_compared_tab(self):
         def wrong(*_, **__):
+            node_upscale._upscale_seedvr2._cache.update(key="loaded")
             raise methods.WrongVae("Upscale: wrong VAE")
         methods.wire("seedvr2", wrong)
         out = self.run_node(compare=True, compare_with=[SEEDVR])
         self.assertEqual(out["ui"]["upscale_compare"][0]["tabs"][1]["skipped"], "its VAE does not suit it")
+        self.assertEqual(node_upscale._upscale_seedvr2._cache, {}, "the skipped tab lets go of what it loaded")
         with self.assertRaises(methods.WrongVae):
             self.run_node(upscaler=SEEDVR, compare=True, compare_with=[MODEL], unique_id="8")
 
@@ -383,6 +385,33 @@ class NodeTests(unittest.TestCase):
             self.run_node(upscaler=SEEDVR, compare=True, compare_with=[OTHER])
         self.assertEqual(FakeMM.unloads, 1)
         self.assertEqual(node_upscale._upscale_seedvr2._cache, {})
+
+    def test_only_a_real_out_of_memory_skips_a_tab(self):
+        def named(*_, **__):
+            raise RuntimeError("could not read models/Out of Memory.safetensors")
+        methods.wire("seedvr2", named)
+        with self.assertRaisesRegex(RuntimeError, "could not read"):
+            self.run_node(compare=True, compare_with=[SEEDVR])
+
+        class CardError(RuntimeError):
+            error_code = 2  # how a newer torch reports a full card
+
+        def full(*_, **__):
+            raise CardError("terse")
+        methods.wire("seedvr2", full)
+        with patch.object(FakeMM, "is_oom", staticmethod(lambda error: getattr(error, "error_code", None) == 2), create=True):
+            out = self.run_node(compare=True, compare_with=[SEEDVR], unique_id="8")
+        self.assertEqual(out["ui"]["upscale_compare"][0]["tabs"][1]["skipped"], "ran out of memory on this card")
+
+    def test_a_failed_clean_up_never_hides_the_cancel(self):
+        def cancelled(*_, **__):
+            raise InterruptedError("stopped")
+        methods.wire("seedvr2", cancelled)
+
+        def broken_unload(cls):
+            raise RuntimeError("CUDA error while freeing")
+        with patch.object(FakeMM, "unload_all_models", classmethod(broken_unload)), self.assertRaises(InterruptedError):
+            self.run_node(upscaler=SEEDVR, compare=True, compare_with=[OTHER])
 
     def test_one_file_ticked_under_two_names_runs_once(self):
         lists = {"diffusion_models": ["seedvr2_3b.safetensors"],

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import sys
+import tempfile
 import types
 import unittest
+from unittest.mock import patch
 
 import torch
 
@@ -106,6 +109,22 @@ class ClassicTests(unittest.TestCase):
         classic.run_classic(torch.rand(1, 8, 8, 3), "2x-Other.pth", 16, 16)
         self.assertEqual(FakeLoader.loaded[-1], "2x-Other.pth")
         self.assertEqual(len(FakeLoader.loaded), 3)
+
+    def test_a_file_replaced_under_the_same_name_loads_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "4x-UltraSharp.pth")
+            with open(path, "wb") as handle:
+                handle.write(b"old")
+            folders = types.SimpleNamespace(get_full_path=lambda kind, name: path)
+            with patch.object(classic.methods, "_folders", lambda: folders):
+                classic.run_classic(torch.rand(1, 8, 8, 3), "4x-UltraSharp.pth", 16, 16)
+                classic.run_classic(torch.rand(1, 8, 8, 3), "4x-UltraSharp.pth", 16, 16)
+                self.assertEqual(len(FakeLoader.loaded), 1)
+                with open(path, "wb") as handle:
+                    handle.write(b"new weights")
+                os.utime(path, (os.path.getatime(path), os.path.getmtime(path) + 5))
+                classic.run_classic(torch.rand(1, 8, 8, 3), "4x-UltraSharp.pth", 16, 16)
+                self.assertEqual(len(FakeLoader.loaded), 2)
 
 
 if __name__ == "__main__":
