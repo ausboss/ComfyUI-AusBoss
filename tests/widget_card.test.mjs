@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
-  CARD_PADDING, GROUP_HEIGHT, ROW_GAP, ROW_HEIGHT, SECTION_HEIGHT, SLOT_OFFSET, SOCKETLESS_CHOICE, SOCKETLESS_TEXT,
+  CARD_PADDING, GROUP_HEIGHT, ROW_GAP, ROW_HEIGHT, SECTION_HEIGHT, SLOT_OFFSET, SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE,
   GROW_FLOOR, cardHeight, choiceLabel, commitWidgetValue, holdsUnknownValue, liftSlot, liftSocket, markSocketless, resetUnknownValues, rowHeight, rowInLook, rowKind, rowMuted, rowTops, savedHeightGives,
   scrubSteps, segmentFits, socketWidgetY, visibleRows, widgetTooltip,
 } from "../js/shared/widget_card_math.mjs";
@@ -395,6 +395,22 @@ test("a socketless choice stays the combo, and the newer form of a definition is
   // A name the node does not have changes nothing.
   markSocketless(stitch, ["missing"]);
   assert.deepEqual(Object.keys(stitch.input.optional), ["seam"]);
+});
+
+test("Upscale's Compare switch and ticked list take no link; a socketless BOOLEAN is a toggle", () => {
+  const upscale = { input: { required: { scale: ["FLOAT", { default: 2 }] }, optional: {
+    compare: ["BOOLEAN", { default: false }],
+    compare_with: ["STRING", { default: "" }],
+  } } };
+  const names = cardSocketless("AUSBOSS_NODES_Upscale");
+  assert.deepEqual([...names].sort(), ["compare", "compare_with"]);
+  markSocketless(upscale, names);
+  assert.deepEqual(upscale.input.optional.compare[1], { default: false, widgetType: SOCKETLESS_TOGGLE, socketless: true });
+  assert.deepEqual(upscale.input.optional.compare_with[1], { default: "", widgetType: SOCKETLESS_TEXT, socketless: true });
+  assert.equal(upscale.input.required.scale[1].socketless, undefined);
+  const newer = { inputs: { compare: { name: "compare", type: "BOOLEAN", default: false } } };
+  markSocketless(newer, ["compare"]);
+  assert.equal(newer.inputs.compare.widgetType, SOCKETLESS_TOGGLE);
 });
 
 test("a card row's hover text comes from the node's definition", () => {

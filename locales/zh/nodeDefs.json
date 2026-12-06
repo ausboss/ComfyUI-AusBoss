@@ -2421,5 +2421,49 @@
         "name": "latent"
       }
     }
+  },
+  "AUSBOSS_NODES_Upscale": {
+    "display_name": "放大 🆎",
+    "description": "用你选的放大器把图片放大并变清晰：SeedVR2、Kandinsky SR，或 4x-UltraSharp 这类放大模型。打开节点上的「对比」，可以在同一张图上试几个放大器，并把每个结果和原图对比。留在选中状态的标签就是节点的输出。关闭「对比」时只运行选中的放大器，不保存任何额外文件。",
+    "inputs": {
+      "image": {
+        "name": "图像"
+      },
+      "upscaler": {
+        "name": "放大器"
+      },
+      "scale": {
+        "name": "放大倍数"
+      },
+      "vae": {
+        "name": "vae"
+      },
+      "creativity": {
+        "name": "创造力"
+      },
+      "seed": {
+        "name": "种子"
+      },
+      "color_fix": {
+        "name": "颜色修正"
+      },
+      "compare": {
+        "name": "对比"
+      },
+      "compare_with": {
+        "name": "对比列表"
+      },
+      "video": {
+        "name": "视频"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "图像"
+      },
+      "1": {
+        "name": "对比图像"
+      }
+    }
   }
 }
