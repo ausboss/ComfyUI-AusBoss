@@ -186,11 +186,13 @@ class VideoLoadHelperTests(unittest.TestCase):
         waveform, rate = result["waveform"], result["sample_rate"]
         self.assertEqual(rate, AUDIO_RATE)
         self.assertEqual(waveform.ndim, 3)
+        self.assertEqual(waveform.shape[1], 2)
         self.assertAlmostEqual(waveform.shape[-1] / rate, 1.0, delta=0.05)
         self.assertGreater(float(waveform.abs().max()), 0.0)
 
     def test_silent_fallback_for_video_without_audio_track(self):
         result = decode_audio_range(self.silent, 0.0, 2.0)
+        self.assertEqual(result["waveform"].shape[1], 2)
         self.assertEqual(float(result["waveform"].abs().max()), 0.0)
         self.assertAlmostEqual(
             result["waveform"].shape[-1] / result["sample_rate"], 2.0, delta=0.01

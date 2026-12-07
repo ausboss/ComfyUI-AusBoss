@@ -428,7 +428,7 @@ def core_trimmed_video(path: Path, start_seconds: float, end_seconds: float):
 def silent_audio(duration: float) -> dict:
     samples = max(1, round(max(0.0, duration) * FALLBACK_SAMPLE_RATE))
     return {
-        "waveform": torch.zeros((1, 1, samples), dtype=torch.float32),
+        "waveform": torch.zeros((1, 2, samples), dtype=torch.float32),
         "sample_rate": FALLBACK_SAMPLE_RATE,
     }
 
@@ -448,7 +448,8 @@ def decode_audio_range(path: Path, start_seconds: float, end_seconds: float) -> 
             return silent_audio(end - start)
         clock = next((candidate for candidate in container.streams if candidate.type == "video"), stream)
         rate = int(stream.rate or FALLBACK_SAMPLE_RATE)
-        resampler = av.AudioResampler(format="fltp", layout=stream.layout, rate=rate)
+        target_layout = "stereo" if (getattr(stream, "channels", 0) or 0) > 2 else stream.layout
+        resampler = av.AudioResampler(format="fltp", layout=target_layout, rate=rate)
         chunks: list[np.ndarray] = []
         first_time: float | None = None
         for frame in container.decode(stream):
@@ -477,6 +478,8 @@ def decode_audio_range(path: Path, start_seconds: float, end_seconds: float) -> 
     data = data[:, begin : begin + length]
     if data.size == 0:
         return silent_audio(end - start)
+    if data.shape[0] == 1:
+        data = np.repeat(data, 2, axis=0)
     return {
         "waveform": torch.from_numpy(np.ascontiguousarray(data)).unsqueeze(0),
         "sample_rate": rate,
