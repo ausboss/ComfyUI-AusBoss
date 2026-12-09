@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.32.0 - 2026-12-08
 
 - **New node: Upscale 🆎.** One node enlarges a picture or a video with the
   upscaler you pick: SeedVR2, Kandinsky SR, or an upscale model such as
@@ -25,6 +25,9 @@ All notable changes to ComfyUI-AusBoss are documented here.
   video_sound. That frontend places wires by each socket's place in the
   list, so there the node now shows every socket in Nodes 2.0. The classic
   look, and older frontends, still show only the sockets in use.
+- **Video loaders always output stereo audio.** Mono and silent clips now
+  output two-channel audio, so downstream video and audio nodes that expect
+  stereo no longer fail.
 
 ## 2.31.0 - 2026-12-04
 
