@@ -4,7 +4,10 @@
 // real canvas and reads what is on the screen: which socket rows are drawn,
 // what a run would send, and what a save would write. It fails when a row
 // shows or hides against the rule (js/shared/h3_sockets.mjs), when a wire
-// would be sent from the wrong output, or when the saved node changes.
+// would be sent from the wrong output, or when the saved node changes. In
+// Nodes 2.0 it also fails when a wire does not end on its dot, or when the
+// face is taller than the node. Where Nodes 2.0 cannot leave a row out
+// (frontend 1.61.10 and newer), the rule there is every socket.
 //
 //   <port>  the debugging port of a headless Chrome (docs/live_testing.md)
 //   --vue   Nodes 2.0 instead of the classic renderer
@@ -14,7 +17,7 @@
 // adds a check that every wired output of the node in them still shows.
 import { readFileSync } from "node:fs";
 import { delimiter } from "node:path";
-import { INPUT_NAMES, OUTPUT_NAMES, socketsToShow } from "../../js/shared/h3_sockets.mjs";
+import { INPUT_NAMES, OUTPUT_NAMES, rowsCanHide, socketsToShow } from "../../js/shared/h3_sockets.mjs";
 
 const args = process.argv.slice(2);
 const port = args.find((arg) => !arg.startsWith("--"));
@@ -65,6 +68,9 @@ await sleep(2500);
 const setLook = async (on) => { await evalJs(`(async () => { await window.app.extensionManager.setting.set("Comfy.VueNodes.Enabled", ${on}); return true; })()`); await sleep(on ? 1500 : 500); };
 const lookBefore = await evalJs(`window.app.extensionManager.setting.get("Comfy.VueNodes.Enabled")`);
 await setLook(vue);
+const frontend = await evalJs("window.__COMFYUI_FRONTEND_VERSION__ ?? null");
+// Whether the rows not in use are left out in the look a state was read in.
+const hides = (state) => rowsCanHide({ nodes2: state.nodes2, version: frontend });
 
 // Helpers that live in the page for the whole run.
 await evalJs(`(() => {
@@ -98,6 +104,12 @@ await evalJs(`(() => {
           if (Math.abs(off) > 2) problems.push("a wire on " + (side === "in" ? "input " : "output ") + slot.name + " ends " + Math.abs(off) + " px " + (off > 0 ? "under" : "over") + " its dot");
         }
       }
+      // Where every socket shows, the face fits the node: rows that show
+      // with no room made for them hang out under the node's edge, where
+      // the canvas does not know them.
+      const face = window.__h3.everyRow ? document.querySelector('[data-node-id="' + node.id + '"]')?.getBoundingClientRect() : null;
+      const over = face ? Math.round(face.height / ds.scale - node.size[1] - LG.NODE_TITLE_HEIGHT) : 0;
+      if (over > 4) problems.push("the face is " + over + " px taller than the node");
       return { inputs: seenIn.map(({ slot }) => slot.name), outputs: seenOut.map(({ slot }) => slot.name), problems };
     }
     const [x, y] = node.pos; const [w, h] = node.size;
@@ -117,7 +129,7 @@ await evalJs(`(() => {
     inputs: node.inputs.filter((slot) => !slot.widget && slot.link != null).map((slot) => slot.name),
     outputs: node.outputs.filter((slot) => (slot.links?.length ?? 0) > 0).map((slot) => slot.name),
   });
-  const read = async (node, ms = 500) => { await wait(ms); app.canvas.setDirty(true, true); await wait(80); return { id: node.id, size: [...node.size], shown: shown(node), wired: wired(node) }; };
+  const read = async (node, ms = 500) => { await wait(ms); app.canvas.setDirty(true, true); await wait(80); return { id: node.id, nodes2: vueOn(), size: [...node.size], shown: shown(node), wired: wired(node) }; };
   const fresh = async () => {
     app.canvas.linkConnector?.reset?.();
     const next = app.graph.last_node_id + 50;
@@ -131,9 +143,12 @@ await evalJs(`(() => {
   const add = (type, x, y) => { const node = LG.createNode(type); node.pos = [x, y]; app.graph.add(node); return node; };
   const input = (node, name) => node.inputs.findIndex((slot) => slot.name === name);
   const output = (node, name) => node.outputs.findIndex((slot) => slot.name === name);
-  window.__h3 = { wait, vueOn, everyNode, writers, shown, wired, read, fresh, add, input, output, node: null, sources: {} };
+  window.__h3 = { wait, vueOn, everyNode, writers, shown, wired, read, fresh, add, input, output, node: null, sources: {}, everyRow: false };
   return true;
 })()`);
+// The face check is for a Nodes 2.0 that shows every socket: there the node
+// has to make room for rows it would leave out in the classic look.
+await evalJs(`window.__h3.everyRow = ${!rowsCanHide({ nodes2: true, version: frontend })}`);
 
 let failed = 0;
 const sorted = (names) => [...names].sort();
@@ -143,7 +158,7 @@ const fail = (name, why) => { failed += 1; console.log(`FAIL  ${name}: ${why}`);
 const skip = (name, why) => console.log(`skip  ${name}: ${why}`);
 // The screen against the rule, for a state read in the page.
 const againstRule = (state) => {
-  const rule = socketsToShow({ wiredInputs: state.wired.inputs, wiredOutputs: state.wired.outputs });
+  const rule = socketsToShow({ wiredInputs: state.wired.inputs, wiredOutputs: state.wired.outputs, showAll: !hides(state) });
   const problems = [...state.shown.problems];
   if (!same(state.shown.inputs, rule.inputs)) problems.push(`inputs shown ${sorted(state.shown.inputs).join(", ")}; the rule says ${sorted(rule.inputs).join(", ")}`);
   if (!same(state.shown.outputs, rule.outputs)) problems.push(`outputs shown ${sorted(state.shown.outputs).join(", ")}; the rule says ${sorted(rule.outputs).join(", ")}`);
@@ -173,6 +188,7 @@ const WIRE = `(async () => {
 await check("fresh", async () => {
   const state = await evalJs(`(async () => window.__h3.read(await window.__h3.fresh(), 900))()`);
   const problems = againstRule(state);
+  if (!hides(state)) return problems;
   if (!same(state.shown.inputs, ["clip", "picture_1", "video", "voice", "song"])) problems.push(`a fresh node shows inputs ${state.shown.inputs.join(", ")}`);
   if (!same(state.shown.outputs, ["prompt", "frames", "width", "height"])) problems.push(`a fresh node shows outputs ${state.shown.outputs.join(", ")}`);
   return problems;
@@ -211,6 +227,7 @@ await check("unwire", async () => {
     return h.read(node);
   })()`);
   const problems = againstRule(state);
+  if (!hides(state)) return problems;
   if (state.shown.inputs.includes("picture_3")) problems.push("picture_3 still shows after picture_2 lost its wire");
   if (state.shown.outputs.includes("picture_2")) problems.push("the picture_2 output still shows after its picture lost its wire");
   return problems;
@@ -237,18 +254,20 @@ await check("undo", async () => {
   if (result.skip) { skip("undo", result.skip); return "skip"; }
   const problems = [...againstRule(result.after).map((p) => `after wiring: ${p}`), ...againstRule(result.undone).map((p) => `after undo: ${p}`)];
   if (!result.after.shown.inputs.includes("picture_2")) problems.push("picture_2 did not appear with picture_1 wired");
-  if (result.undone.wired.inputs.length === 0 && result.undone.shown.inputs.includes("picture_2")) problems.push("picture_2 still shows after the wire was undone");
+  if (hides(result.undone) && result.undone.wired.inputs.length === 0 && result.undone.shown.inputs.includes("picture_2")) problems.push("picture_2 still shows after the wire was undone");
   return problems;
 });
 
 await check("switch look", async () => {
   await evalJs(`(async () => { await window.__h3.fresh(); return true; })()`);
-  await evalJs(WIRE);
+  const before = await evalJs(WIRE);
   await setLook(!vue);
   const other = await evalJs(`window.__h3.read(window.__h3.node, 900)`);
   await setLook(vue);
   const back = await evalJs(`window.__h3.read(window.__h3.node, 900)`);
-  return [...againstRule(other).map((p) => `in the other look: ${p}`), ...againstRule(back).map((p) => `back in this look: ${p}`)];
+  const problems = [...againstRule(other).map((p) => `in the other look: ${p}`), ...againstRule(back).map((p) => `back in this look: ${p}`)];
+  if (Math.abs(back.size[1] - before.size[1]) > 2) problems.push(`the node was ${Math.round(before.size[1])} px tall and is ${Math.round(back.size[1])} px after a switch there and back`);
+  return problems;
 });
 
 await check("paste and delete", async () => {
@@ -334,16 +353,22 @@ const DRAG_POINTS = `(async () => {
   return { from, to };
 })()`;
 
+const AUDIO_INPUTS = ["video_sound", "voice", "song"];
+const AUDIO_OUTPUTS = ["video_sound", "voice", "song", "song_under"];
+
 await check("body drop", async () => {
   await evalJs(`(async () => { await window.__h3.fresh(); await window.__h3.wait(600); return true; })()`);
   const problems = [];
   await drag(...Object.values(await evalJs(DRAG_POINTS)));
   const first = await evalJs(`window.__h3.read(window.__h3.node)`);
-  if (!same(first.wired.inputs, ["voice"])) problems.push(`the first audio wire dropped on the node is on ${first.wired.inputs.join(", ") || "nothing"}; expected voice`);
+  // With every socket on the screen, the frontend's own pick is a socket
+  // anybody can see; with the rows left out, voice comes first.
+  const audioIn = (names, count) => names.length === count && names.every((name) => AUDIO_INPUTS.includes(name));
+  if (hides(first) ? !same(first.wired.inputs, ["voice"]) : !audioIn(first.wired.inputs, 1)) problems.push(`the first audio wire dropped on the node is on ${first.wired.inputs.join(", ") || "nothing"}; expected ${hides(first) ? "voice" : "one audio input"}`);
   problems.push(...againstRule(first).map((p) => `after the first drop: ${p}`));
   await drag(...Object.values(await evalJs(DRAG_POINTS)));
   const second = await evalJs(`window.__h3.read(window.__h3.node)`);
-  if (!same(second.wired.inputs, ["voice", "song"])) problems.push(`after a second audio wire the node has ${second.wired.inputs.join(", ") || "nothing"} wired; expected voice and song`);
+  if (hides(second) ? !same(second.wired.inputs, ["voice", "song"]) : !audioIn(second.wired.inputs, 2)) problems.push(`after a second audio wire the node has ${second.wired.inputs.join(", ") || "nothing"} wired; expected ${hides(second) ? "voice and song" : "two audio inputs"}`);
   // A script that wires a hidden socket on purpose is left alone.
   const scripted = await evalJs(`(async () => {
     const h = window.__h3; const node = await h.fresh(); await h.wait(400);
@@ -377,7 +402,8 @@ await check("body drop, backwards", async () => {
   await drag(points.from, points.to);
   const state = await evalJs(`window.__h3.read(window.__h3.node)`);
   const problems = [];
-  if (!same(state.wired.outputs, ["voice"])) problems.push(`an audio wire pulled from a player and dropped on the node is on output ${state.wired.outputs.join(", ") || "nothing"}; expected voice`);
+  const landed = hides(state) ? same(state.wired.outputs, ["voice"]) : state.wired.outputs.length === 1 && AUDIO_OUTPUTS.includes(state.wired.outputs[0]);
+  if (!landed) problems.push(`an audio wire pulled from a player and dropped on the node is on output ${state.wired.outputs.join(", ") || "nothing"}; expected ${hides(state) ? "voice" : "one audio output"}`);
   problems.push(...againstRule(state));
   return problems;
 });

@@ -74,16 +74,68 @@ export function dropTarget(slots, landed, { shared = false } = {}) {
   return any === -1 ? landed : any;
 }
 
+// Whether Nodes 2.0 in this frontend can leave out the row of a socket not
+// in use. Up to frontend 1.61.9 it found each socket's dot on the page, so
+// a row the style rule hides took its wire along. From 1.61.10 it places
+// every socket by its number in the list and never looks at the page: a
+// hidden row still holds its place, and the wire of every socket under it
+// ends a row lower for each one. There every socket shows in Nodes 2.0. A
+// frontend that names no version shows them all too, as that is right on
+// every frontend.
+const PLACED_BY_NUMBER = [1, 61, 10];
+
+export function nodes2HidesRows(version) {
+  const parts = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? "").trim());
+  if (!parts) return false;
+  for (let index = 0; index < PLACED_BY_NUMBER.length; index++) {
+    const part = Number(parts[index + 1]);
+    if (part !== PLACED_BY_NUMBER[index]) return part < PLACED_BY_NUMBER[index];
+  }
+  return false;
+}
+
+// Whether the sockets not in use can be left out in the look the node is
+// drawn in now. The classic look always can.
+export function rowsCanHide({ nodes2 = false, version } = {}) {
+  return !nodes2 || nodes2HidesRows(version);
+}
+
+// The frontend tells nobody when the look changes between classic and Nodes
+// 2.0: it only sets LiteGraph.vueNodesMode. `run` is called once after each
+// change of that flag, when the frontend is done with its own switch. The
+// flag keeps working as before for everyone who reads or sets it. Returns
+// false, and changes nothing, when the flag cannot be watched.
+export function onLookSwitch(liteGraph, run) {
+  const own = liteGraph ? Object.getOwnPropertyDescriptor(liteGraph, "vueNodesMode") : undefined;
+  if (!own?.configurable) return false;
+  if (own.get ? !own.set : !own.writable) return false;
+  let stored = own.value;
+  const read = own.get ? () => own.get.call(liteGraph) : () => stored;
+  const write = own.set ? (value) => own.set.call(liteGraph, value) : (value) => { stored = value; };
+  Object.defineProperty(liteGraph, "vueNodesMode", {
+    configurable: true,
+    enumerable: own.enumerable,
+    get: read,
+    set(value) {
+      const before = read() === true;
+      write(value);
+      if ((read() === true) !== before) queueMicrotask(run);
+    },
+  });
+  return true;
+}
+
 // A node's id comes from the workflow file and can be any text, so it goes
 // into a style rule escaped: it can name a row and nothing else.
 const cssText = (value) => String(value).replace(/[^A-Za-z0-9_-]/g, (char) => `\\${char.codePointAt(0).toString(16)} `);
 
 // The style rule for one node in Nodes 2.0: it hides the row of each hidden
-// socket. `keys` are "in-<index>" and "out-<index>". Nodes 2.0 measures
-// where the sockets are only when the node or its widget grid changes size,
-// and a row that comes or goes in the shorter column changes neither, which
-// left wires ending beside their dots. `nudge` makes the grid a tenth of a
-// pixel narrower; flipping it makes the frontend measure again.
+// socket. `keys` are "in-<index>" and "out-<index>". Up to frontend 1.61.9,
+// Nodes 2.0 measures where the sockets are only when the node or its widget
+// grid changes size, and a row that comes or goes in the shorter column
+// changes neither, which left wires ending beside their dots. `nudge` makes
+// the grid a tenth of a pixel narrower; flipping it makes the frontend
+// measure again.
 export function hiddenRowsRule(nodeId, keys, nudge = false) {
   const id = cssText(nodeId);
   const rows = keys.length ? `${keys.map((key) => `.lg-slot:has([data-slot-key="${id}-${key}"])`).join(",")}{display:none}` : "";

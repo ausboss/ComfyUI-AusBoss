@@ -19,6 +19,12 @@ All notable changes to ComfyUI-AusBoss are documented here.
   which files to get.
 - **New example: Upscale Video.** Load a video, and it comes out larger and
   sharper with its sound, through Upscale 🆎 and SeedVR2.
+- **H3 Prompt Writer 🆎 wires end on their dots in Nodes 2.0 again.** On
+  ComfyUI frontend 1.61.10 and newer, a wire on the Nodes 2.0 look ended a
+  row or more below its socket, so a video wire looked like it sat on
+  video_sound. That frontend places wires by each socket's place in the
+  list, so there the node now shows every socket in Nodes 2.0. The classic
+  look, and older frontends, still show only the sockets in use.
 
 ## 2.31.0 - 2026-12-04
 
