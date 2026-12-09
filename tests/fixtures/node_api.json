@@ -1234,7 +1234,9 @@
       "format",
       "pingpong",
       "save_metadata",
-      "step_preview"
+      "step_preview",
+      "first_piece",
+      "last_piece"
     ],
     "outputs": [
       [

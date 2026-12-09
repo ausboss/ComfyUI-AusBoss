@@ -1467,6 +1467,12 @@
       },
       "step_preview": {
         "name": "步骤预览"
+      },
+      "first_piece": {
+        "name": "第一段"
+      },
+      "last_piece": {
+        "name": "最后一段"
       }
     },
     "outputs": {

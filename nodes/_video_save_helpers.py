@@ -316,17 +316,7 @@ def encode_video(
         prepared_audio = _resample_audio(prepared_audio, OPUS_SAMPLE_RATE)
     # The batch is already in memory, so the total is always known here.
     progress = frame_progress(frame_count)
-    # Same movflags core uses: without use_metadata_tags the isobmff muxers
-    # drop every custom key, so the embedded workflow simply would not be
-    # there, and faststart puts the moov atom up front so previews start
-    # immediately. mov needs it exactly as much as mp4 does. Matroska and
-    # webm write tags natively (uppercasing the keys) and take no options.
-    container_options = (
-        {"movflags": "use_metadata_tags+faststart"}
-        if spec.extension in {"mp4", "mov"}
-        else {}
-    )
-    with av.open(str(path), "w", options=container_options) as container:
+    with av.open(str(path), "w", options=_container_options(spec)) as container:
         for key, value in (metadata or {}).items():
             container.metadata[key] = value
         # Every stream must exist before the first mux writes the container
@@ -337,32 +327,130 @@ def encode_video(
         if prepared_audio is not None:
             audio_stream = container.add_stream(spec.audio_codec, rate=prepared_audio[3])
             audio_stream.layout = prepared_audio[1]
-        for encoded, frame in enumerate(batch, start=1):
-            # One frame of latency between cancelling the queue and unwinding;
-            # the container still closes cleanly on the way out.
-            raise_if_interrupted()
-            video_frame = av.VideoFrame.from_ndarray(_rgb_uint8(frame), format="rgb24")
-            if spec.tag_bt709:
-                # Convert RGB->YUV with the bt709 matrix ourselves; the implicit
-                # conversion inside encode() would use the bt601 default and
-                # contradict the stream tags.
-                video_frame = video_frame.reformat(
-                    format=spec.pix_fmt,
-                    dst_colorspace=Colorspace.ITU709,
-                    dst_color_range=ColorRange.MPEG,
-                )
-            else:
-                # Planar RGB: no matrix is applied, so the samples reach ffv1
-                # exactly as they left the tensor and the file is truly lossless.
-                video_frame = video_frame.reformat(format=spec.pix_fmt)
-            for packet in stream.encode(video_frame):
-                container.mux(packet)
-            advance_progress(progress, encoded, frame_count)
+        _encode_frames(container, stream, spec, batch, progress)
         for packet in stream.encode():
             container.mux(packet)
         if audio_stream is not None:
             _encode_audio(container, audio_stream, prepared_audio)
     return width, height, frame_count
+
+
+def _encode_frames(container, stream, spec: VideoFormat, batch: torch.Tensor, progress) -> None:
+    """Encode one batch into an open stream. The encoder is not flushed."""
+    frame_count = int(batch.shape[0])
+    for encoded, frame in enumerate(batch, start=1):
+        # One frame of latency between cancelling the queue and unwinding;
+        # the container still closes cleanly on the way out.
+        raise_if_interrupted()
+        video_frame = av.VideoFrame.from_ndarray(_rgb_uint8(frame), format="rgb24")
+        if spec.tag_bt709:
+            # Convert RGB->YUV with the bt709 matrix ourselves; the implicit
+            # conversion inside encode() would use the bt601 default and
+            # contradict the stream tags.
+            video_frame = video_frame.reformat(
+                format=spec.pix_fmt,
+                dst_colorspace=Colorspace.ITU709,
+                dst_color_range=ColorRange.MPEG,
+            )
+        else:
+            # Planar RGB: no matrix is applied, so the samples reach ffv1
+            # exactly as they left the tensor and the file is truly lossless.
+            video_frame = video_frame.reformat(format=spec.pix_fmt)
+        for packet in stream.encode(video_frame):
+            container.mux(packet)
+        advance_progress(progress, encoded, frame_count)
+
+
+def _container_options(spec: VideoFormat) -> dict[str, str]:
+    # Same movflags core uses: without use_metadata_tags the isobmff muxers
+    # drop every custom key, so the embedded workflow simply would not be
+    # there, and faststart puts the moov atom up front so previews start
+    # immediately. mov needs it exactly as much as mp4 does. Matroska and
+    # webm write tags natively (uppercasing the keys) and take no options.
+    return {"movflags": "use_metadata_tags+faststart"} if spec.extension in {"mp4", "mov"} else {}
+
+
+class PieceWriter:
+    """One video file written a piece at a time.
+
+    A long clip made in a loop hands over one piece per pass. The file is
+    opened once, each piece is encoded as it arrives and let go, and the
+    sound is added when the last piece is in, so the clip never has to be in
+    memory whole. The file plays only after ``finish``.
+    """
+
+    def __init__(self, path: Path, fps: float, audio: dict | None, crf: int, metadata: dict | None,
+                 video_format: str, width: int, height: int):
+        if video_format not in VIDEO_FORMATS:
+            raise ValueError(f"Save Video format must be one of {tuple(VIDEO_FORMATS)}, not '{video_format}'.")
+        self.spec = VIDEO_FORMATS[video_format]
+        if not self.spec.video_codec:
+            raise ValueError(
+                f"Save Video: {video_format} cannot be saved a piece at a time, it needs every frame at "
+                "once. Pick a video format such as mp4 h264."
+            )
+        self.path = Path(path)
+        # The size every piece has to arrive in, and the size it is saved at.
+        self.given = (int(width), int(height))
+        self.width, self.height = (self.given[0] // 2 * 2, self.given[1] // 2 * 2) if self.spec.needs_even else self.given
+        self.frame_count = 0
+        self._audio = _prepare_audio(audio)
+        if self._audio is not None and self.spec.audio_codec == "libopus":
+            self._audio = _resample_audio(self._audio, OPUS_SAMPLE_RATE)
+        self._container = av.open(str(self.path), "w", options=_container_options(self.spec))
+        try:
+            for key, value in (metadata or {}).items():
+                self._container.metadata[key] = value
+            # Both streams exist before the first frame is muxed, as in encode_video.
+            self._stream = _add_video_stream(self._container, self.spec, _fps_fraction(fps), self.width,
+                                             self.height, int(crf))
+            self._audio_stream = None
+            if self._audio is not None:
+                self._audio_stream = self._container.add_stream(self.spec.audio_codec, rate=self._audio[3])
+                self._audio_stream.layout = self._audio[1]
+        except BaseException:
+            self.abort()
+            raise
+
+    def add(self, frames: torch.Tensor) -> None:
+        if frames.ndim != 4 or frames.shape[0] < 1:
+            raise ValueError("Save Video expected a BHWC IMAGE batch.")
+        size = (int(frames.shape[2]), int(frames.shape[1]))
+        if size != self.given:
+            raise ValueError(
+                f"Save Video: this piece is {size[0]} x {size[1]}, but the clip started at "
+                f"{self.given[0]} x {self.given[1]}. Every piece has to be the same size."
+            )
+        batch = even_frames(frames) if self.spec.needs_even else frames
+        _encode_frames(self._container, self._stream, self.spec, batch, frame_progress(int(batch.shape[0])))
+        self.frame_count += int(batch.shape[0])
+
+    def finish(self) -> tuple[int, int, int]:
+        """Close the file; returns (width, height, frame_count)."""
+        try:
+            for packet in self._stream.encode():
+                self._container.mux(packet)
+            if self._audio_stream is not None:
+                _encode_audio(self._container, self._audio_stream, self._audio)
+            self._container.close()
+        except BaseException:
+            self.abort()
+            raise
+        self._container = None
+        return self.width, self.height, self.frame_count
+
+    def abort(self) -> None:
+        """Close and delete a file that will not be finished."""
+        container, self._container = getattr(self, "_container", None), None
+        if container is not None:
+            try:
+                container.close()
+            except Exception:
+                pass
+        try:
+            self.path.unlink()
+        except OSError:
+            pass
 
 
 def _encoder_start_error(codec: str, exc: Exception) -> RuntimeError:
