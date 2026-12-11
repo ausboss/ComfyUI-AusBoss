@@ -101,7 +101,7 @@ export const ZH = {
   "Upload a video into ComfyUI's input folder": "把视频上传到 ComfyUI 的 input 文件夹",
   "Upload a sound file into ComfyUI's input folder": "把声音文件上传到 ComfyUI 的 input 文件夹",
   // ---- tooltips written in the pack's own code
-  "Add a LoRA": "添加 LoRA", "Pick one LoRA, or click a folder name to add all its LoRAs.": "选一个 LoRA，或点文件夹名把里面的 LoRA 全部加入。",
+  "Add a LoRA": "添加 LoRA", "Pick one LoRA, or use a folder's Add all to add all its LoRAs.": "选一个 LoRA，或点文件夹那一行的 Add all，把里面的 LoRA 全部加入。",
   "Re-check LoRA files: refresh the list and reconnect rows whose files moved or came back": "重新检查 LoRA 文件：刷新列表，并重新连接文件被移动或重新出现的行",
   "LoRA templates: save this stack, or apply a saved one": "LoRA 模板：保存当前这组，或套用已保存的",
   "Toggle every LoRA: mixed saves your setup and turns all on; on turns all off; off brings your saved setup back": "切换所有 LoRA：混合时保存当前设置并全部开启；全开时全部关闭；全关时恢复你保存的设置",

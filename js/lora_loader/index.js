@@ -47,6 +47,7 @@ import {
   importSummary,
   isScrubbing,
   loaderLoraEntries,
+  loraFolderClickAction,
   loraFolders,
   loraPickerEntries,
   loraStackKeyAction,
@@ -441,7 +442,8 @@ function installStyles() {
   .ausboss-lora-folder-toggle:hover { background: #3a4047; color: ${BRAND}; }
   .ausboss-lora-folder-toggle:focus-visible { outline: 2px solid #9becf5; outline-offset: -2px; }
   .ausboss-lora-folder-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
-  .ausboss-lora-folder-count { flex: none; color: #9ba2aa; font-size: 11px; }
+  /* A lit row is the colour of the Add all button, so the button keeps an edge. */
+  .ausboss-lora-folder-option .ausboss-compact-action { border-color: #3a4047; }
   .ausboss-lora-picker-note { padding: 0 10px 8px; color: #9ba2aa; font-size: 11px; }
   /* Tick boxes sit in the gap left of each file in the + LoRA list. */
   .ausboss-lora-option.tickable { position: relative; display: flex; align-items: center; }
@@ -1114,6 +1116,15 @@ const REMEMBER_FOLDS = "Remember my folds";
 const pickerStartsFolded = () =>
   (app.ui?.settings?.getSettingValue?.(PICKER_FOLDERS_SETTING) ?? START_FOLDED) !== REMEMBER_FOLDS;
 
+// A click on a folder's name in the + LoRA list opens or folds it (the
+// default); only its Add all button adds the files. "Add all its LoRAs" is
+// how the name worked before.
+const FOLDER_CLICK_SETTING = "AusBoss.LoraLoader.FolderNameClick";
+const NAME_OPENS_FOLDER = "Open the folder";
+const NAME_ADDS_FOLDER = "Add all its LoRAs";
+const folderNameAdds = () =>
+  (app.ui?.settings?.getSettingValue?.(FOLDER_CLICK_SETTING) ?? NAME_OPENS_FOLDER) === NAME_ADDS_FOLDER;
+
 function loadCollapsedFolders() {
   try {
     const raw = window.localStorage?.getItem(COLLAPSED_FOLDERS_KEY);
@@ -1158,7 +1169,7 @@ function openPicker(state, index, anchor, { keyboard = false } = {}) {
   list.append(el("div", "ausboss-lora-empty", "Loading..."));
   pop.append(head, list);
   if (adding) pop.append(el("div", "ausboss-lora-picker-note",
-    "Click a file to add it. Tick boxes (or Ctrl-click) to add several at once. Click a folder name to add all of it. Skips files already in this stack."));
+    "Click a file to add it. Tick boxes (or Ctrl-click) to add several at once. A folder's Add all adds all of it. Skips files already in this stack."));
   const anchorRect = anchor.getBoundingClientRect();
   const fitWidth = () => pickerWidth(widestPickerLabel, anchorRect.width, window.innerWidth);
   const originalRowId = state.rows[index]?.id;
@@ -1223,7 +1234,7 @@ function openPicker(state, index, anchor, { keyboard = false } = {}) {
     button.title = `${button.getAttribute("aria-label")} (Alt-click: and every folder inside it)`;
     button.addEventListener("keydown", keepKeyInField);
     button.addEventListener("click", (event) => {
-      // Only the folder name adds files; its arrow is browse-only.
+      // The arrow only opens or folds; Add all is what adds the files.
       event.stopPropagation();
       // A click made with a key (detail 0) stays on the arrow. A mouse click
       // goes back to the search box, so typing keeps searching.
@@ -1247,7 +1258,8 @@ function openPicker(state, index, anchor, { keyboard = false } = {}) {
       commitRows(state, result.rows, { structural: true });
       fitNode(state);
       loraToast(`Added ${result.added} LoRA${result.added === 1 ? "" : "s"} from ${name}.`
-        + (result.skipped ? ` Skipped ${result.skipped} already in this stack.` : ""));
+        + (result.skipped ? ` Skipped ${result.skipped} already in this stack.` : "")
+        + ` ${UNDO_KEYS} takes ${result.added === 1 ? "it" : "them"} out again.`);
       if (!pointer) backToStack(firstAdded);
       return;
     }
@@ -1370,8 +1382,17 @@ function openPicker(state, index, anchor, { keyboard = false } = {}) {
     option.title = name;
     if (folder) {
       option.classList.add("ausboss-lora-folder-option");
-      option.append(el("span", "ausboss-lora-folder-count", `Add all ${count}`));
-      option.title += ` — add all ${count} LoRAs in this folder, including nested folders. Files already in this stack are skipped.`;
+      const adds = `add all ${count} LoRAs in this folder, including nested folders. Files already in this stack are skipped.`;
+      const addAll = compactAction(`Add all ${count}`, `${name} — ${adds}`);
+      // Enter on a highlighted folder is the keyboard's way to add it.
+      addAll.tabIndex = -1;
+      addAll.addEventListener("click", (event) => {
+        event.stopPropagation();
+        pick(entry, { pointer: true });
+      });
+      option.append(addAll);
+      option.title += folderNameAdds() ? ` — ${adds}`
+        : " — click to open or fold this folder. Add all adds its LoRAs.";
     }
     if (flatIndex === highlight) option.classList.add("highlight");
     if (!folder && name === state.rows[index]?.name) option.classList.add("current");
@@ -1436,6 +1457,15 @@ function openPicker(state, index, anchor, { keyboard = false } = {}) {
       if (tickable && (event.ctrlKey || event.metaKey || event.shiftKey)) {
         tickWith(event, name);
         search.focus({ preventScroll: true });
+        return;
+      }
+      // A folder's name opens or folds it, as its arrow does: a stray click
+      // there once added every file under it.
+      const click = folder && loraFolderClickAction({
+        nameAdds: folderNameAdds(), altKey: event.altKey, shiftKey: event.shiftKey,
+      });
+      if (click?.action === "fold") {
+        toggleFolder(name, !currentFolds().has(name), "search", { subtree: click.subtree });
         return;
       }
       pick(entry, { pointer: true });
@@ -2700,6 +2730,9 @@ async function runReconnect(state, { quiet = false } = {}) {
   }
 }
 
+// The undo keys as this computer names them, for messages.
+const UNDO_KEYS = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "Cmd+Z" : "Ctrl+Z";
+
 function loraToast(detail) {
   showToast({ summary: "LoRA Loader \u{1F18E}", detail, life: 7000 });
 }
@@ -3233,7 +3266,7 @@ function renderRows(state) {
   const add = el("button", "ausboss-lora-add", "+ LoRA");
   add.type = "button";
   add.addEventListener("click", addRowAndPick);
-  add.title = "Pick one LoRA, or click a folder name to add all its LoRAs.";
+  add.title = "Pick one LoRA, or use a folder's Add all to add all its LoRAs.";
   actions.append(add);
   if (civitaiRun?.state === state) actions.append(civitaiRunButton(civitaiRun));
   stack.append(actions);
@@ -3648,6 +3681,16 @@ app.registerExtension({
       category: ["🆎 AusBoss", "LoRA Loader", "Picker folders"],
       tooltip: "Start folded opens the + LoRA list with every folder folded. "
         + "Remember my folds opens it the way you left it in this browser.",
+    },
+    {
+      id: FOLDER_CLICK_SETTING,
+      name: "+ LoRA list: click on a folder's name",
+      type: "combo",
+      options: [NAME_OPENS_FOLDER, NAME_ADDS_FOLDER],
+      defaultValue: NAME_OPENS_FOLDER,
+      category: ["🆎 AusBoss", "LoRA Loader", "Folder name click"],
+      tooltip: "Open the folder: the name opens or folds it, and its Add all button adds its LoRAs. "
+        + "Add all its LoRAs: a click on the name adds them all, as it did before.",
     },
   ],
   setup() {

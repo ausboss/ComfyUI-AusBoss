@@ -25,6 +25,7 @@ import {
   importSummary,
   isScrubbing,
   loaderLoraEntries,
+  loraFolderClickAction,
   loraFolders,
   loraPickerEntries,
   setFolderFolds,
@@ -1251,3 +1252,15 @@ test("a first curve marks every row, and a chosen mark is left alone", () => {
   assert.equal(rowsForNewCurve(chosen), chosen);
 });
 
+test("a click on a folder's name opens or folds it, and never adds its files", () => {
+  assert.deepEqual(loraFolderClickAction(), { action: "fold", subtree: false });
+  assert.deepEqual(loraFolderClickAction({ nameAdds: false }), { action: "fold", subtree: false });
+  // Alt or Shift folds or opens the folders inside it too, as on its arrow.
+  assert.deepEqual(loraFolderClickAction({ altKey: true }), { action: "fold", subtree: true });
+  assert.deepEqual(loraFolderClickAction({ shiftKey: true }), { action: "fold", subtree: true });
+});
+
+test("the old setting keeps a folder's name adding all its files", () => {
+  assert.deepEqual(loraFolderClickAction({ nameAdds: true }), { action: "add" });
+  assert.deepEqual(loraFolderClickAction({ nameAdds: true, altKey: true }), { action: "add" });
+});

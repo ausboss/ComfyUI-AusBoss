@@ -2,6 +2,17 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **LoRA Loader 🆎: clicking a folder's name in the + LoRA list opens it
+  instead of adding every LoRA in it.** A click on the name used to add the
+  whole folder, so a click meant for the small arrow could put dozens of
+  rows in the stack. Now the name opens or folds the folder, like its
+  arrow, and **Add all** on the folder's row is a button that adds its
+  LoRAs. The message after a folder is added says that Ctrl+Z takes the
+  rows out again. To keep the old click, set Settings → 🆎 AusBoss → LoRA
+  Loader → Folder name click to "Add all its LoRAs".
+
 ## 2.32.0 - 2026-12-08
 
 - **New node: Upscale 🆎.** One node enlarges a picture or a video with the
