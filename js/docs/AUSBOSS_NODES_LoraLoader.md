@@ -226,19 +226,21 @@ its height on rows, not chrome. Left to right:
 - **⚙ gear** — settings, and the **Absorb chain LoRAs** action below.
 
 **+ LoRA** opens one list of files grouped by folder. Click a file to add
-one LoRA, or click a folder name to add all its LoRAs, including nested
-folders. To add several files from different folders, tick the box beside
+one LoRA. To add a whole folder, click **Add all** on its row: that adds
+every LoRA in it, including nested folders. Clicking a folder's name only
+opens or folds it. To add several files from different folders, tick the box beside
 each one (or **Ctrl**-click its name), then click **Add N LoRAs** at the
 bottom or press **Enter**. **Shift**-click ticks every file between the
 last one you ticked and the one you click. Ticks stay while you search, so you can
 gather files from several searches; **Clear** unticks them all. Files that
 are already in the stack say **in stack** and have no box. With the
 keyboard, **Ctrl+Enter** ticks the highlighted file and **Shift+Enter**
-ticks the run up to it. The list opens with every folder folded. Use the
-arrow beside a folder to open or fold it without adding anything.
+ticks the run up to it. The list opens with every folder folded. Click a
+folder's name, or the arrow beside it, to open or fold it without adding
+anything.
 **Open all** beside the search box opens every folder at once (it then
-reads **Fold all**), and **Alt**- or **Shift**-click on a folder's arrow
-opens or folds that folder and every folder inside it. With the keyboard,
+reads **Fold all**), and **Alt**- or **Shift**-click on a folder's name or
+arrow opens or folds that folder and every folder inside it. With the keyboard,
 **Right** opens the highlighted folder and **Left** folds it; **Left** on a
 file folds the folder it is in and moves up to it. To have the list open
 the way you left it instead, set **Settings → 🆎 AusBoss → LoRA Loader →
@@ -246,14 +248,17 @@ Picker folders** to **Remember my folds**. Search
 reveals matching files; clearing it brings back your folded view. You can
 also fold folders while searching.
 
-Each folder shows **Add all** and its full file count, even when
+Each folder's **Add all** button shows its full file count, even when
 search hides some of its files. New rows use the gear menu's default
 strength. A folder skips files already in the stack; existing rows keep
 their order, strengths and switches. The same filename in different folders
 counts as separate LoRAs.
 
-The choice is one undo step. Closing the picker without choosing changes
-nothing. Typing a filename and pressing Enter picks one file; use the arrow
+The choice is one undo step: added a folder you did not mean to? **Ctrl+Z**
+(**Cmd+Z** on a Mac) takes all of its rows out again. Closing the picker
+without choosing changes nothing. If you would rather have a click on a
+folder's name add all its LoRAs, as it did before, set **Settings → 🆎
+AusBoss → LoRA Loader → Folder name click** to **Add all its LoRAs**. Typing a filename and pressing Enter picks one file; use the arrow
 keys to highlight a folder before Enter if you want the whole folder.
 Pointing at a folder with the mouse does not choose it for Enter.
 Left and Right collapse and expand a highlighted folder.

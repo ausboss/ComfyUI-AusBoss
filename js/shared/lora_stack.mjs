@@ -651,6 +651,16 @@ export function anyFolderOpen(entries, collapsedFolders) {
   return entries.some((entry) => entry.kind === "folder" && !collapsed.has(entry.name));
 }
 
+// What a mouse click on a folder's name does in the + LoRA list. It opens or
+// folds the folder, as its arrow does (Alt or Shift: with every folder
+// inside it). Only the folder's Add all button adds the files, so a stray
+// click on a name cannot fill the stack. `nameAdds` is the old way, kept as
+// a setting: the name adds them all.
+export function loraFolderClickAction({ nameAdds = false, altKey = false, shiftKey = false } = {}) {
+  if (nameAdds) return { action: "add" };
+  return { action: "fold", subtree: Boolean(altKey || shiftKey) };
+}
+
 // Append the folder in one step, preserving duplicates, disabled rows and
 // empty slots already in the stack. Deduplicate new files by full path.
 export function appendFolderRows(rows, names, defaultStrength = 1) {
