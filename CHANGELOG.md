@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.32.1 - 2026-12-11
 
 - **LoRA Loader 🆎: clicking a folder's name in the + LoRA list opens it
   instead of adding every LoRA in it.** A click on the name used to add the
