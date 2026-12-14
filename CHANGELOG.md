@@ -2,6 +2,31 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Mask by Touch 🆎: two new outputs, `masks` and `bboxes`.** `masks` is one
+  mask per thing you picked, in the order of the chips under the picture, so
+  each thing can go to its own node. `bboxes` is the box round each of those
+  masks, in ComfyUI's own box type. Both are added after `names`; saved
+  workflows keep working.
+- **Mask by Touch 🆎: it finds every thing in one pass.** The first look lights
+  up what is in the picture in under a second on a graphics card, instead
+  of working through a long list of words and spots. Things found this way
+  have no name and are picked as "thing"; type a name under the picture to
+  pick by name. On the processor alone it looks only for the bigger things.
+- **Mask by Touch 🆎: a click in Pick fills a hole in a pick, or a notch in its
+  outline no wider than the brush.** Paint in anything else with Paint.
+  Undo takes a fill back out. The mouse wheel over the node zooms the graph,
+  as over any other node.
+- **Mask by Touch 🆎: a thing comes without pinholes.** Small holes SAM 3
+  leaves in a solid thing are closed, so one click on a house gives the
+  whole house. The look also copes better when the card runs short of
+  memory.
+- **Mask Refine 🆎: four new rows under More: Clear specks, Close gaps, Grow in
+  time and Smooth in time.** Clear specks drops loose dots, Close gaps joins
+  parts that nearly touch, and the two time rows steady a mask over a video.
+  All four are off at 0, so a workflow saved before them runs as it did.
+
 ## 2.32.1 - 2026-12-11
 
 - **LoRA Loader 🆎: clicking a folder's name in the + LoRA list opens it
