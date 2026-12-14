@@ -181,7 +181,11 @@ a looks sentence that goes on about the same person, like `Her skin is smooth.`
 or `His eyes are green.`, becomes part of how they look. Any other sentence
 the writer cannot place, like `Her hair and hands stay as they are.` or
 `Keep the lighting soft.`, is written into the prompt as you typed it, with
-each `@1` turned into that person's name for H3. What the writer truly cannot
+each `@1` turned into that person's name for H3. In a sentence the writer did
+read, such as `Replace the man with @1, make it cinematic.`, only the words it
+left over go on (`Make it cinematic.`); the swap itself is never said twice,
+and neither is an outfit or place picture the prompt already names. What the
+writer truly cannot
 use, such as a second description of a picture that already has an
 `@1 looks like` line, is listed as not used. The prompt and that list always
 agree.
