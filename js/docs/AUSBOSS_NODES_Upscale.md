@@ -19,7 +19,10 @@ The **Upscaler** list shows what is installed, one entry per model file:
   such as `seedvr2_3b_int8_convrot.safetensors`, plus its VAE
   `seedvr2_ema_vae_fp16.safetensors` in `models/vae`. It cleans up blur, noise
   and blocky compression, and keeps your picture's colours. It needs ComfyUI
-  0.28.0 or newer.
+  0.28.0 or newer. Get the files from
+  [Comfy-Org/SeedVR2](https://huggingface.co/Comfy-Org/SeedVR2/tree/main/diffusion_models).
+  A SeedVR2 file made for another node pack (`seedvr2_ema_...`) works too,
+  as long as one ComfyUI SeedVR2 file sits in the same folder.
 - **Kandinsky SR**: the Kandinsky ImageSR 2.0 transformer file in
   `models/diffusion_models`. The official file is
   `transformer/diffusion_pytorch_model.safetensors` from

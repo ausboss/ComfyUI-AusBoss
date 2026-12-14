@@ -2,6 +2,16 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Upscale 🆎 runs SeedVR2 files made for another SeedVR2 node pack.**
+  Files such as `seedvr2_ema_7b_fp16.safetensors` stopped with "no match"
+  and "unsupported diffusion model". They hold the same model as ComfyUI's
+  own SeedVR2 files, less two small prompt pieces, and those pieces are the
+  same in every SeedVR2 file. Upscale now takes them from a ComfyUI SeedVR2
+  file in `models/diffusion_models`. With none there, the error says which
+  file to get.
+
 ## 2.32.1 - 2026-12-11
 
 - **LoRA Loader 🆎: clicking a folder's name in the + LoRA list opens it
