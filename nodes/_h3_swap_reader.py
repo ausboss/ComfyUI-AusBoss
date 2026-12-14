@@ -2,8 +2,9 @@
 
 The text is cut into sentences (quotes and "Mr." stay whole), each sentence into one stretch of words per @, and
 each stretch is read for two things: who in the clip goes, and how the new person looks. Whatever a sentence says
-beyond that is kept as "not used", so the node can show it instead of losing it. A swap keeps the clip's action and
-camera, so only spoken lines go on to the prompt from there.
+beyond that is kept: a sentence that goes on describing the new person joins their look, and any other sentence the
+reading could not place is carried whole, so the writer puts it in the prompt. What a swap truly cannot use stays
+listed as "not used".
 """
 from __future__ import annotations
 
@@ -32,7 +33,7 @@ SPOT = r"(?:far\s+left|far\s+right|left|right|middle|centre|center|front|back)"
 # The words to the left of an @ that say who goes. Each pattern ends where the @ starts.
 ASKS = re.compile(
     r"^(?:please\s+)?(?:replace|swap|switch|exchange|substitute|change|trade)\s+(?:out\s+)?(?P<x>.+?)\s+(?:out\s+)?"
-    r"(?:with|for|by|to)\s*$",
+    r"(?:with|for|by|to)\s*(?:the\s+(?:face|head|likeness)\s+of\s*)?$",
     re.I,
 )
 MAKE = re.compile(r"^(?:please\s+)?(?:make|turn)\s+(?P<x>.+?)\s+(?:into|look\s+like|become|be)\s*$", re.I)
@@ -80,6 +81,14 @@ SAYS_GOES = re.compile(
     r"^(?:and\s+)?(?:she|he|they)\s+(?:replaces|takes\s+the\s+place\s+of|goes\s+in\s+for|stands\s+in\s+for)\s+(?P<x>.+)$", re.I
 )
 LOOKS_LINE = re.compile(r"^\s*@([1-4])\s+looks\s+like(?:\s+(?P<looks>.+?))?\s*$", re.I)
+# A sentence with no @ that goes on describing the new person right after a looks sentence: "Her skin is smooth.",
+# "His eyes are green.", "Her hair has a soft wave." Only a trait of the person (a part of them, then is / are / has /
+# looks ...), so an action ("Her hands wave.") or an instruction ("Her hair, her hands and everything else stay as
+# they are.") is not taken for a look.
+TRAIT = re.compile(
+    r"^(?:and\s+)?(?:her|his|their)\s+[\w-]+(?:\s+[\w-]+){0,2}?\s+(?:is|are|has|have|looks?|appears?|seems?|stays?\s+(?:soft|smooth|even))\b",
+    re.I,
+)
 BARE_WHO = re.compile(r"^(?:the|a|an|this|that|everyone|both)\b", re.I)
 ACTION = re.compile(
     r"\b(?:dances|walks|runs|talks|says|sits|stands|smiles|waves|jumps|enters|leaves|laughs|sings|eats|drinks|waits|"
@@ -104,6 +113,8 @@ class SwapRead:
     wears: dict = field(default_factory=dict)
     unused: list = field(default_factory=list)
     names: dict = field(default_factory=dict)
+    more: dict = field(default_factory=dict)  # Sentences that go on describing a new person, by picture number.
+    carried: list = field(default_factory=list)  # Whole sentences the reading could not place; the prompt keeps them.
 
     @property
     def descriptions(self):
@@ -113,6 +124,8 @@ class SwapRead:
             looks = ", ".join(self.looks.get(slot, []))
             worn = " and ".join(self.wears.get(slot, []))
             out[slot] = f"{looks or 'the same hair'}, wearing {worn}" if worn else looks
+            if self.more.get(slot):
+                out[slot] += ". " + ". ".join(self.more[slot])
         return out
 
 
@@ -145,6 +158,7 @@ def sentences(text):
 
 def clean_who(words):
     words = IN_THE_CLIP.sub("", words.strip()).strip(" ,.;:")
+    words = re.sub(r"'s\s+(?:face|head)$", "", words, flags=re.I)  # "the woman's face" goes as "the woman".
     words = re.sub(r"^(?:out\s+)", "", words, flags=re.I)
     return "" if not words or PRONOUN.match(words) else words
 
@@ -161,6 +175,8 @@ class Reader:
         self.read = SwapRead()
         self.last = self.swappers[0] if len(self.swappers) == 1 else None
         self.bare = []  # Lines that only name someone, for line-order matching.
+        self.running = None  # The picture whose looks the sentence just read described, so the next may go on.
+        self.cleaned = ""  # The sentence just read, without its keep-the-clothes words.
 
     # ---- the parts of one sentence
 
@@ -206,11 +222,13 @@ class Reader:
                 raise ValueError(f"Describe Picture {slot} once, in one looks like line.")
             self.explicit.add(slot)
             self.read.unused.extend(self.read.looks.pop(slot, []))
+            self.read.more.pop(slot, None)
         elif slot in self.explicit:
             self.read.unused.append(words)
             return
         if slot in self.swappers and self.jobs.get(slot) in PERSONS:
             self.read.looks.setdefault(slot, []).append(words)
+            self.running = slot
 
     def wears(self, slot, words):
         words = tidy(words)
@@ -280,6 +298,7 @@ class Reader:
 
     def sentence(self, text):
         """Reads one sentence. Returns the words it did not use."""
+        self.was_running, self.running = self.running, None
         if HAS_QUOTE.search(text):
             # Spoken words go on to the prompt; only the words before the line are read here.
             quote = HAS_QUOTE.search(text).start()
@@ -289,6 +308,7 @@ class Reader:
         else:
             spoken = False
         text = KEEP_CLOTHES.sub("", text).strip()
+        self.cleaned = text.strip(" ,;")
         if not text.strip(" .!?"):
             return []
         line = LOOKS_LINE.match(text.rstrip(" .!?"))
@@ -343,6 +363,13 @@ class Reader:
         or something a swap does not use."""
         who = self.last if self.last in self.swappers else (self.swappers[0] if len(self.swappers) == 1 else None)
         looks = SAYS_LOOKS.match(text)
+        if who and who == self.was_running and not spoken:
+            # Right after a looks sentence, a sentence about their face, skin or hair is part of that look. So is
+            # "she has ..." when an @N looks like line already holds the look, which would otherwise shadow it.
+            if TRAIT.match(text) or (looks and not looks.group("wear") and who in self.explicit):
+                self.read.more.setdefault(who, []).append(text[:1].upper() + text[1:])
+                self.running = who
+                return []
         if looks and who:
             (self.wears if looks.group("wear") else self.looks)(who, looks.group("looks"))
             return []
@@ -361,17 +388,23 @@ class Reader:
         self.name_aliases(text)
         text = self.with_names_as_pictures(text)
         for piece in sentences(text):
+            placed = True
             for words in self.sentence(piece):
                 for part in BOUNDARY.split(words):
                     part = tidy(part)
                     if part and not FILLER.match(part) and re.search(r"[A-Za-z]{3,}", part):
                         self.read.unused.append(part)
+                        placed = False
+            if not placed:
+                self.read.carried.append(self.cleaned.rstrip(" .!?"))
         missing = [slot for slot in self.swappers if slot not in self.read.goes]
         if self.bare and len(self.bare) == len(missing) or (self.bare and len(missing) == 1):
             for slot, who in zip(missing, self.bare):
                 self.goes(slot, who)
         elif self.bare:
+            # Nobody is left for them to name, so they are sentences like any other: the prompt keeps them.
             self.read.unused.extend(self.bare)
+            self.read.carried.extend(self.bare)
         return self.read
 
 

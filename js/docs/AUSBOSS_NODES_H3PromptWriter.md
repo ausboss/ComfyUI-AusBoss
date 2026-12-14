@@ -128,7 +128,8 @@ Connect a video, then pick what it is for:
   glasses or beard on your person. Put spoken words in quotes and name
   the speaker. If a voice comes from off screen, say so in the line.
   A line like `@1 dances.` is not read as who goes; only a description such
-  as `the man in the red shirt` is. With two people, name who speaks.
+  as `the man in the red shirt` is. It is still written into the prompt, as
+  typed. With two people, name who speaks.
   With one person in the clip and a text model on **clip**, you can leave
   the box empty: the writer names who goes from the clip's first frame, by
   what they do and wear but not what is on their head or face, and
@@ -174,6 +175,21 @@ replacement person in Picture 1. Use the number of that picture, with its job se
 to **person** or **character sheet**. This helps describe the intended appearance;
 it does not guarantee an exact identity match. The line is optional: existing
 workflows and scripts keep their previous behavior when it is absent.
+
+Nothing you type in a swap is left out without a word. A sentence right after
+a looks sentence that goes on about the same person, like `Her skin is smooth.`
+or `His eyes are green.`, becomes part of how they look. Any other sentence
+the writer cannot place, like `Her hair and hands stay as they are.` or
+`Keep the lighting soft.`, is written into the prompt as you typed it, with
+each `@1` turned into that person's name for H3. What the writer truly cannot
+use, such as a second description of a picture that already has an
+`@1 looks like` line, is listed as not used. The prompt and that list always
+agree.
+
+The extra sentences are your words, so they go to H3 as they are. A sentence
+about movement, like `She dances wildly.`, can pull against what the clip
+already does. Describe the person and what stays, and let the clip supply the
+action.
 
 ## What you can type
 

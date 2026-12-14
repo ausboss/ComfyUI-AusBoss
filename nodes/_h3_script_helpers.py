@@ -1054,6 +1054,8 @@ def before_the_action(number, text, cast, wearers):
                 )
             else:
                 notes.append(TAKES_OVER.format(main=new, who=who))
+        # Sentences the swap could not place are said as typed, the way another job says its lines.
+        notes += [sentence(with_labels(words, cast)) for words in cast.carried if number == 1]
         notes.append(ONE_PERSON if cast.whos == [ONE_GOES] else OTHERS_STAY)
         for _, who, new in cast.swaps if cast.clip_sound else []:
             if cast.speaks_as_video:
