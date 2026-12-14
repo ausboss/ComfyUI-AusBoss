@@ -2,6 +2,19 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **A red × clears the picked picture or video.** Image Crop + Rotate + Pad,
+  the two video crop nodes and Load Image + Pad have a small × next to the
+  file name that un-picks it.
+- **Save Video shows where it saves.** Before a run it shows the path the
+  file will get; after a run, the name of the file it saved.
+- **The video Timing card shows its boxes before a video is chosen.** They
+  are empty and greyed out until there is a clip to time.
+- **"Replace with AusBoss nodes" shows only when it can swap something.**
+  The right-click entry stays out of the menu on a workflow with nothing to
+  replace.
+
 ## 2.32.1 - 2026-12-11
 
 - **LoRA Loader 🆎: clicking a folder's name in the + LoRA list opens it
