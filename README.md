@@ -267,9 +267,9 @@ Makes a video larger and sharper with the FlashVSR model. Set **Scale** from 1 t
 It needs one model file in `ComfyUI/models/diffusion_models` and no other pack. The [help page](js/docs/AUSBOSS_NODES_FlashVSRUpscale.md) has the download link, the memory it needs and the speed. [Try the FlashVSR Video Upscale example →](example_workflows/FlashVSR%20Video%20Upscale%20%28AusBoss%29.json)
 ### H3 Upscale Latent
 
-Makes a MiniMax H3 clip bigger for a second pass, without leaving the latent. Send the clip's frames through VAE Encode with the H3 video VAE, pick the **Short edge** (`short_edge`), and the H3 latent upscaler enlarges the latent to it, keeping the clip's shape. Plug in the clip's `audio` and the H3 `audio_vae` and the sound is locked: the sampler redraws the picture and leaves the sound exactly as it was, so mouths stay in sync. It returns the latent, plus the new `width`, `height` and `frames` for the H3 conditioning node. Run KSampler at a low denoise, such as 0.3.
+Makes a MiniMax H3 clip bigger and gets it ready for a second pass that adds detail. Encode the clip's frames with the H3 video VAE, pick the **Short edge** (`short_edge`), and the H3 latent upscaler enlarges the clip to that size, keeping its shape. Wire in the clip's `audio` and the H3 `audio_vae` and the second pass leaves the sound as it was, so mouths stay in sync. It also returns the new `width`, `height` and `frames` for the H3 conditioning node. Run KSampler at a low denoise, such as 0.3.
 
-The upscaler file goes in `models/latent_upscale_models`. [Help page](js/docs/AUSBOSS_NODES_H3UpscaleLatent.md).
+The upscaler file goes in `models/latent_upscale_models`. The [help page](js/docs/AUSBOSS_NODES_H3UpscaleLatent.md) says where to get it.
 
 ### Save Video
 
