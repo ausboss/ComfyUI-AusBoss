@@ -2116,7 +2116,9 @@ class PromptBugBatchTests(unittest.TestCase):
         for script in ("@1 dances.", "He dances."):
             text = write_prompt(script, seconds=6, jobs={1: "person"}, video="swap the person")
             self.assertIn("<Subject 1> is the original person in <Video 1>, selected for replacement.", text)
-            self.assertNotIn("dances", text)
+            self.assertNotIn("Do not show dances", text)
+            # The line is not who goes, but it is typed, so the prompt says it.
+            self.assertIn("<Subject 2> dances.", text)
 
     def test_two_people_need_a_named_speaker(self):
         jobs = {1: "person", 2: "person"}

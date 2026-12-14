@@ -334,6 +334,8 @@ def write_prompt(script, seconds=15.0, camera="", look="", sound="", language="E
         cast.voiced = bool(voice)
         typed = script
         script, cast.appearances = swap_appearances(script, jobs, video)
+        if video == SWAP:
+            cast.carried = read_swap(typed, jobs).carried
         scene = read_script(script)
         cast.notice_people(" ".join(moment.text for moment in scene.moments))
         problem = cast.problem(" ".join(moment.text for moment in scene.moments))
