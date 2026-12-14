@@ -30,6 +30,8 @@ import {
   fineEdgeLabel,
   fineMade,
   fineMask,
+  fillSpot,
+  gapAt,
   goesBehind,
   growMask,
   loaderSignature,
@@ -741,6 +743,8 @@ test("a chip gets a number the moment something joins it", () => {
 
 test("the chip a touch is in is kept, and only for a touch that adds", () => {
   assert.deepEqual(cleanItem({ t: "tap", op: 1, x: 1, y: 2, g: 3 }), { t: "tap", op: 1, x: 1, y: 2, g: 3 });
+  assert.deepEqual(cleanItem({ t: "tap", op: 1, x: 1, y: 2, l: 2 }), { t: "tap", op: 1, x: 1, y: 2, l: 2 }, "a grid piece's size stays");
+  assert.deepEqual(cleanItem({ t: "tap", op: 1, x: 1, y: 2, l: 3 }), { t: "tap", op: 1, x: 1, y: 2 });
   assert.deepEqual(cleanItem({ t: "name", op: 1, w: "cup", x: 1, y: 2, q: 1, g: 3 }), { t: "name", op: 1, w: "cup", x: 1, y: 2, q: 1, g: 3 });
   assert.deepEqual(cleanItem({ t: "all", op: 1, w: "cup", g: 3 }), { t: "all", op: 1, w: "cup", g: 3 });
   assert.deepEqual(cleanItem({ t: "subject", op: 1, g: 3 }), { t: "subject", op: 1, g: 3 });
@@ -783,6 +787,7 @@ test("the area of a touch is known by what it picks, not by what it is used for"
   const cup = { t: "name", op: 1, w: "cup", x: 1, y: 2, g: 4 };
   assert.equal(areaKey(cup), areaKey({ ...cup, op: 0, g: undefined, q: 1 }));
   assert.notEqual(areaKey(cup), areaKey({ ...cup, x: 2 }));
+  assert.notEqual(areaKey({ t: "tap", op: 1, x: 1, y: 2 }), areaKey({ t: "tap", op: 1, x: 1, y: 2, l: 0 }), "a grid piece is not a plain tap");
   assert.notEqual(areaKey({ t: "paint", op: 1, r: 4, pts: [[1, 2]] }), areaKey({ t: "paint", op: 1, r: 4, pts: [[1, 2]], s: 50 }));
   assert.notEqual(areaKey({ t: "paint", op: 1, r: 4, pts: [[1, 2]] }), areaKey({ t: "find", op: 1, r: 4, pts: [[1, 2]] }));
 });
@@ -1130,6 +1135,35 @@ test("looks at a picture the node no longer has are taken out of the queue befor
   assert.match(drop, /class_type === NODE_CLASS && String\(step\.inputs\?\.ask \?\? ""\) !== ""/);
   // a look still goes behind looks at an older picture, as before
   assert.equal(goesBehindAgain([{ ask: "scope", queued: true, epoch: 1 }], "scope", 2), true);
+});
+
+test("a click fills a hole in a pick, or a notch no wider than the brush", () => {
+  const square = (side, from, to) => {
+    const mask = new Uint8Array(side * side);
+    for (let y = from; y < to; y += 1) for (let x = from; x < to; x += 1) mask[y * side + x] = 1;
+    return mask;
+  };
+  const on = (mask, side) => [...mask.keys()].filter((at) => mask[at]).map((at) => [at % side, Math.floor(at / side)]);
+  const holed = square(12, 2, 10);
+  holed[5 * 12 + 5] = 0;
+  holed[5 * 12 + 6] = 0;
+  assert.deepEqual(on(gapAt(holed, 12, 12, 5 * 12 + 5, 1), 12), [[5, 5], [6, 5]]);
+  assert.equal(gapAt(holed, 12, 12, 0, 1), null, "open to the edge");
+  assert.equal(gapAt(holed, 12, 12, 3 * 12 + 3, 1), null, "picked already");
+  const notched = square(16, 2, 14);
+  for (let y = 10; y < 14; y += 1) for (let x = 7; x < 9; x += 1) notched[y * 16 + x] = 0;
+  assert.equal(on(gapAt(notched, 16, 16, 13 * 16 + 7, 1), 16).length, 8);
+  assert.equal(gapAt(notched, 16, 16, 13 * 16 + 7, 0), null, "no band, no notch");
+  assert.equal(gapAt(notched, 16, 16, 1 * 16 + 7, 3), null, "the strip out to the edge is no notch");
+  const near = fillSpot(holed, 12, 12, 6 * 12 + 7, 1, 2);
+  assert.equal(near.at, 5 * 12 + 6, "a click beside a small hole finds it");
+  assert.deepEqual(on(near.area, 12), [[5, 5], [6, 5]]);
+  assert.equal(fillSpot(holed, 12, 12, 8 * 12 + 8, 1, 2), null, "nothing to fill near a smooth part");
+  assert.equal(fillSpot(holed, 12, 12, 0, 1, 2), null, "the open picture is no hole");
+  assert.equal(on(fillSpot(notched, 16, 16, 12 * 16 + 6, 1, 1).area, 16).length, 8, "a notch beside the click");
+  assert.deepEqual(cleanItem({ t: "fill", op: 1, x: 3.4, y: 2, r: 30, g: 2 }), { t: "fill", op: 1, x: 3, y: 2, r: 30, g: 2 });
+  assert.equal(cleanItem({ t: "fill", op: 1, x: 3 }), null);
+  assert.equal(areaKey({ t: "fill", op: 1, x: 3, y: 2, r: 30 }), "fill|3,2,30");
 });
 
 test("a full graphics card is said in one plain line, anything else as it came", () => {

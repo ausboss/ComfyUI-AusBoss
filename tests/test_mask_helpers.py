@@ -575,5 +575,73 @@ class LongClipTests(unittest.TestCase):
         self.assertEqual(max(seen), mask_helpers.MASK_CHUNK)
 
 
+class CleanupAndTimeTests(unittest.TestCase):
+    """Remove specks, Close gaps, Grow in time and Smooth in time."""
+
+    def test_specks_up_to_the_size_go_and_bigger_parts_stay(self):
+        mask = torch.zeros(1, 100, 100)
+        mask[0, 10:40, 10:40] = 1.0  # 900 px: 9 % of the picture
+        mask[0, 70, 70] = 1.0  # one stray dot
+        mask[0, 80:83, 80:83] = 1.0  # 9 px
+        cleaned = mask_helpers.remove_specks(mask, 0.1)  # up to 10 px
+        self.assertEqual(float(cleaned[0, 70, 70]), 0.0)
+        self.assertEqual(float(cleaned[0, 81, 81]), 0.0)
+        self.assertTrue(torch.equal(cleaned[0, 10:40, 10:40], mask[0, 10:40, 10:40]))
+        self.assertTrue(torch.equal(mask_helpers.remove_specks(mask, 0.0), mask), "0 is off")
+        self.assertEqual(float(mask_helpers.remove_specks(mask, 100.0).sum()), 0.0, "100 drops every island")
+
+    def test_specks_keep_the_soft_edge_of_what_stays(self):
+        mask = blur_mask(grow_shrink_mask(torch.zeros(1, 64, 64).index_fill_(1, torch.arange(20, 44), 1.0), 0), 3.0)
+        self.assertTrue(torch.equal(mask_helpers.remove_specks(mask, 1.0), mask))
+
+    def test_close_gaps_joins_two_parts_and_keeps_the_outline(self):
+        mask = torch.zeros(1, 40, 60)
+        mask[0, 10:30, 5:28] = 1.0
+        mask[0, 10:30, 32:55] = 1.0  # a 4 px crack between them
+        closed = mask_helpers.close_gaps(mask, 3)
+        self.assertTrue(bool((closed[0, 10:30, 28:32] == 1.0).all()), "the crack is closed")
+        self.assertTrue(torch.equal(closed[0, :10], mask[0, :10]), "nothing grows above")
+        self.assertTrue(torch.equal(closed[0, 30:], mask[0, 30:]), "nothing grows below")
+        self.assertTrue(torch.equal(mask_helpers.close_gaps(mask, 0), mask))
+
+    def test_close_gaps_does_not_glue_a_part_to_the_frame_edge(self):
+        mask = torch.zeros(1, 20, 20)
+        mask[0, 2, 2] = 1.0
+        self.assertTrue(torch.equal(mask_helpers.close_gaps(mask, 3), mask))
+
+    def test_grow_in_time_takes_the_neighbouring_frames(self):
+        clip = torch.zeros(5, 4, 4)
+        clip[2, 1, 1] = 1.0
+        grown = mask_helpers.grow_in_time(clip, 1)
+        self.assertEqual(grown[:, 1, 1].tolist(), [0.0, 1.0, 1.0, 1.0, 0.0])
+        self.assertTrue(torch.equal(mask_helpers.grow_in_time(clip, 0), clip))
+        self.assertTrue(torch.equal(mask_helpers.grow_in_time(clip[:1], 3), clip[:1]), "one picture stays")
+
+    def test_smooth_in_time_averages_the_frames_it_has(self):
+        clip = torch.zeros(4, 2, 2)
+        clip[0] = 1.0
+        smoothed = mask_helpers.smooth_in_time(clip, 1)
+        self.assertEqual([round(value, 4) for value in smoothed[:, 0, 0].tolist()], [0.5, 0.3333, 0.0, 0.0])
+
+    def test_smooth_in_time_matches_a_plain_average_over_a_long_clip(self):
+        clip = torch.rand(23, 3, 5, generator=torch.Generator().manual_seed(4))
+        smoothed = mask_helpers.smooth_in_time(clip, 3)
+        for index in range(23):
+            plain = clip[max(0, index - 3):index + 4].mean(dim=0)
+            self.assertTrue(torch.allclose(smoothed[index], plain, atol=1e-5), index)
+        self.assertEqual(smoothed.dtype, clip.dtype)
+
+    def test_the_node_runs_every_new_step(self):
+        clip = torch.zeros(3, 32, 32)
+        clip[:, 8:24, 8:24] = 1.0
+        clip[1, 2, 2] = 1.0
+        refined, _ = node_refine_mask.AusBossRefineMask().refine(
+            clip, 0, 0.0, False, 0, 0.0, 1.0, "off", preview=False,
+            remove_specks=0.1, close_gaps=2, grow_frames=1, smooth_frames=1,
+        )
+        self.assertEqual(float(refined[1, 2, 2]), 0.0)
+        self.assertEqual(tuple(refined.shape), (3, 32, 32))
+
+
 if __name__ == "__main__":
     unittest.main()

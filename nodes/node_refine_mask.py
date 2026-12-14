@@ -9,10 +9,12 @@ from ._preview_helpers import mask_to_preview_batch, preview_payload, temp_prefi
 class AusBossRefineMask:
     CATEGORY = "🆎 AusBoss/Mask"
     DESCRIPTION = (
-        "Cleans up a mask in one fixed-order pass: expand (grow/shrink by "
+        "Cleans up a mask in one fixed-order pass: close gaps, remove "
+        "specks, expand (grow/shrink by "
         "whole pixels), fill enclosed holes (all, or only those up to "
         "max_hole_size), smooth (melts staircase jaggies "
-        "without feathering), feather with a gaussian blur, edge-refine "
+        "without feathering), grow in time, feather with a gaussian blur, "
+        "smooth in time, edge-refine "
         "against the optional guide_image (guided filter or alpha matting), "
         "then remap levels with black_point/white_point to clear gray haze. "
         "detail_range and fix_threshold (under More) tune the edge-refine pass. "
@@ -167,6 +169,59 @@ class AusBossRefineMask:
                         "the mask inward. Used only while Edge is matting.",
                     },
                 ),
+                "remove_specks": (
+                    "FLOAT",
+                    {
+                        "default": 0.0,
+                        "min": 0.0,
+                        "max": 100.0,
+                        "step": 0.1,
+                        "tooltip": (
+                            "Drops loose dots and bits of the mask up to this size, in "
+                            "percent of the picture. 0.1 clears stray dots; 0 keeps everything."
+                        ),
+                    },
+                ),
+                "close_gaps": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": 0,
+                        "max": 256,
+                        "step": 1,
+                        "tooltip": (
+                            "Joins parts that nearly touch and closes thin cracks, up to "
+                            "about twice this many pixels wide. 0 is off."
+                        ),
+                    },
+                ),
+                "grow_frames": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": 0,
+                        "max": 64,
+                        "step": 1,
+                        "tooltip": (
+                            "For video: each frame's mask also covers where the mask is "
+                            "this many frames before and after, so the edge of a moving "
+                            "thing stops flickering in and out. 0 is off."
+                        ),
+                    },
+                ),
+                "smooth_frames": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": 0,
+                        "max": 64,
+                        "step": 1,
+                        "tooltip": (
+                            "For video: each frame's mask is averaged with this many "
+                            "frames before and after it, so edges change gently. 0 is off."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -198,6 +253,10 @@ class AusBossRefineMask:
         max_hole_size=0.0,
         detail_range=12,
         fix_threshold=0.01,
+        remove_specks=0.0,
+        close_gaps=0,
+        grow_frames=0,
+        smooth_frames=0,
     ):
         refined, inverted = refine_mask(
             mask,
@@ -212,6 +271,10 @@ class AusBossRefineMask:
             max_hole_size=float(max_hole_size),
             detail_range=int(detail_range),
             fix_threshold=float(fix_threshold),
+            remove_specks_size=float(remove_specks),
+            close_gaps_px=int(close_gaps),
+            grow_frames=int(grow_frames),
+            smooth_frames=int(smooth_frames),
         )
         # The refined mask itself is the preview. Before this the panel showed
         # whatever fed the mask input, and a segmentation node upstream has no

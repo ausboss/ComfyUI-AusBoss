@@ -20,8 +20,12 @@ for the whole workflow.
 
 The first time the pointer rests on a picture, the node looks at it. A
 button under the picture shows how far along it is, **❚❚ Pause · looking
-40/104**, filling up as it goes. The first things light up after a few seconds, and
-it has seen the whole picture after about 20.
+4/20**, filling up as it goes. It finds every thing it can in one go:
+things light up in under a second on a graphics card. On the processor
+alone it takes about 15 seconds, and it looks only for the bigger things
+there, so the processor is free again sooner. Things found this way
+have no name: they light up and are picked as "thing". To pick by name,
+type the name under the picture.
 
 You do not have to wait for that. Whatever is lit under the pointer can be
 picked: a click takes it at once, also while the node is still looking.
@@ -36,7 +40,7 @@ line under the picture says **your click is in**, and it is taken as soon as the
 found the thing there. One click waits at a time; more clicks on spots with
 nothing lit are not taken until then.
 
-A thing lights up with its name when the node is sure of the name. When it
+A thing you found by typing its name lights up with that name when the node is sure of it. When it
 is not sure, the thing still lights up and can be picked, without a name.
 
 ## When it picked the wrong thing
@@ -54,6 +58,14 @@ at that spot.
   a person you picked? Click the **+** in front of that field so it shows
   **−**, type "face" and press Enter. Or hold Ctrl and click the face.
 - When nothing fits, switch to **Paint** and paint the area yourself.
+
+## Holes and ragged edges
+
+In **Pick**, click a hole in a pick, like a dark window in a house, and it
+is filled in as part of that pick. A notch in a pick's outline fills the
+same way when it is no wider than the brush: make the brush larger with
+**]** for a wider one. Paint in anything else with **Paint**. **Undo** takes
+a fill back out.
 
 ## The whole subject, or the background
 
@@ -293,6 +305,17 @@ comes in, **New picture** (under More) decides what happens to them:
 - **names**: the names of what you picked, as text, like "sweater, cup".
   Wire it into a prompt to say what the mask is of. A thing the node was not
   sure of the name of is left out, and so are Subject and Background.
+- **masks**: one mask per thing you picked, as a batch, in the order you
+  picked them: one per chip under the picture. Paint on a chip belongs to
+  its mask, and what you took away is taken from every mask. Grow, Soften
+  and the other settings apply to each. With several pictures in, it holds
+  every thing on the first picture, then every thing on the next. With
+  nothing picked it is one empty mask per picture.
+- **bboxes**: the box round each mask in **masks**, in ComfyUI's own box
+  type: one list of boxes per picture. Core nodes that take boxes, like
+  SAM 3 Detect and Draw BBoxes, take it as it is. A thing that was not found
+  on a picture gets a box of no size, so the boxes stay in step with the
+  masks.
 
 ## When the node looks at a picture
 
@@ -340,7 +363,8 @@ no browser:
   {"t": "all",   "op": 1, "w": "bird"},
   {"t": "subject", "op": 1},
   {"t": "find",  "op": 1, "r": 30, "pts": [[150, 1240], [230, 1010]]},
-  {"t": "paint", "op": 0, "r": 45, "pts": [[640, 120], [760, 170]]}
+  {"t": "paint", "op": 0, "r": 45, "pts": [[640, 120], [760, 170]]},
+  {"t": "fill",  "op": 1, "x": 600, "y": 820, "r": 32}
 ]}
 ```
 
@@ -380,6 +404,10 @@ no browser:
   the stroke touches are kept. Over empty space the stroke's own paint is
   used.
 - **`paint`**: exactly the stroke's own area. SAM 3 is not asked.
+- **`fill`**: the hole at that point in what is picked before it, or a
+  notch in its outline no wider than `2 × r`. A spot that is picked, or
+  open to the picture's edge, fills nothing. It is kept exactly, as paint
+  is. SAM 3 is not asked.
 - **`key`** names the picture the picks were made on: its size and a
   fingerprint of every pixel. Picks made on another picture are moved onto
   the one that came in, scaled from the size in their key to its size, and
@@ -465,9 +493,18 @@ Each picture of a batch is worked out once per run, however long the batch.
 
 ### The things that light up
 
-- The node asks SAM 3 about a picture in this order: the place under the
-  pointer, 40 everyday words, 48 points spread over the picture, 64 more
-  words, then about 350 more points (fewer on a small picture).
+- The node reads the picture once, then asks SAM 3 about a grid of points,
+  64 at a time: 16 by 16 points first, then 32 by 32. Each point gives three
+  sizes (a part, a bigger part, the whole thing), and a size is kept when
+  SAM 3 rates it 0.7 or better and its edge stays put when the cut moves.
+  No word is asked unless you type it. Measured on a 1024 x 1024 picture on the processor alone: the grid took
+  about 30 seconds in all, where the earlier way (one point at a time, about
+  500 questions) took 26 minutes.
+- A click on a thing from the grid stores which of the three sizes it was,
+  so the mask is the size that lit up, also in a later run.
+- With a SAM 3 that cannot be asked many points at once, the node asks the
+  older way: the place under the pointer, 40 everyday words, 48 points
+  spread over the picture, 64 more words, then about 350 more points.
 - One look goes through the whole list in a single run. While it runs it
   tells the node's picture what it has found, about every 1.5 seconds, so
   things light up as they are found.
@@ -478,7 +515,7 @@ Each picture of a batch is worked out once per run, however long the batch.
 - Every thing SAM 3 calls by a word is a piece with that name and how sure
   SAM 3 was of it. Two words for nearly the same area (80 % or more shared)
   are one piece, under the word SAM 3 was surer of. What a point found is
-  dropped when a named piece is nearly the same area.
+  dropped when a named piece is nearly the same area, so the word names it.
 - A piece from a point is not shown when it is under 0.2 % of the picture or
   over 90 %. A named piece is kept however small. One that is over 90 % of
   the picture is kept only when SAM 3 is at least 0.95 sure of it: asked
@@ -497,8 +534,10 @@ Each picture of a batch is worked out once per run, however long the batch.
   thing of the same name.
 - A click on a spot where nothing is lit yet waits for the look, which then
   starts at the click. It is taken as soon as a named thing lies under it
-  (the person as a whole and a backdrop do not count), when every word of
-  the list has been asked, or after 45 seconds at the latest. Without the
+  (the person as a whole and a backdrop do not count), when the grid is done
+  or every word of the list has been asked, or after 45 seconds at the
+  latest. Once the grid is done a click never waits: SAM 3 is asked about
+  that point at once. Without the
   wait it would get only what SAM 3 finds at that one point: the whole
   person for a click on a jacket. One click waits at a time: several would
   be taken one after the other when the look is done, each as the next
