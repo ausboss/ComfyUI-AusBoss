@@ -27,6 +27,10 @@ export function ensureVideoCss() {
   style.id = CSS_ID;
   style.textContent = `
 .ausboss-video-root{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;gap:6px;padding:2px 6px 6px;color:#d8eeee;font:11px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;overflow:hidden;}
+.ausboss-video-path{flex:none;display:flex;align-items:baseline;gap:8px;min-width:0;padding:1px 2px;color:#9cadac;font-size:10px;}
+.ausboss-video-path span{flex:none;}
+.ausboss-video-path code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#d8ecea;font:11px/1.4 ui-monospace,monospace;}
+.ausboss-video-path code.is-saved{color:${BRAND};}
 .ausboss-video-stage{position:relative;flex:1 1 auto;min-height:112px;overflow:hidden;border:1px solid rgba(0,180,170,.34);border-radius:6px;background:#000;box-shadow:inset 0 0 0 1px rgba(255,255,255,.025);}
 .ausboss-video-stage video{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;}
 .ausboss-video-stage.is-empty video{visibility:hidden;}

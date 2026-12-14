@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   INPUT_FOLDER_MODE,
   LOCAL_PATH_MODE,
+  clearSourceWidget,
   isWholePath,
   mediaSourceState,
   normalizeVideoOptions,
@@ -75,4 +76,14 @@ test("the shared media card keeps both video source modes unchanged", () => {
     assert.deepEqual(mediaSourceState("video", mode, "clip.mp4", "/data/clip.mp4"),
       videoSourceState(mode, "clip.mp4", "/data/clip.mp4"));
   }
+});
+
+test("the Clear action shows only while a file is picked and blanks that file widget", () => {
+  assert.equal(clearSourceWidget("image", INPUT_FOLDER_MODE, "", ""), null);
+  assert.equal(clearSourceWidget("image", INPUT_FOLDER_MODE, "cat.png", ""), "image");
+  assert.equal(clearSourceWidget("image", INPUT_FOLDER_MODE, "take.png [output]", ""), "image");
+  assert.equal(clearSourceWidget("video", INPUT_FOLDER_MODE, "clip.mp4", "ignored.mov [output]"), "video");
+  assert.equal(clearSourceWidget("video", INPUT_FOLDER_MODE, "", "takes/clip.mov [output]"), null);
+  assert.equal(clearSourceWidget("video", LOCAL_PATH_MODE, "clip.mp4", "takes/clip.mov [output]"), "local_path");
+  assert.equal(clearSourceWidget("video", LOCAL_PATH_MODE, "clip.mp4", "/tmp/typed.mov"), null);
 });

@@ -4,6 +4,16 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **A red × clears the picked picture or video.** Image Crop + Rotate + Pad,
+  the two video crop nodes and Load Image + Pad have a small × next to the
+  file name that un-picks it.
+- **Save Video shows where it saves.** Before a run it shows the path the
+  file will get; after a run, the name of the file it saved.
+- **The video Timing card shows its boxes before a video is chosen.** They
+  are empty and greyed out until there is a clip to time.
+- **"Replace with AusBoss nodes" shows only when it can swap something.**
+  The right-click entry stays out of the menu on a workflow with nothing to
+  replace.
 - **H3 Prompt Writer 🆎 no longer leaves typed sentences out of a swap.** With
   **swap the person**, a sentence that only goes on describing the new person
   ("Her skin is smooth, even and youthful.") now joins their look, and any
