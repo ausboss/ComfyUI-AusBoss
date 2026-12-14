@@ -4,6 +4,17 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **Image Compare 🆎: a new Diff mode shows only what changed.** B turns dim
+  gray and every spot that differs from A lights up in teal, brighter the
+  more it changed. The caption says how much of the picture changed. In the
+  erase view, a **Diff** switch lights up what still differs, so you can see
+  where to paint; the glow is on screen only and never saved or copied.
+- **Stitch Inpaint 🆎: a new Seamless option hides a leftover seam.** When
+  the new area comes back a little lighter, darker or a different colour,
+  its colours bend to meet your picture at the edge and its detail stays.
+  It is off by default, so existing workflows paste as before, and it works
+  with the classic seam only. It needs OpenCV; without it the paste is
+  unchanged and the console says so once.
 - **Mask by Touch 🆎: two new outputs, `masks` and `bboxes`.** `masks` is one
   mask per thing you picked, in the order of the chips under the picture, so
   each thing can go to its own node. `bboxes` is the box round each of those

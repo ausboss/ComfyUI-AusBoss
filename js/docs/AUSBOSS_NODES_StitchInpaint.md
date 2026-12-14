@@ -147,6 +147,14 @@ hidden. Fill that area in first if the edit needs it.
   tone to your picture. Classic reads the drift across each seam; blend in
   reads it where the model repainted the edge of your picture. Read
   "Matching the tone" below.
+- **Seamless** (`seamless_edges`, classic seam only): Off by default.
+  Hides a seam you can still see after the paste. The new area keeps its
+  detail, but its colours bend so they meet your picture right at the edge
+  of the paste. Use it when the model's patch came back a little lighter,
+  darker or a different colour. Pixels outside the paste stay exactly as
+  they were. It needs OpenCV (`opencv-python`), which ComfyUI itself does not
+  install, though many other packs do. Without it the paste is the same as
+  with Seamless off, and the console says so once.
 
 ## Matching the tone
 
