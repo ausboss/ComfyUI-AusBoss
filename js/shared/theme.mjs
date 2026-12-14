@@ -38,6 +38,13 @@ export const THEME = Object.freeze({
   warnSoft: "#3a2a10",
 });
 
+// The frontend's own link colours for the two things a LoRA patches, so a
+// model strength and a CLIP strength read like the wires they act on.
+export const TYPE_COLOR = Object.freeze({
+  MODEL: "#b39ddb",
+  CLIP: "#ffd500",
+});
+
 export const FONT_UI = `system-ui,-apple-system,"Segoe UI",Roboto,sans-serif`;
 
 // Every control in a card row is as tall as the row.

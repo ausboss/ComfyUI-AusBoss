@@ -14,6 +14,7 @@ import {
   STRENGTH_LINK_STYLES, WIRE_LOOKS, installStrengthLinks, sourceTitle, sourceValue, syncStrengthLinks, unlinkRow,
 } from "./strength_links.mjs";
 import { makeScrubInput } from "../shared/scrub_input.mjs";
+import { TYPE_COLOR } from "../shared/theme.mjs";
 import { isAppShortcut, keepKeyInField } from "../shared/canvas_passthrough.mjs";
 import { resetUnknownValues } from "../shared/widget_card_math.mjs";
 import { boxRowInputs, boxRowsWidget, boxesOf, hostBox, rowsInputName, workflowNodes } from "../shared/lora_box.mjs";
@@ -398,6 +399,13 @@ function installStyles() {
     background: transparent; color: inherit; text-align: center; cursor: ew-resize;
     user-select: none; }
   .ausboss-lora-strength:focus { cursor: text; outline: none; user-select: text; }
+  .ausboss-lora-kind { flex: none; width: 11px; padding-left: 3px; display: grid; place-items: center;
+    font: 700 10px system-ui; }
+  .ausboss-lora-strengthbox.kind-model { border-color: ${TYPE_COLOR.MODEL}66; }
+  .ausboss-lora-strengthbox.kind-model .ausboss-lora-kind { color: ${TYPE_COLOR.MODEL}; }
+  .ausboss-lora-strengthbox.kind-clip { border-color: ${TYPE_COLOR.CLIP}59; }
+  .ausboss-lora-strengthbox.kind-clip .ausboss-lora-kind { color: ${TYPE_COLOR.CLIP}; }
+  .ausboss-lora-strengthbox.kind-clip.unused { opacity: .4; }
   .ausboss-lora-step { flex: none; width: 14px; display: flex; flex-direction: column;
     border-left: 1px solid #3a4047; }
   .ausboss-lora-step button { flex: 1 1 0; border: none; background: transparent; color: #9ba2aa;
@@ -958,13 +966,32 @@ function applyRangeTint(input, row, key) {
 
 // ---------- strength boxes ----------
 
+// Without a CLIP plugged into the loader itself its CLIP strengths do nothing
+// (the backend skips them), so the CLIP box says so instead of looking live.
+function clipUnplugged(state) {
+  if (state.box) return false;
+  const clip = state.node.inputs?.find((input) => input.name === "clip");
+  return Boolean(clip) && clip.link == null;
+}
+
 function strengthBox(state, index, key) {
   const box = el("div", "ausboss-lora-strengthbox");
   const input = el("input", "ausboss-lora-strength");
+  // Two boxes a row: each wears its wire's colour and letter, M for the
+  // model, C for CLIP, like the core loader's links.
+  if (!linked(state)) {
+    const isModel = key === "strength";
+    box.classList.add(isModel ? "kind-model" : "kind-clip");
+    box.append(el("span", "ausboss-lora-kind", isModel ? "M" : "C"));
+    if (!isModel && clipUnplugged(state)) {
+      box.classList.add("unused");
+      input.dataset.unusedNote = "No CLIP is plugged into this loader, so this number is not used. ";
+    }
+  }
   input.value = state.rows[index][key].toFixed(2);
-  input.dataset.baseTitle = key === "strength"
+  input.dataset.baseTitle = (input.dataset.unusedNote ?? "") + (key === "strength"
     ? "Model strength. Drag left/right to scrub, click to type, arrows to step. Shift = fine."
-    : "CLIP strength. Drag left/right to scrub, click to type, arrows to step. Shift = fine.";
+    : "CLIP strength. Drag left/right to scrub, click to type, arrows to step. Shift = fine.");
   input.readOnly = true;
   input.dataset.ausbossStrength = key;
   // A short name; the tooltip above stays as the longer description.
@@ -3716,6 +3743,11 @@ app.registerExtension({
     chainCallback(nodeType.prototype, "onConnectionsChange", function () {
       syncLoraFiles(this);
       if (this.__ausbossLoraState) curveLinksChanged(this.__ausbossLoraState);
+      const state = this.__ausbossLoraState;
+      if (state && !linked(state) && state.clipUnplugged !== clipUnplugged(state)) {
+        state.clipUnplugged = clipUnplugged(state);
+        renderRows(state);
+      }
     });
   },
   // A box (subgraph node) shows the rows of a loader inside once they come
