@@ -513,6 +513,15 @@ const CARDS = {
       { widget: "tidy", label: "Tidy up my lines", group: "more" },
     ],
   },
+  // The upscaler file and the new short edge; the clip, its sound and the
+  // audio VAE arrive on sockets.
+  AUSBOSS_NODES_H3UpscaleLatent: {
+    minWidth: 300,
+    rows: [
+      { widget: "upscale_model", label: "Upscaler", kind: "select" },
+      { widget: "short_edge", label: "Short edge", suffix: "px" },
+    ],
+  },
   // Saved by a 1.x release, these two hold that empty value too and open
   // with preview on, like Mask Refine.
   AUSBOSS_NODES_SelectFrame: { minWidth: 280, first: true, resetUnknown: { preview: true }, rows: [{ widget: "frame_number", label: "Frame" }] },

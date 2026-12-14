@@ -101,7 +101,7 @@ It returns the `image`, a `mask` of its see-through parts, the new `width` and `
 
 Makes a canvas for outpainting: drag the edges out to add room around a picture. The Source list shows the picture under the pointer. The new area can be a solid color, the average color of the nearest edge, the edge pixels smeared outward, a blurred copy of the picture, or a mirror of it. The card also has a seam feather, a canvas multiple and a megapixel budget, and **Exact padding** opens one control per side. A budget of 0 keeps the picture's size, and anything higher resizes the picture before padding. A picture wired into `source_image` is padded instead of the chosen file.
 
-It returns the padded `image`, a `mask` of the padding, `width`, `height`, a `stitcher`, and a smaller unpadded `reference` for the model. Wire the stitcher into **Stitch Inpaint** after the sampler, and everything outside the seam stays your original picture.
+It returns the padded `image`, a `mask` of the padding, `width`, `height`, a `stitcher`, and a smaller unpadded `reference` for the model. Wire the stitcher into **Stitch Inpaint** after the sampler, and everything outside the seam stays your original picture. See-through parts of a PNG, such as a cutout's missing background, are filled with the fill color and painted like the padding.
 
 The Klein 9B Outpaint example pads its picture with Load Image + Pad. [Open the Klein 9B Outpaint workflow →](example_workflows/Klein%209B%20Outpaint%20%28AusBoss%29.json)
 
@@ -265,6 +265,11 @@ Makes a MiniMax H3 video follow the moves and timing of a clip you already have,
 Makes a video larger and sharper with the FlashVSR model. Set **Scale** from 1 to 4 and it returns every frame at the new size, with fine detail drawn back in. It reads the clip a few frames at a time, so a long clip needs no more graphics memory than a short one, and a result too large for the free memory is made in tiles.
 
 It needs one model file in `ComfyUI/models/diffusion_models` and no other pack. The [help page](js/docs/AUSBOSS_NODES_FlashVSRUpscale.md) has the download link, the memory it needs and the speed. [Try the FlashVSR Video Upscale example →](example_workflows/FlashVSR%20Video%20Upscale%20%28AusBoss%29.json)
+### H3 Upscale Latent
+
+Makes a MiniMax H3 clip bigger and gets it ready for a second pass that adds detail. Encode the clip's frames with the H3 video VAE, pick the **Short edge** (`short_edge`), and the H3 latent upscaler enlarges the clip to that size, keeping its shape. Wire in the clip's `audio` and the H3 `audio_vae` and the second pass leaves the sound as it was, so mouths stay in sync. It also returns the new `width`, `height` and `frames` for the H3 conditioning node. Run KSampler at a low denoise, such as 0.3.
+
+The upscaler file goes in `models/latent_upscale_models`. The [help page](js/docs/AUSBOSS_NODES_H3UpscaleLatent.md) says where to get it.
 
 ### Save Video
 

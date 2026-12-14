@@ -113,3 +113,13 @@ test("the per-frame paint never blurs on the graph canvas itself", () => {
   }
   assert.match(body("drawGlow"), /cachedLayer\([\s\S]*paintGlow\(/, "the blurred passes must go through cachedLayer");
 });
+
+// Nodes 2.0 draws its badge footer only while there is a badge to show.
+// Without it the readout's own row is the body's last child, and a rule
+// that hides "the last row" left an empty black box.
+test("the Nodes 2.0 footer rule never hides the readout's own row", () => {
+  const source = readFileSync(new URL("../js/run_timer/index.js", import.meta.url), "utf-8");
+  const hiding = source.split("\n").filter((line) => /:last-child/.test(line) && /display:\s*none/.test(line));
+  assert.ok(hiding.length, "js/run_timer/index.js no longer hides the badge footer");
+  for (const rule of hiding) assert.match(rule, /:last-child:not\(:has\(\.ausboss-timer\)\)/, rule);
+});

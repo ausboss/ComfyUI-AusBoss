@@ -22,7 +22,7 @@ from ._upscale_seedvr2 import call
 from .node_tiled_upscale import _core_nodes
 
 TILE = 1024
-OVERLAP = 0.25
+OVERLAP = 0.125  # the least two neighbouring tiles share, as a part of a tile
 LATENT_SCALE = 0.3611  # the VAE's scaling factor; the official pipeline uses no shift
 BAKED_TIMESTEPS = (
     0.005, 0.01, 0.015, 0.02, 0.025, 0.035, 0.05, 0.07, 0.086, 0.1, 0.118, 0.134, 0.15,
@@ -49,14 +49,17 @@ def timestep_index(t: float) -> int:
     raise ValueError(f"Upscale: Kandinsky SR has no timestep {t}.")
 
 
-def tile_positions(length: int, tile: int, stride: int) -> list[int]:
-    """Where tiles start along one side: every stride, the last one flush with the end."""
+def tile_positions(length: int, tile: int, overlap: int) -> list[int]:
+    """Where tiles start along one side: as few as cover it, spread evenly.
+
+    Neighbours share at least ``overlap`` pixels. The first tile starts at 0
+    and the last one ends flush with the end.
+    """
     if length <= tile:
         return [0]
-    starts = list(range(0, length - tile, stride))
-    if starts[-1] + tile < length:
-        starts.append(length - tile)
-    return starts
+    overlap = min(max(0, overlap), tile - 1)
+    count = math.ceil((length - overlap) / (tile - overlap))
+    return [round(i * (length - tile) / (count - 1)) for i in range(count)]
 
 
 def hann_window(size: int, first: bool, last: bool) -> torch.Tensor:
@@ -75,13 +78,13 @@ def upscale_tiles(image: torch.Tensor, factor: int, run_tile, interrupt=None, pr
     """Enlarge one picture (1, H, W, 3) by ``factor`` through ``run_tile`` on 1024 px tiles."""
     _, height, width, _ = image.shape
     lq = TILE // factor
-    stride = max(1, int(lq * (1 - OVERLAP)))
+    overlap = int(lq * OVERLAP)
     pad_h, pad_w = max(0, lq - height), max(0, lq - width)
     work = image
     if pad_h or pad_w:
         work = F.pad(image.movedim(-1, 1), (0, pad_w, 0, pad_h), mode="replicate").movedim(1, -1)
     work_h, work_w = int(work.shape[1]), int(work.shape[2])
-    rows, cols = tile_positions(work_h, lq, stride), tile_positions(work_w, lq, stride)
+    rows, cols = tile_positions(work_h, lq, overlap), tile_positions(work_w, lq, overlap)
     out = torch.zeros((1, work_h * factor, work_w * factor, 3), dtype=torch.float32)
     weight = torch.zeros((1, work_h * factor, work_w * factor, 1), dtype=torch.float32)
     for r, top in enumerate(rows):
@@ -204,10 +207,14 @@ def run_kandinsky(image: torch.Tensor, filename: str, height: int, width: int, *
         interrupt = mm.throw_exception_if_processing_interrupted
     except ImportError:
         interrupt = None
-    pictures = []
+    # One frame at a time into a batch made once: a clip's frames are never
+    # held twice, as a list and its joined copy would.
+    enlarged = None
     for i in range(image.shape[0]):
-        pictures.append(upscale_tiles(image[i:i + 1].cpu(), factor, run_tile, interrupt))
-    enlarged = torch.cat(pictures, dim=0)
+        picture = upscale_tiles(image[i:i + 1].cpu(), factor, run_tile, interrupt)
+        if enlarged is None:
+            enlarged = torch.empty((image.shape[0], *picture.shape[1:]), dtype=picture.dtype)
+        enlarged[i] = picture[0]
     return resample_batch(enlarged, width, height, "lanczos").clamp(0.0, 1.0)
 
 
