@@ -42,18 +42,25 @@ from ._mask_by_touch_helpers import (
     START_OVER,
     WORDS_FIRST,
     WORDS_MORE,
+    GRID_SIDES,
     Memory,
+    grid_batches,
+    grid_keep,
+    grid_stage_ends,
     PieceSieve,
     WorkView,
     apply_item,
     box_of,
     choose_found,
     drop_specks,
+    fill_pinholes,
     edge_mask,
     find_points,
     finish_mask,
+    gap_at,
     match_points,
     match_under,
+    item_chips,
     move_touches,
     pack_planes,
     parse_touches,
@@ -61,6 +68,7 @@ from ._mask_by_touch_helpers import (
     plane_piece,
     read_ask,
     scope_points,
+    separate_masks,
     shape_mask,
     small_picture,
     small_size,
@@ -85,9 +93,17 @@ UI_KEY = "ausboss_mask_by_touch"
 # for SAM 3 Detect.
 SURENESS = 0.5
 REFINE_PASSES = 2
+# A word is asked without SAM 3 Detect's clean-up passes: each pass reads a
+# crop around every match as a new picture, so a word with five matches read
+# eleven pictures. Measured on the processor: three saved picks by name took
+# 22 picture reads and six minutes; without the passes, three.
+WORD_REFINE_PASSES = 0
 
 # Finding the pieces for hovering (a look) works through one list of
-# questions per picture (_scope_queue): words, then points. One run goes
+# questions per picture (_scope_queue): batches of grid points, asked many
+# at once from one reading of the picture. Words are asked only when someone
+# types one. A SAM 3 that cannot be asked many points at once gets the
+# older list instead: words, then points one at a time. One run goes
 # through the whole list. It stops early only when another job waits in
 # ComfyUI's queue, so a click never waits for a look; the next look goes on
 # where this one stopped. Where the queue cannot be read, a look stops after
@@ -172,6 +188,7 @@ def _free_sam3(model, clip) -> bool:
     """Take SAM 3 and its text reader out of VRAM. Every other model stays.
     Best effort: where ComfyUI's unload is missing or fails, nothing is
     freed and the run goes on."""
+    _GRID_READ.clear()
     unload = getattr(_model_management(), "unload_model_and_clones", None)
     if unload is None:
         return False
@@ -311,9 +328,25 @@ def _scope_plan(width: int, height: int) -> tuple:
     return scope_points(int(width), int(height), count)
 
 
-def _scope_queue(width: int, height: int) -> tuple:
-    """Every question asked of a picture for its pieces, in asking order:
-    the first words, the first points, the other words, the other points."""
+def _grid_sides() -> tuple:
+    """The grids a look asks about. Where SAM 3 runs on the processor alone,
+    only the coarse one: the fine one keeps every core busy for about half a
+    minute more, for a few small things."""
+    management = _model_management()
+    try:
+        on_cpu = management is not None and management.get_torch_device().type == "cpu"
+    except Exception:  # noqa: BLE001 - another ComfyUI: the usual grids
+        on_cpu = False
+    return GRID_SIDES[:1] if on_cpu else GRID_SIDES
+
+
+def _scope_queue(width: int, height: int, grid: bool = False) -> tuple:
+    """Every question asked of a picture for its pieces, in asking order.
+    On a grid: the grid's batches, and nothing else (a word is asked only
+    when someone types it). Point by point: the first words, the first
+    points, the other words, the other points."""
+    if grid:
+        return tuple(("grid", batch) for batch in grid_batches(_grid_sides()))
     points = _scope_plan(width, height)
     return (
         tuple(("word", word) for word in WORDS_FIRST)
@@ -435,6 +468,56 @@ def _loaded_once(model):
             management.load_model_gpu = plain
 
 
+# What SAM 3 read of the last picture asked about on a grid, on the CPU, so a
+# look that goes on over several runs reads it once: (key, reading), the key
+# naming the model, its weights' patches, its dtype and the picture.
+_GRID_READ = []
+# The models that could not be asked many points at once.
+_GRID_BROKEN = set()
+
+
+def _grid_heads(sam):
+    """SAM 3's own point question parts (prompt encoder, mask decoder), or
+    None. SAM 3.1 keeps a separate pair for questions about one thing."""
+    tracker = sam.tracker
+    for prefix in ("interactive_sam_", "sam_"):
+        prompts = getattr(tracker, prefix + "prompt_encoder", None)
+        decoder = getattr(tracker, prefix + "mask_decoder", None)
+        if prompts is not None and getattr(decoder, "num_mask_tokens", 0) == 4:
+            return prompts, decoder
+    return None
+
+
+def _grid_reading(model, frame):
+    """SAM 3's reading of one picture, as its point questions take it: the
+    way ComfyUI's SAM 3 Detect reads a picture for points."""
+    import comfy.utils
+    from comfy.ops import cast_to_input
+
+    management = _model_management()
+    management.load_model_gpu(model)
+    device = management.get_torch_device()
+    dtype = model.model.get_dtype()
+    sam = model.model.diffusion_model
+    picture = comfy.utils.common_upscale(frame[..., :3].movedim(-1, 1), 1008, 1008, "bilinear", "disabled").to(device=device, dtype=dtype)
+    reader = sam.detector.backbone["vision_backbone"]
+    if reader.multiplex:
+        _, _, levels, _ = reader(picture, tracker_mode="interactive")
+    else:
+        _, _, levels, _ = reader(picture, need_tracker=True)
+        if sam.detector.scalp > 0:
+            levels = levels[:-sam.detector.scalp]
+    fine, coarse = list(levels[:-1]), levels[-1]
+    blank = getattr(sam.tracker, "interactivity_no_mem_embed", None)
+    if blank is None:
+        blank = getattr(sam.tracker, "no_mem_embed", None)
+    if blank is not None:
+        batch, channels, height, width = coarse.shape
+        flat = coarse.flatten(2).permute(0, 2, 1)
+        coarse = (flat + cast_to_input(blank, flat)).view(batch, height, width, channels).permute(0, 3, 1, 2)
+    return {"coarse": coarse, "fine": fine, "device": device, "dtype": dtype}
+
+
 class _Session:
     """One run's questions to ComfyUI's own SAM 3 Detect.
 
@@ -459,6 +542,8 @@ class _Session:
         self._open = None
         self._first = {}
         self._plain_only = set()
+        self._grid_off = False
+        self._held_reading = None
 
     def close(self) -> None:
         if self._open is not None:
@@ -532,7 +617,7 @@ class _Session:
             image=frame,
             conditioning=what,
             threshold=SURENESS,
-            refine_iterations=REFINE_PASSES,
+            refine_iterations=WORD_REFINE_PASSES,
             individual_masks=True,
         )
         masks, boxes = output.result[0], output.result[1]
@@ -649,6 +734,99 @@ class _Session:
         """Everything SAM 3 calls by this word in one picture: (N x H x W,
         True inside; how sure it is of each, 0 to 1), the surest first."""
         return self._question("word", frame, self._read(word))
+
+    # -- many points at once --------------------------------------------------
+
+    def can_grid(self) -> bool:
+        """Can this SAM 3 be asked many points at once (everything)?"""
+        if self._grid_off or self.token in _GRID_BROKEN:
+            return False
+        try:
+            sam = self.model.model.diffusion_model
+            return _grid_heads(sam) is not None and "vision_backbone" in sam.detector.backbone
+        except Exception:  # noqa: BLE001 - another model, another ComfyUI
+            return False
+
+    def everything(self, frame, frame_key: str, places):
+        """SAM 3's answers at many points of one picture at once, each at
+        its three sizes: (N x 3 x h x w edge values, above 0 inside; N x 3
+        how good SAM 3 rates each; N, above 0 where it sees a thing at all).
+        `places` run from 0 to 1 across and down the picture. None where
+        this SAM 3 cannot be asked so: then ask() one point at a time.
+        """
+        if not self.can_grid():
+            return None
+        try:
+            with torch.inference_mode():
+                return self._decode(self._reading(frame, frame_key), list(places))
+        except Exception as error:  # noqa: BLE001 - told apart just below
+            if _stopped_by_user(error) or _out_of_memory(error):
+                raise
+            self._grid_off = True
+            _GRID_BROKEN.add(self.token)
+            _GRID_READ.clear()
+            warn_once(f"Mask by Touch: asking SAM 3 about many points at once failed ({error_detail(error)}); it is asked one point at a time.", _NOTED)
+            return None
+
+    def _reading(self, frame, frame_key: str) -> dict:
+        """SAM 3's reading of the picture, on the model's device. The model
+        is loaded once per run, as any node would, so weights another node
+        moved off are back; the reading is kept between runs on the CPU,
+        for the same model, weights and picture only."""
+        held = self._held_reading
+        if held is not None and held[0] == frame_key:
+            return held[1]
+        management = _model_management()
+        management.load_model_gpu(self.model)
+        device = management.get_torch_device()
+        dtype = self.model.model.get_dtype()
+        key = (self.token, getattr(self.model, "patches_uuid", None), str(dtype), frame_key)
+        if _GRID_READ and _GRID_READ[0][0] == key:
+            kept = _GRID_READ[0][1]
+            reading = {"coarse": kept["coarse"].to(device), "fine": [level.to(device) for level in kept["fine"]], "device": device, "dtype": dtype}
+        else:
+            _GRID_READ.clear()
+            reading = _grid_reading(self.model, frame)
+            _GRID_READ.append((key, {"coarse": reading["coarse"].cpu(), "fine": [level.cpu() for level in reading["fine"]]}))
+        self._held_reading = (frame_key, reading)
+        return reading
+
+    def _decode(self, reading: dict, places: list) -> tuple:
+        """Ask the decoder about `places` at once; on running out of memory,
+        half of them at a time."""
+        from comfy.ops import cast_to_input
+
+        try:
+            prompts, decoder = _grid_heads(self.model.model.diffusion_model)
+            coarse, device, dtype = reading["coarse"], reading["device"], reading["dtype"]
+            spots = torch.tensor(places, dtype=torch.float32).reshape(-1, 1, 2) * 1008.0
+            sparse, dense = prompts(points=(spots.to(device=device, dtype=dtype), torch.ones(spots.shape[0], 1, dtype=torch.int32, device=device)))
+            logits, quality, _, present = decoder(
+                image_embeddings=coarse, image_pe=cast_to_input(prompts.get_dense_pe(), coarse),
+                sparse_prompt_embeddings=cast_to_input(sparse, coarse), dense_prompt_embeddings=cast_to_input(dense, coarse),
+                high_res_features=reading["fine"], multimask_output=True, return_all=True,
+            )
+        except Exception as error:  # noqa: BLE001 - only running out of memory is handled here
+            if not _out_of_memory(error) or len(places) < 2:
+                raise
+            _model_management().soft_empty_cache()
+            half = len(places) // 2
+            first, second = self._decode(reading, places[:half]), self._decode(reading, places[half:])
+            return tuple(torch.cat(parts) for parts in zip(first, second))
+        self.asked += 1
+        return logits.float().cpu(), quality.float().cpu(), present.float().reshape(-1).cpu()
+
+
+def _place(view: WorkView, spot) -> tuple:
+    """A pixel of the copy SAM 3 is asked about, as a place from 0 to 1."""
+    return ((spot[0] + 0.5) / view.work_width, (spot[1] + 0.5) / view.work_height)
+
+
+def _tap_key(point, level=None) -> tuple:
+    """What a tap is remembered under. A grid piece's tap carries its size,
+    so a plain tap on the same pixel never shares its answer."""
+    key = ("tap", int(point[0]), int(point[1]))
+    return key if level is None else (*key, int(level))
 
 
 class AusBossMaskByTouch:
@@ -822,14 +1000,23 @@ class AusBossMaskByTouch:
         # An ordinary run is remembered by its inputs as any node's is.
         return float("nan") if str(ask or "").strip() else ""
 
-    RETURN_TYPES = ("MASK", "IMAGE", "STRING")
-    RETURN_NAMES = ("mask", "cut_out", "names")
+    RETURN_TYPES = ("MASK", "IMAGE", "STRING", "MASK", "BOUNDING_BOX")
+    RETURN_NAMES = ("mask", "cut_out", "names", "masks", "bboxes")
     OUTPUT_TOOLTIPS = (
         "White where the picked area is. One mask per picture.",
         "The picture with everything but the picked area see-through (RGBA).",
         (
             "The names of the things you picked, in the order you picked them, "
             "like: jacket, hat. Empty when nothing you picked has a name."
+        ),
+        (
+            "One mask per thing you picked, as a batch in the order you picked "
+            "them (one per chip under the picture). For several pictures: every "
+            "thing on the first, then every thing on the next."
+        ),
+        (
+            "The box round each mask in masks, as ComfyUI's own boxes: one list "
+            "per picture. Plugs into SAM 3 Detect and ComfyUI's crop nodes."
         ),
     )
     FUNCTION = "pick"
@@ -861,21 +1048,58 @@ class AusBossMaskByTouch:
                 self._views.popitem(last=False)
         return view
 
-    def _tap(self, session: _Session, view: WorkView, frame_key: str, point):
+    def _tap(self, session: _Session, view: WorkView, frame_key: str, point, level=None):
         """The thing at one point, without its stray specks, at the size SAM 3
         was asked at (`view`). None for nothing. `point` is a pixel of the
-        picture.
+        picture. `level` is for a grid piece: which of SAM 3's three sizes
+        it was, at the grid point `level` pixels to the left (_grid).
 
         Hovering's pieces and taps share this, and what it returned is
         remembered, so a tap on a piece that was shown gives that piece."""
-        key = (session.token, frame_key, ("tap", int(point[0]), int(point[1])))
+        key = (session.token, frame_key, _tap_key(point, level))
         found, answer = _MEMORY.get(key)
         if not found:
             spot = view.point(point)
-            answer = drop_specks(session.ask(view.frame, [spot]), spot)
+            raw = None
+            if level is not None:
+                # The grid point the piece came from: `level` pixels to the left.
+                asked = session.everything(view.frame, frame_key, [_place(view, view.point((int(point[0]) - level, int(point[1]))))])
+                if asked is not None:
+                    raw = self._sized(view, asked[0][0, level]) if float(asked[2][0]) > 0 else torch.zeros(view.work_height, view.work_width, dtype=torch.bool)
+            if raw is None:
+                raw = session.ask(view.frame, [spot])
+            answer = fill_pinholes(drop_specks(raw, spot))
             answer = answer if bool(answer.any()) else None
             _MEMORY.put(key, answer)
         return answer
+
+    @staticmethod
+    def _sized(view: WorkView, logits: torch.Tensor) -> torch.Tensor:
+        """One of SAM 3's grid answers at the size it was asked at (bool)."""
+        return F.interpolate(logits[None, None], size=(view.work_height, view.work_width), mode="bilinear", align_corners=False)[0, 0] > 0
+
+    def _grid(self, session: _Session, view: WorkView, key: str, places, pieces: dict) -> list:
+        """The answers at one batch of grid points worth offering as pieces:
+        [(pixel, area at the size SAM 3 was asked at, is it tidy and
+        remembered)]. Each kept size of a point has a pixel of its own, the
+        point moved right by the size's number, and pieces["levels"] keeps
+        which size it is, so a tap there gives that size again."""
+        # Each grid point is asked at the middle of the pixel it falls on,
+        # so a tap on its piece asks exactly the same again.
+        spots = [(min(view.work_width - 1, int(place[0] * view.work_width)), min(view.work_height - 1, int(place[1] * view.work_height))) for place in places]
+        asked = session.everything(view.frame, key, [_place(view, spot) for spot in spots])
+        if asked is None:
+            return None
+        logits, quality, present = asked
+        found = []
+        levels = pieces.setdefault("levels", {})
+        for index, level in grid_keep(logits, quality, present).nonzero().tolist():
+            x, y = view.full_point(spots[index])
+            point = (min(view.width - 1, x + level), y)
+            if levels.setdefault(point, level) != level:
+                continue  # on a tiny picture another grid point's size has that pixel
+            found.append((point, self._sized(view, logits[index, level]), False))
+        return found
 
     def _named(self, session: _Session, view: WorkView, frame_key: str, word: str) -> list:
         """Everything in one picture that SAM 3 calls by a word, tidied:
@@ -920,7 +1144,7 @@ class AusBossMaskByTouch:
             if not (0 <= item.x < width and 0 <= item.y < height):
                 return None, "none", ()
             if item.kind == "tap":
-                answer = self._tap(session, view, frame_key, (item.x, item.y))
+                answer = self._tap(session, view, frame_key, (item.x, item.y), item.level)
                 return (view.full(answer), "thing", ()) if answer is not None else (None, "none", ())
             if not item.word:
                 return None, "none", ()
@@ -962,13 +1186,15 @@ class AusBossMaskByTouch:
     def _look(self, session: _Session, frame, key: str, pieces: dict, pointer=None, tell=None) -> dict:
         """Find a picture's pieces for hovering.
 
-        The picture is asked about everyday words (every thing SAM 3 calls
-        by a word is a piece with that name) and about points spread over
-        it (what no word found). A look works through the whole list of
+        The picture is asked about a grid of points, many at once, each
+        answered at three sizes. A SAM 3 that cannot be asked many points at
+        once is asked everyday words and single points instead (every thing
+        SAM 3 calls by a word is a piece with that name), and
+        there the pointer's place, when given, is asked first, so what the
+        person points at lights up first. A look works through the whole list of
         questions, from where the last one stopped. It ends early only when
         another job waits in ComfyUI's queue, or after SCOPE_SECONDS_BLIND
-        where the queue cannot be read. The pointer's place, when given, is
-        asked first, so what the person points at lights up first.
+        where the queue cannot be read.
 
         `tell`, when given, is called with the pieces found so far about
         every LOOK_TELL_SECONDS, and as soon as the pointer's place gave a
@@ -976,7 +1202,9 @@ class AusBossMaskByTouch:
         """
         height, width = int(frame.shape[1]), int(frame.shape[2])
         view = self._view(frame, key)
-        queue = _scope_queue(width, height)
+        grid = pieces.get("plan") == "grid"
+        queue = _scope_queue(width, height, grid)
+        stage_ends = grid_stage_ends(_grid_sides()) if grid else ()
         sieve = pieces["sieve"]
         fresh = {}  # (name or None, point) -> (area, is it tidy and remembered)
         started = told = time.perf_counter()
@@ -997,7 +1225,8 @@ class AusBossMaskByTouch:
             tell(pieces)
             told = time.perf_counter()
 
-        if pointer is not None:
+        # The grid's first batches light things up as fast as one point would.
+        if pointer is not None and not grid:
             since = time.perf_counter()
             known = _MEMORY.has((session.token, key, ("tap", pointer[0], pointer[1])))
             answer = self._tap(session, view, key, pointer)
@@ -1017,7 +1246,18 @@ class AusBossMaskByTouch:
             raise_if_interrupted()
             since = time.perf_counter()
             kind, what = queue[pieces["next"]]
-            if kind == "word":
+            if kind == "grid":
+                known = False
+                found = self._grid(session, view, key, what, pieces)
+                if found is None:
+                    # This SAM 3 cannot be asked many points at once after
+                    # all: the next look asks the older way.
+                    pieces["plan"], pieces["next"], pieces["total"] = "points", 0, len(_scope_queue(width, height))
+                    break
+                for point, answer, tidy in found:
+                    if sieve.offer(point, answer):
+                        fresh[(None, point)] = (answer, tidy)
+            elif kind == "word":
                 known = _MEMORY.has((session.token, session.reader, key, ("word", what)))
                 if not known and not session.knows(what):
                     ahead = []
@@ -1052,6 +1292,11 @@ class AusBossMaskByTouch:
                 advance_progress(progress_bar(len(queue)), pieces["next"], len(queue))
             if tell is not None and time.perf_counter() - told >= LOOK_TELL_SECONDS:
                 say()
+            if grid and pieces["next"] in stage_ends:
+                # A grid look hands back after the coarse grid, so the run
+                # that brings the picks and the first things lit is short;
+                # the fine grid comes in the next look.
+                break
         self._settle(session, frame, key, pieces, fresh)
         return pieces
 
@@ -1063,6 +1308,7 @@ class AusBossMaskByTouch:
         view = self._view(frame, key)
         small_width, small_height, _ = small_size(width, height)
         sieve = pieces["sieve"]
+        levels = pieces.get("levels", {})
         before = {ident: slot for slot, ident in enumerate(pieces["ids"])}
         rows = []
         for ident in sieve.settle():
@@ -1072,14 +1318,14 @@ class AusBossMaskByTouch:
             else:
                 # A piece kept by a look that was stopped half way is asked
                 # for again: its answer was not held on to.
-                answer, tidy = fresh.get(ident) or (self._piece(session, view, key, name, point), True)
+                answer, tidy = fresh.get(ident) or (self._piece(session, view, key, name, point, levels.get(point)), True)
                 if answer is None:
                     continue
                 if not tidy:
                     # What a tap at this point gives: the same answer, tidied
                     # the same way, remembered so the tap asks nothing.
-                    answer = drop_specks(answer, view.point(point))
-                    _MEMORY.put((session.token, key, ("tap", point[0], point[1])), answer)
+                    answer = fill_pinholes(drop_specks(answer, view.point(point)))
+                    _MEMORY.put((session.token, key, _tap_key(point, levels.get(point) if name is None else None)), answer)
                 sure = sieve.sure_of(name, point)
                 entry = {
                     "x": point[0], "y": point[1],
@@ -1088,6 +1334,8 @@ class AusBossMaskByTouch:
                     "kind": "point" if name is None else "name", "name": name,
                     "sure": None if sure is None else round(sure, 3),
                 }
+                if name is None and point in levels:
+                    entry["level"] = levels[point]
                 small = to_small(answer, small_width, small_height)
             rows.append((entry["share"], point, name or "", ident, entry, small))
         fresh.clear()
@@ -1101,11 +1349,11 @@ class AusBossMaskByTouch:
             pieces["list"] = [row[4] for row in rows]
             pieces["planes"] = pack_planes(masks)
 
-    def _piece(self, session: _Session, view: WorkView, key: str, name, point):
+    def _piece(self, session: _Session, view: WorkView, key: str, name, point, level=None):
         """The area of a piece from what is remembered: a point's answer, or
         the match of a word that the piece's own point stands for."""
         if name is None:
-            return self._tap(session, view, key, point)
+            return self._tap(session, view, key, point, level)
         matches = self._named(session, view, key, name)
         index = match_under(matches, view.point(point))
         return None if index is None else matches[index][0]
@@ -1195,10 +1443,16 @@ class AusBossMaskByTouch:
             if any(plane is None for plane in planes):
                 return None
             self._keep(("pieces", pieces["number"]), planes)
-        return {
+        note = {
             "planes": planes, "list": pieces["list"], "more": pieces["next"] < pieces["total"],
             "words": [pieces["words"], pieces["words_total"]],
         }
+        if pieces.get("plan") == "grid":
+            # How far along the grid is, where the face shows how far along
+            # the words are. Once it is done every thing has lit up.
+            note["words"] = [pieces["next"], pieces["total"]]
+            note["grid"] = pieces["next"] >= pieces["total"]
+        return note
 
     def _areas_note(self, key: str, stamp: str, things: list, small_width: int, small_height: int):
         """Each picked thing's own area at the face's small size, packed like
@@ -1272,6 +1526,9 @@ class AusBossMaskByTouch:
         # word is in while it has any, in the order the words were picked.
         named = {}
         keys = []
+        # Each picked thing's own area per picture, for the separate masks.
+        chips = item_chips(items)
+        objects = []
         for index in range(int(image.shape[0])):
             frame = image[index:index + 1]
             frame_key = key if index == 0 else picture_key(frame)
@@ -1280,10 +1537,15 @@ class AusBossMaskByTouch:
             # Where the last word was paint: that stays exactly as painted,
             # whatever the fine edge would make of it.
             by_paint = torch.zeros(height, width, dtype=torch.bool)
-            for item in items:
+            own = [None] * (max((chip for chip in chips if chip is not None), default=-1) + 1)
+            for item, chip in zip(items, chips):
                 raise_if_interrupted()
                 try:
-                    area, used, which = self._area(session, frame, frame_key, item, strokes)
+                    if item.kind == "fill":
+                        # Filled on what is picked so far, and kept as it is, as paint is.
+                        area, used, which = gap_at(selection, item.x, item.y, item.r), "paint", ()
+                    else:
+                        area, used, which = self._area(session, frame, frame_key, item, strokes)
                 except Exception as error:  # noqa: BLE001
                     # The subject could not be asked for (no model file, an
                     # older ComfyUI). A run of the workflow stops with the
@@ -1298,7 +1560,7 @@ class AusBossMaskByTouch:
                     item_notes.append({"ok": used != "none", "share": share, "as": used})
                     if item.kind == "all":
                         item_notes[-1]["count"] = len(which)
-                    if area is not None and item.add and item.kind != "paint" and len(things) < AREAS_MAX:
+                    if area is not None and item.add and item.kind not in ("paint", "fill") and len(things) < AREAS_MAX:
                         things.append((len(item_notes) - 1, area))
                     # A word the face did not show (SAM 3 was not sure of
                     # it) is not given out as a name either.
@@ -1320,8 +1582,13 @@ class AusBossMaskByTouch:
                         item_notes[-1]["did"] = before.dtype != selection.dtype or not torch.equal(before, selection)
                     touched = area if area.dtype == torch.bool else area > 0
                     by_paint = torch.where(touched, torch.full_like(by_paint, used == "paint"), by_paint)
+                    if chip is not None:
+                        own[chip] = area if own[chip] is None else apply_item(own[chip], area, True)
+                    else:
+                        own = [None if thing is None else apply_item(thing, area, False) for thing in own]
             selections.append(selection)
             painted.append(by_paint)
+            objects.append(own)
         # On or off, until a brush with a soft edge has painted: then 0..1.
         if any(selection.dtype != torch.bool for selection in selections):
             selections = [selection.to(torch.float32) for selection in selections]
@@ -1363,6 +1630,14 @@ class AusBossMaskByTouch:
             mask = edge_mask(grow_fine(found, shaped, int(grow)), 0, float(soften))
         else:
             mask = finish_mask(raw, int(grow), float(soften), int(smooth), bool(fill_holes))
+        # The separate masks: not for a look or a click from the node's own
+        # picture, which only the face reads.
+        separate, boxes = (None, []) if asked else separate_masks(
+            objects, height, width, grow, soften, smooth, fill_holes, invert, fine=mask if fine else None,
+        )
+        if separate is None:
+            # Nothing picked: one empty mask per picture, and no boxes.
+            separate, boxes = torch.zeros_like(mask), [[] for _ in range(int(image.shape[0]))]
         if invert:
             # Turned round, but only where something is picked: nothing
             # picked stays an empty mask, never the whole picture.
@@ -1424,8 +1699,9 @@ class AusBossMaskByTouch:
             if pieces is None:
                 words = len(WORDS_FIRST) + len(WORDS_MORE)
                 view = self._view(image[:1], key)
+                plan = "grid" if session.can_grid() else "points"
                 pieces = {
-                    "sieve": PieceSieve(view.work_height, view.work_width), "next": 0, "total": len(_scope_queue(width, height)),
+                    "sieve": PieceSieve(view.work_height, view.work_width), "next": 0, "total": len(_scope_queue(width, height, plan == "grid")), "plan": plan,
                     "words": 0, "words_total": words, "number": 0, "ids": [], "list": [], "planes": [],
                 }
                 # Remembered from the start: a look that is stopped half way
@@ -1439,7 +1715,10 @@ class AusBossMaskByTouch:
         result = note(pieces)
         if asked == "scope":
             _tell(unique_id, result, True)
-        return {"ui": {UI_KEY: [result]}, "result": (mask, cut_out(image if colours is None else colours, mask), ", ".join(named))}
+        return {
+            "ui": {UI_KEY: [result]},
+            "result": (mask, cut_out(image if colours is None else colours, mask), ", ".join(named), separate, boxes),
+        }
 
 
 NODE_CLASS_MAPPINGS = {"AUSBOSS_NODES_MaskByTouch": AusBossMaskByTouch}

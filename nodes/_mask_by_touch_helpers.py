@@ -12,7 +12,7 @@ library only, so tests run without ComfyUI.
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import functools
 import hashlib
 import json
@@ -29,6 +29,11 @@ from ._mask_by_name_helpers import NEEDS_SAM3 as _NAME_NEEDS_SAM3
 from ._mask_by_name_helpers import NOT_SAM3 as _NAME_NOT_SAM3
 from ._mask_helpers import blur_mask, fill_mask_holes, grow_shrink_mask, smooth_mask
 
+try:
+    from scipy.ndimage import label as _scipy_label
+except ImportError:  # pragma: no cover - scipy ships with ComfyUI
+    _scipy_label = None
+
 # What the touches text may hold. It arrives from the workflow or the API,
 # so every size is checked before any work is done with it.
 ITEMS_MAX = 200
@@ -37,6 +42,8 @@ TEXT_MAX = 400_000
 VERSION = 1
 COORD_MAX = 1_000_000
 RADIUS_MAX = 4096.0
+# The highest chip number the face gives a touch (GROUP_MAX in touch_math.mjs).
+GROUP_MAX = 9999
 
 # The face's own picture: the long side is at most this.
 SMALL_SIDE = 1024
@@ -117,6 +124,16 @@ PIECE_MAX_SHARE = 0.9
 # Measured on 22 pictures: of 39 named pieces over 40% of a picture, the 15
 # right ones were all 0.958 sure or more, the 24 wrong ones all 0.898 or less.
 BIG_NAME_SURE = 0.95
+# A look first asks SAM 3 about a grid of points, GRID_SIDES points along
+# each side (the coarse grid first, so things light up soon), GRID_BATCH
+# points at a time. Each point is answered at three sizes: a small part, a
+# bigger part, the whole thing. An answer is kept when SAM 3 rates it
+# GRID_SURE or better and it hardly changes when its edge is moved
+# (GRID_STEADY: the share of it that stays when the cut moves inward).
+GRID_SIDES = (16, 32)
+GRID_BATCH = 64
+GRID_SURE = 0.7
+GRID_STEADY = 0.85
 # Two answers that share this much of their joint area are one piece.
 PIECE_SAME = 0.8
 # Pieces are told apart on a grid about this many cells along the long side.
@@ -169,7 +186,7 @@ NO_TEXT_READER = f"{NOT_SAM3} Nothing is wired into clip."
 
 @dataclass(frozen=True)
 class Item:
-    """One touch. `kind` is "tap", "name", "all", "find", "paint",
+    """One touch. `kind` is "tap", "name", "all", "find", "paint", "fill",
     "subject", "background", or None for a kind this version does not know
     (it is skipped, and still counted in the answer). `quiet` is a `name`
     touch whose word the node's face did not show, because SAM 3 was not
@@ -185,6 +202,8 @@ class Item:
     word: str = ""
     quiet: bool = False
     soft: float = 0.0
+    group: int = 0
+    level: int | None = None
 
 
 @dataclass(frozen=True)
@@ -281,10 +300,20 @@ def word_text(word: str) -> str:
 
 
 def _item(entry) -> Item:
+    item = _plain_item(entry)
+    # The chip a touch that adds belongs to, as the face numbers it. A
+    # number that is not one is no chip, as on the face.
+    group = entry.get("g") if item.kind is not None and item.add else None
+    if isinstance(group, int) and not isinstance(group, bool) and 1 <= group <= GROUP_MAX:
+        return replace(item, group=group)
+    return item
+
+
+def _plain_item(entry) -> Item:
     if not isinstance(entry, dict):
         raise ValueError(NOT_TOUCHES)
     kind = entry.get("t")
-    if kind not in ("tap", "name", "all", "find", "paint", "subject", "background"):
+    if kind not in ("tap", "name", "all", "find", "paint", "fill", "subject", "background"):
         return Item()
     op = entry.get("op", 1)
     if op not in (0, 1):
@@ -293,7 +322,10 @@ def _item(entry) -> Item:
     if kind in ("subject", "background"):  # the picture's main subject, or everything but it: no point, no word
         return Item(kind, add)
     if kind == "tap":
-        return Item("tap", add, _whole(entry.get("x")), _whole(entry.get("y")))
+        # `l`: which of SAM 3's three sizes at the point a grid piece was.
+        level = entry.get("l")
+        level = level if isinstance(level, int) and not isinstance(level, bool) and 0 <= level <= 2 else None
+        return Item("tap", add, _whole(entry.get("x")), _whole(entry.get("y")), level=level)
     if kind in ("name", "all"):
         word = entry.get("w")
         if not isinstance(word, str):
@@ -307,6 +339,8 @@ def _item(entry) -> Item:
     radius = entry.get("r", 0)
     if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not math.isfinite(radius) or radius < 0:
         raise ValueError(NOT_TOUCHES)
+    if kind == "fill":  # a hole or a notch a click filled: its spot, and how wide a notch it closes
+        return Item("fill", add, _whole(entry.get("x")), _whole(entry.get("y")), r=float(min(radius, RADIUS_MAX)))
     points = entry.get("pts")
     if not isinstance(points, (list, tuple)) or not points:
         raise ValueError(NOT_TOUCHES)
@@ -726,6 +760,17 @@ def _from_cells(keep: torch.Tensor, factor: int, height: int, width: int) -> tor
     return keep.repeat_interleave(factor, dim=0).repeat_interleave(factor, dim=1)[:height, :width]
 
 
+def fill_pinholes(answer: torch.Tensor) -> torch.Tensor:
+    """One thing's answer with its pinholes closed (H x W, bool): SAM 3
+    answers at a quarter of the picture's size and leaves small holes in
+    a solid thing, as in a house's chimney. A hole up to 1 % of the thing's
+    pixels is closed; a bigger opening, as between an arm and a body, stays."""
+    answer = answer.bool()
+    if not bool(answer.any()):
+        return answer
+    return fill_small_holes(answer[None].to(torch.float32))[0] >= 0.5
+
+
 def drop_specks(answer: torch.Tensor, point=None) -> torch.Tensor:
     """An answer without its stray specks (H x W, bool).
 
@@ -769,6 +814,131 @@ def keep_touched(answer: torch.Tensor, touch: torch.Tensor) -> torch.Tensor:
     keep[labels[_cell_counts(met, factor) > 0]] = True
     keep[0] = False
     return answer & _from_cells(keep[labels], factor, height, width)
+
+
+def item_chips(items) -> list:
+    """Which picked thing each touch belongs to, as the face's chips count
+    them (chipGroups in touch_math.mjs): an index from 0 in the order the
+    things were first picked, or None for a touch that takes away.
+
+    A touch with a chip number joins the thing that has it. Brush marks
+    without one that follow each other with nothing but brush marks in
+    between are one thing; any other touch without one is a thing of its own.
+    """
+    chips, by_group, loose = [], {}, None
+    count = 0
+    for item in items:
+        paint = item.kind == "paint"
+        if not paint:
+            loose = None
+        if item.kind is None or not item.add:
+            chips.append(None)
+            continue
+        chip = by_group.get(item.group) if item.group else loose if paint else None
+        if chip is None:
+            chip, count = count, count + 1
+            if item.group:
+                by_group[item.group] = chip
+            elif paint:
+                loose = chip
+        chips.append(chip)
+    return chips
+
+
+def separate_masks(objects, height, width, grow=0, soften=0.0, smooth=0, fill_holes=False, invert=False, fine=None):
+    """One finished mask per picked thing, and the boxes round them.
+
+    `objects` holds, per picture, each thing's own picked area (H x W, on or
+    off, or 0..1 where a soft brush painted), or None where nothing of it was
+    found. Each is finished as the node's mask is (fill holes, smooth, grow,
+    soften). With a fine edge (`fine`: the node's whole mask, B x H x W,
+    before Invert) each thing takes that mask where it is near the thing,
+    so the strands found at its edge stay with it. Invert turns each one
+    round where the thing was found.
+
+    Returns the masks as one batch, every thing of the first picture then
+    every thing of the next, and per picture the list of boxes
+    (object_boxes) in the same order.
+    """
+    batch, boxes = [], []
+    for index, things in enumerate(objects):
+        frame = []
+        found = sum(1 for area in things if area is not None and bool(area.any()))
+        for area in things:
+            if area is None or not bool(area.any()):
+                own = None
+            elif fine is not None and found == 1:
+                own = fine[index].float()
+            elif fine is None:
+                own = finish_mask(area.unsqueeze(0), int(grow), float(soften), int(smooth), bool(fill_holes))[0]
+            else:
+                reach = max(4, round(0.03 * min(height, width)))
+                near = shape_mask(area.unsqueeze(0), int(smooth), bool(fill_holes))
+                # Past the soft edge too, so Soften fades out the same as on `mask`.
+                feather = math.ceil(3.0 * max(0.0, float(soften)))
+                near = blur_mask(grow_shrink_mask(near, max(0, int(grow)) + reach + feather), reach / 3.0).clamp(0.0, 1.0)
+                own = torch.minimum(fine[index].float(), near[0])
+            if own is None:
+                own = torch.zeros(height, width, dtype=torch.float32)
+            elif invert:
+                own = 1.0 - own
+            frame.append(own.float())
+        if frame:
+            stacked = torch.stack(frame)
+            batch.append(stacked)
+            boxes.append(object_boxes(stacked))
+        else:
+            boxes.append([])
+    return (torch.cat(batch) if batch else None), boxes
+
+
+def object_boxes(masks: torch.Tensor) -> list:
+    """The box round each mask of a batch, as ComfyUI's BOUNDING_BOX type
+    holds one: {"x", "y", "width", "height"} in whole pixels. Every pixel the
+    mask touches at all is inside; an empty mask has a box of no size."""
+    boxes = []
+    for mask in masks:
+        x0, y0, x1, y1 = box_of(mask > (0.5 / 255.0))
+        boxes.append({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
+    return boxes
+
+
+def _joined(mask: torch.Tensor, x: int, y: int) -> torch.Tensor:
+    """The pixels of `mask` joined to (x, y), at a side or a corner (H x W bool)."""
+    if _scipy_label is not None:
+        labels, _count = _scipy_label(mask.cpu().numpy(), structure=[[1, 1, 1], [1, 1, 1], [1, 1, 1]])
+        labels = torch.from_numpy(labels).to(mask.device)
+    else:
+        labels = _islands(mask)
+    return labels == labels[y, x]
+
+
+def gap_at(selection: torch.Tensor, x: int, y: int, reach: float) -> torch.Tensor:
+    """What a fill touch at (x, y) fills on what is picked before it (H x W
+    bool): the hole there, when the picked area closes all the way round it;
+    else the notch there that a band `reach` pixels wide closes, as on a
+    ragged outline. Neither may reach the picture's edge. Nothing when the
+    spot is picked or lies open to the rest of the picture. The face works
+    out the same (gapAt in touch_math.mjs)."""
+    solid = selection >= 0.5 if selection.dtype != torch.bool else selection
+    height, width = solid.shape
+    nothing = torch.zeros_like(solid)
+    if not (0 <= x < width and 0 <= y < height) or bool(solid[y, x]):
+        return nothing
+
+    def enclosed(area):
+        return not bool(area[0].any() or area[-1].any() or area[:, 0].any() or area[:, -1].any())
+
+    hole = _joined(~solid, x, y)
+    if enclosed(hole):
+        return hole
+    steps = int(round(reach))
+    closed = grow_shrink_mask(grow_shrink_mask(solid[None].to(torch.float32), steps), -steps)[0] >= 0.5
+    notch = closed & ~solid
+    if not bool(notch[y, x]):
+        return nothing
+    notch = _joined(notch, x, y)
+    return notch if enclosed(notch) else nothing
 
 
 def apply_item(selection: torch.Tensor, area: torch.Tensor, add: bool) -> torch.Tensor:
@@ -818,7 +988,7 @@ def tidy_matches(masks: torch.Tensor, scores) -> list:
     """What SAM 3 found for one word, tidied: [(H x W bool, sureness), ...],
     the surest first.
 
-    Each match loses its stray specks. A match that is nearly the same area
+    Each match loses its stray specks and pinholes. A match that is nearly the same area
     as a surer match of the same word is one thing found twice, and goes.
     Every use of a word's matches starts from this list, so what lights up
     for a word and what a click on it takes are the same areas.
@@ -826,7 +996,7 @@ def tidy_matches(masks: torch.Tensor, scores) -> list:
     order = sorted(range(len(scores)), key=lambda index: -float(scores[index]))
     kept, outlines = [], []
     for index in order:
-        mask = drop_specks(masks[index])
+        mask = fill_pinholes(drop_specks(masks[index]))
         if not bool(mask.any()):
             continue
         cells, size, _ = _outline(mask)
@@ -968,6 +1138,37 @@ def box_of(mask: torch.Tensor) -> list:
 
 
 @functools.lru_cache(maxsize=16)
+def grid_batches(sides=GRID_SIDES, batch: int = GRID_BATCH) -> tuple:
+    """The grid's points as places from 0 to 1 across and down the picture,
+    in batches to ask at once: every grid in turn, the coarse one first."""
+    batches = []
+    for side in sides:
+        steps = [(index + 0.5) / side for index in range(side)]
+        points = [(x, y) for y in steps for x in steps]
+        batches.extend(tuple(points[start:start + batch]) for start in range(0, len(points), batch))
+    return tuple(batches)
+
+
+def grid_stage_ends(sides=GRID_SIDES, batch: int = GRID_BATCH) -> tuple:
+    """Where each grid ends in grid_batches: the number of batches up to and
+    including its last one."""
+    ends, total = [], 0
+    for side in sides:
+        total += -(-side * side // batch)
+        ends.append(total)
+    return tuple(ends)
+
+
+def grid_keep(logits: torch.Tensor, quality: torch.Tensor, present: torch.Tensor) -> torch.Tensor:
+    """Which answers of a grid batch are worth offering as pieces (N x 3).
+
+    `logits` is N x 3 x h x w (SAM 3's three sizes at each point), `quality`
+    N x 3 (how good SAM 3 rates each), `present` N (above 0: SAM 3 sees a
+    thing at the point at all)."""
+    steady = (logits > 1.0).flatten(2).sum(2) / (logits > -1.0).flatten(2).sum(2).clamp(min=1)
+    return (present.reshape(-1, 1) > 0) & (quality > GRID_SURE) & (steady > GRID_STEADY)
+
+
 def scope_points(width: int, height: int, count: int) -> tuple:
     """About `count` points over the picture, in the order to ask them.
 
@@ -1298,8 +1499,10 @@ __all__ = [
     "choose_found",
     "clean_word",
     "drop_specks",
+    "fill_pinholes",
     "fill_small_holes",
     "find_points",
+    "gap_at",
     "finish_mask",
     "inner_point",
     "keep_touched",

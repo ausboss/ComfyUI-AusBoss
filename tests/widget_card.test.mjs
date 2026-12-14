@@ -273,6 +273,8 @@ function maxHoleSizeDefaults() {
 // eight settings, then the card's and the preview panel's empty values.
 const REFINE_BEFORE_MAX_HOLE = [12, 4, true, 0, 0, 1, "off", true, "", ""];
 const REFINE_TYPES = { fill_holes: "toggle", edge_refine: "combo", preview: "toggle" };
+// Added after Max hole size; every one of them opens off (0) in an older save.
+const REFINE_LATER = ["remove_specks", "close_gaps", "grow_frames", "smooth_frames"];
 
 test("Mask Refine saved before Max hole size opens with no limit, as an API prompt without it runs", () => {
   const names = widgetNames("AUSBOSS_NODES_RefineMask", ["mask", "guide_image"]);
@@ -281,15 +283,15 @@ test("Mask Refine saved before Max hole size opens with no limit, as an API prom
   const maxHole = widgets.find((widget) => widget.name === "max_hole_size");
   assert.equal(maxHole.value, "", "the old save hands max_hole_size the card's empty value");
 
-  // Detail range and Fix threshold came later still, so the old save resets them too.
-  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_RefineMask")), ["max_hole_size", "detail_range", "fix_threshold"]);
+  // Detail range and Fix threshold came later still, then the specks, gaps and time rows; the old save resets them too.
+  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_RefineMask")), ["max_hole_size", "detail_range", "fix_threshold", ...REFINE_LATER]);
   assert.equal(widgets.find((widget) => widget.name === "detail_range").value, 12);
   assert.equal(widgets.find((widget) => widget.name === "fix_threshold").value, 0.01);
   const defaults = maxHoleSizeDefaults();
   assert.equal(maxHole.value, 0);
   assert.equal(maxHole.value, defaults.widget, "a new node's default");
   assert.equal(maxHole.value, defaults.argument, "what an API prompt without max_hole_size runs with");
-  const appended = ["max_hole_size", "detail_range", "fix_threshold", "ausboss_widget_card"];
+  const appended = ["max_hole_size", "detail_range", "fix_threshold", ...REFINE_LATER, "ausboss_widget_card"];
   const others = widgets.filter((widget) => !appended.includes(widget.name));
   assert.deepEqual(others.map((widget) => widget.value), REFINE_BEFORE_MAX_HOLE.slice(0, 8));
 });
@@ -300,9 +302,19 @@ test("Mask Refine saved since keeps its Max hole size", () => {
   for (const size of [0, 2, 0.5]) {
     const widgets = restoreByPosition(names, [...REFINE_BEFORE_MAX_HOLE.slice(0, 8), size], REFINE_TYPES);
     widgets.find((widget) => widget.name === "edge_refine").options = { values: ["off", "guided filter", "matting"] };
-    assert.deepEqual(resetUnknownValues(widgets, fallbacks), ["detail_range", "fix_threshold"]);
+    assert.deepEqual(resetUnknownValues(widgets, fallbacks), ["detail_range", "fix_threshold", ...REFINE_LATER]);
     assert.equal(widgets.find((widget) => widget.name === "max_hole_size").value, size);
+    for (const name of REFINE_LATER) assert.equal(widgets.find((widget) => widget.name === name).value, 0);
   }
+});
+
+test("Mask Refine saved with Remove specks and the rows after it keeps them", () => {
+  const names = widgetNames("AUSBOSS_NODES_RefineMask", ["mask", "guide_image"]);
+  const saved = [...REFINE_BEFORE_MAX_HOLE.slice(0, 8), 2, 12, 0.01, 0.5, 3, 2, 1];
+  const widgets = restoreByPosition(names, saved, REFINE_TYPES);
+  widgets.find((widget) => widget.name === "edge_refine").options = { values: ["off", "guided filter", "matting"] };
+  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_RefineMask")), []);
+  assert.deepEqual(REFINE_LATER.map((name) => widgets.find((widget) => widget.name === name).value), [0.5, 3, 2, 1]);
 });
 
 test("Stitch Inpaint saved before Seam still opens classic", () => {

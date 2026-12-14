@@ -24,6 +24,8 @@ if "nodes" in sys.modules and not hasattr(sys.modules["nodes"], "__path__"):
     del sys.modules["nodes"]
 
 from nodes import node_mask_by_touch as node_module  # noqa: E402
+
+GRID_SIDES_OF_COMFY = node_module._grid_sides
 from nodes._mask_by_name_helpers import IF_NOTHING  # noqa: E402
 from nodes._mask_by_touch_helpers import (  # noqa: E402
     MOVED_NOTHING,
@@ -261,6 +263,8 @@ class TouchCase(unittest.TestCase):
         """What the node's face stores for a click on a lit piece."""
         if entry["kind"] == "name":
             return name(entry["name"], entry["x"], entry["y"])
+        if "level" in entry:
+            return {**tap(entry["x"], entry["y"]), "l": entry["level"]}
         return tap(entry["x"], entry["y"])
 
 
@@ -269,7 +273,7 @@ class PickTests(TouchCase):
         stroke = [[125, 85], [140, 100]]
         text = touches(tap(75, 34), find([[50, 80], [100, 80]]), paint(stroke, r=3, op=0), key=picture_key(self.picture))
         out = self.run_node(text)
-        mask, cut, names = out["result"]
+        mask, cut, names = out["result"][:3]
         self.assertEqual(names, "", "a tap, a stroke and paint have no name")
         expected = torch.maximum(GLASSES, PERSON).bool() & ~stroke_area(stroke, 3, H, W)
         self.assertEqual((mask.dtype, tuple(mask.shape)), (torch.float32, (1, H, W)))
@@ -294,6 +298,14 @@ class PickTests(TouchCase):
         self.assertIsNone(note["pieces"], "not looked at yet")
         self.assertNotIn("images", out["ui"], "the face draws its own picture")
         self.assertEqual(FakeEncode.calls, [], "points need no text reader")
+        # One mask per thing: the paint that took away is no thing of its own.
+        separate, boxes = out["result"][3:]
+        self.assertEqual(tuple(separate.shape), (2, H, W))
+        cut_away = ~stroke_area(stroke, 3, H, W)
+        self.assertTrue(torch.equal(separate[0] > 0.5, GLASSES.bool() & cut_away))
+        self.assertTrue(torch.equal(separate[1] > 0.5, PERSON.bool() & cut_away))
+        self.assertEqual(len(boxes), 1)
+        self.assertEqual([sorted(box) for box in boxes[0]], [["height", "width", "x", "y"]] * 2)
 
     def test_sam3_is_asked_about_a_point_the_way_a_workflow_would_ask_it(self):
         self.run_node(touches(tap(75, 34)))
@@ -373,6 +385,16 @@ class PickTests(TouchCase):
         face_back = self.run_node(touches(tap(60, 45, op=0), tap(50, 100)))
         self.assertTrue(torch.equal(self.area(face_back), PERSON.bool()))
 
+    def test_a_fill_puts_a_hole_back_into_the_pick_around_it(self):
+        holed = touches(tap(50, 100), tap(60, 45, op=0))
+        self.assertTrue(torch.equal(self.area(self.run_node(holed)), PERSON.bool() & ~FACE.bool()))
+        fill = {"t": "fill", "op": 1, "x": 60, "y": 45, "r": 4, "g": 1}
+        out = self.run_node(touches(tap(50, 100), tap(60, 45, op=0), fill))
+        self.assertTrue(torch.equal(self.area(out), PERSON.bool()))
+        self.assertEqual(self.note(out)["items"][2], {"ok": True, "share": share(FACE), "as": "paint"})
+        outside = self.run_node(touches(tap(50, 100), {"t": "fill", "op": 1, "x": 5, "y": 5, "r": 4}))
+        self.assertTrue(torch.equal(self.area(outside), PERSON.bool()), "a spot open to the edge fills nothing")
+
     def test_the_edge_settings_shape_the_mask(self):
         exact = self.run_node(touches(tap(130, 90)))["result"][0][0]
         grown = self.run_node(touches(tap(130, 90)), grow=3)["result"][0][0]
@@ -402,7 +424,7 @@ class NameTests(TouchCase):
         self.assertEqual(FakeEncode.calls, ["hand:16"], "up to 16 matches: a bare word returns one")
         (call,) = FakeSam.calls
         self.assertEqual((call["text"], call["clip"], call["model"]), ("hand:16", "sam3 clip", "sam3 model"))
-        self.assertEqual((call["threshold"], call["passes"], call["individual"], call["frames"]), (0.5, 2, True, 1))
+        self.assertEqual((call["threshold"], call["passes"], call["individual"], call["frames"]), (0.5, 0, True, 1), "a word reads no crops")
 
     def test_of_two_of_a_kind_the_one_at_the_point_is_taken(self):
         left = self.run_node(touches(name("hand", 45, 73)))
@@ -521,9 +543,11 @@ class NothingPickedTests(TouchCase):
 
     def test_nothing_picked_can_pass_an_empty_mask_on_instead(self):
         out = self.run_node("", if_nothing="empty mask")
-        mask, cut, _ = out["result"]
+        mask, cut, _ = out["result"][:3]
         self.assertEqual((float(mask.sum()), tuple(mask.shape)), (0.0, (1, H, W)))
         self.assertEqual(float(cut[..., 3].sum()), 0.0)
+        separate, boxes = out["result"][3:]
+        self.assertEqual((float(separate.sum()), tuple(separate.shape), boxes), (0.0, (1, H, W), [[]]))
         note = self.note(out)
         self.assertEqual((note["selection"], note["items"], note["share"]), (None, [], 0.0))
         self.assertEqual(note["stamp"], "811c9dc5")
@@ -857,6 +881,124 @@ class PiecesTests(TouchCase):
         for index in (0, 23, 24, 119):
             entry = pieces["list"][index]
             self.assertTrue(torch.equal(self.area(self.run_node(touches(self.touch_for(entry)))), shown[index]))
+
+
+class GridTests(TouchCase):
+    """A SAM 3 that can be asked many points at once: a look starts with a
+    grid, every point answered at three sizes."""
+
+    def setUp(self):
+        super().setUp()
+        self.grid_calls = []
+        test = self
+
+        def everything(_session, frame, _key, places):
+            test.grid_calls.append(list(places))
+            height, width = int(frame.shape[1]), int(frame.shape[2])
+            logits = torch.full((len(places), 3, height, width), -5.0)
+            present = torch.full((len(places),), -1.0)
+            for index, (across, down) in enumerate(places):
+                x, y = min(width - 1, int(across * width)), min(height - 1, int(down * height))
+                holding = [answered for _name, where, answered in SCENE if float(where[y, x]) > 0]
+                if not holding:
+                    continue
+                present[index] = 1.0
+                holding.sort(key=lambda thing: float(thing.sum()))
+                for level in range(3):
+                    logits[index, level] = torch.where(holding[min(level, len(holding) - 1)] > 0, 5.0, -5.0)
+            return logits, torch.full((len(places), 3), 0.9), present
+
+        self.swap_session("can_grid", lambda _session: True)
+        self.swap_session("everything", everything)
+        self.swap("_grid_sides", lambda: node_module.GRID_SIDES)
+
+    def swap_session(self, attribute, value):
+        self.addCleanup(setattr, node_module._Session, attribute, getattr(node_module._Session, attribute))
+        setattr(node_module._Session, attribute, value)
+
+    def test_on_the_processor_alone_a_look_asks_only_the_coarse_grid(self):
+        def sides_on(kind):
+            self.swap("_model_management", lambda: types.SimpleNamespace(get_torch_device=lambda: torch.device(kind)))
+            return GRID_SIDES_OF_COMFY()
+
+        self.assertEqual(sides_on("cpu"), node_module.GRID_SIDES[:1])
+        self.assertEqual(sides_on("cuda"), node_module.GRID_SIDES)
+        self.swap("_grid_sides", lambda: node_module.GRID_SIDES[:1])
+        note = self.look()
+        self.assertEqual(len(self.grid_calls), node_module.grid_stage_ends()[0])
+        self.assertIs(note["pieces"]["grid"], True, "the look is done after the coarse grid")
+
+    def test_a_look_starts_with_the_grid_and_asks_no_single_point(self):
+        note = self.look()
+        self.assertEqual(asked("points"), [], "every point went in a batch")
+        self.assertEqual(len(self.grid_calls), len(node_module.grid_batches()))
+        self.assertEqual(asked("word"), [], "no word is asked that nobody typed")
+        self.assertEqual(note["pieces"]["words"], [len(self.grid_calls), len(self.grid_calls)], "how far along the grid is")
+        self.assertIs(note["pieces"]["grid"], True)
+        found = {entry["share"] for entry in note["pieces"]["list"]}
+        self.assertTrue({share(POSTER), share(GLASSES), share(FACE), share(PERSON), share(MUG)} <= found)
+        self.assertTrue(all(entry["kind"] == "point" and entry["level"] in (0, 1, 2) for entry in note["pieces"]["list"]))
+
+    def test_a_tap_on_a_grid_piece_gives_exactly_that_piece_and_asks_nothing(self):
+        self.short_looks(len(node_module.grid_batches()))
+        note = self.note(self.run_node("", ask="scope"))
+        grid = [index for index, entry in enumerate(note["pieces"]["list"]) if "level" in entry]
+        self.assertGreater(len(grid), 3)
+        shown = self.pieces_of(note)
+        calls = len(self.grid_calls)
+        for index in grid:
+            out = self.run_node(touches(self.touch_for(note["pieces"]["list"][index]), key=note["key"]))
+            self.assertTrue(torch.equal(self.area(out), shown[index]))
+        self.assertEqual(len(self.grid_calls), calls)
+        self.assertEqual(asked("points"), [])
+
+    def test_a_grid_tap_that_is_not_remembered_is_asked_again_at_its_own_size(self):
+        self.short_looks(len(node_module.grid_batches()))
+        note = self.note(self.run_node("", ask="scope"))
+        shown = self.pieces_of(note)
+        for index, entry in enumerate(note["pieces"]["list"]):
+            if "level" not in entry:
+                continue
+            node_module._MEMORY.clear()
+            out = self.run_node(touches(self.touch_for(entry), key=note["key"]))
+            self.assertTrue(torch.equal(self.area(out), shown[index]), entry)
+            self.assertEqual(len(self.grid_calls[-1]), 1, "one point, asked on its own")
+        self.assertEqual(asked("points"), [])
+
+    def test_a_look_hands_back_after_the_coarse_grid_and_asks_no_words(self):
+        coarse, fine = node_module.grid_stage_ends()
+        first = self.note(self.run_node(touches(tap(*WALL), key=None), ask="scope"))
+        self.assertEqual(len(self.grid_calls), coarse)
+        self.assertEqual(asked("word"), [], "no word before the run answers")
+        self.assertIs(first["pieces"]["grid"], False)
+        self.assertIs(first["pieces"]["more"], True)
+        second = self.note(self.run_node("", ask="scope"))
+        self.assertEqual(len(self.grid_calls), fine)
+        self.assertIs(second["pieces"]["grid"], True)
+        self.assertIs(second["pieces"]["more"], False, "the grid is the whole look")
+        self.assertEqual(asked("word"), [])
+
+    def test_a_plain_tap_on_a_grid_pieces_pixel_is_asked_on_its_own(self):
+        self.short_looks(len(node_module.grid_batches()))
+        note = self.note(self.run_node("", ask="scope"))
+        entry = next(entry for entry in note["pieces"]["list"] if "level" in entry)
+        self.run_node(touches(tap(entry["x"], entry["y"]), key=note["key"]))
+        self.assertEqual(asked("points"), [[(entry["x"], entry["y"])]], "no grid size taken for it")
+
+    def test_a_grid_tap_where_sam_sees_no_thing_anymore_is_nothing(self):
+        self.short_looks(len(node_module.grid_batches()))
+        note = self.note(self.run_node("", ask="scope"))
+        entry = next(entry for entry in note["pieces"]["list"] if "level" in entry)
+        node_module._MEMORY.clear()
+        self.swap_session("everything", lambda _s, _f, _k, places: (torch.full((len(places), 3, H, W), 5.0), torch.full((len(places), 3), 0.9), torch.full((len(places),), -1.0)))
+        with self.assertRaisesRegex(RuntimeError, "nothing is picked"):
+            self.run_node(touches(self.touch_for(entry), key=note["key"]))
+
+    def test_where_many_points_cannot_be_asked_at_once_they_are_asked_one_by_one(self):
+        self.swap_session("everything", lambda *_args: None)
+        note = self.look()
+        self.assertGreater(len(asked("points")), 100)
+        self.assertTrue(all("level" not in entry for entry in note["pieces"]["list"]))
 
 
 class RoundTests(TouchCase):
@@ -1415,7 +1557,7 @@ class AllTests(TouchCase):
         self.assertTrue(torch.equal(self.area(out), (HAND_LEFT + HAND_RIGHT).bool()))
         self.assertEqual(self.note(out)["items"], [{"ok": True, "share": share(HAND_LEFT + HAND_RIGHT), "as": "thing", "count": 2}])
         (call,) = FakeSam.calls
-        self.assertEqual((call["text"], call["threshold"], call["passes"], call["individual"]), ("hand:16", 0.5, 2, True), "asked as the list's words are")
+        self.assertEqual((call["text"], call["threshold"], call["passes"], call["individual"]), ("hand:16", 0.5, 0, True), "asked as the list's words are")
 
     def test_things_inside_each_other_are_joined_and_counted(self):
         out = self.run_node(touches(every("window")))
@@ -1471,7 +1613,7 @@ class InvertTests(TouchCase):
         text = touches(tap(130, 90))
         plain = self.run_node(text)
         out = self.run_node(text, invert=True)
-        mask, cut, _ = out["result"]
+        mask, cut, _ = out["result"][:3]
         self.assertTrue(torch.equal(mask, 1.0 - plain["result"][0]), "white where nothing was picked")
         self.assertTrue(torch.equal(cut[0, ..., 3], mask[0]), "the cut-out follows the mask")
         note = self.note(out)
@@ -1903,7 +2045,7 @@ class FineEdgeTests(TouchCase):
 
     def test_the_mask_is_the_fine_edge_and_the_cut_out_wears_the_clean_colours(self):
         out = self.run_node(self.text, fine_edges=self.FILE)
-        mask, cut, _names = out["result"]
+        mask, cut, _names = out["result"][:3]
         self.assertEqual(len(self.calls), 1)
         self.assertEqual((self.calls[0]["model"], self.calls[0]["turned"]), (self.FILE, False))
         self.assertEqual(self.calls[0]["keys"], [picture_key(self.picture)], "so each picture's subject is asked for once")
@@ -2137,7 +2279,10 @@ class ContractTests(unittest.TestCase):
         self.assertEqual((required["if_nothing"][0], required["if_nothing"][1]["default"]), (list(IF_NOTHING), "stop the run"))
         self.assertEqual((optional["ask"][0], optional["ask"][1]["default"]), ("STRING", ""))
         self.assertEqual((optional["invert"][0], optional["invert"][1]["default"]), ("BOOLEAN", False))
-        self.assertEqual((self.cls.RETURN_TYPES, self.cls.RETURN_NAMES), (("MASK", "IMAGE", "STRING"), ("mask", "cut_out", "names")))
+        self.assertEqual(
+            (self.cls.RETURN_TYPES, self.cls.RETURN_NAMES),
+            (("MASK", "IMAGE", "STRING", "MASK", "BOUNDING_BOX"), ("mask", "cut_out", "names", "masks", "bboxes")),
+        )
         self.assertEqual(self.cls.CATEGORY, "\U0001f18e AusBoss/Mask")
 
     def test_the_function_takes_the_inputs_in_their_order(self):

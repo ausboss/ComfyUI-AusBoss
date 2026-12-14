@@ -15,6 +15,28 @@ All notable changes to ComfyUI-AusBoss are documented here.
   It is off by default, so existing workflows paste as before, and it works
   with the classic seam only. It needs OpenCV; without it the paste is
   unchanged and the console says so once.
+- **Mask by Touch 🆎: two new outputs, `masks` and `bboxes`.** `masks` is one
+  mask per thing you picked, in the order of the chips under the picture, so
+  each thing can go to its own node. `bboxes` is the box round each of those
+  masks, in ComfyUI's own box type. Both are added after `names`; saved
+  workflows keep working.
+- **Mask by Touch 🆎: it finds every thing in one pass.** The first look lights
+  up what is in the picture in under a second on a graphics card, instead
+  of working through a long list of words and spots. Things found this way
+  have no name and are picked as "thing"; type a name under the picture to
+  pick by name. On the processor alone it looks only for the bigger things.
+- **Mask by Touch 🆎: a click in Pick fills a hole in a pick, or a notch in its
+  outline no wider than the brush.** Paint in anything else with Paint.
+  Undo takes a fill back out. The mouse wheel over the node zooms the graph,
+  as over any other node.
+- **Mask by Touch 🆎: a thing comes without pinholes.** Small holes SAM 3
+  leaves in a solid thing are closed, so one click on a house gives the
+  whole house. The look also copes better when the card runs short of
+  memory.
+- **Mask Refine 🆎: four new rows under More: Clear specks, Close gaps, Grow in
+  time and Smooth in time.** Clear specks drops loose dots, Close gaps joins
+  parts that nearly touch, and the two time rows steady a mask over a video.
+  All four are off at 0, so a workflow saved before them runs as it did.
 - **New node: H3 Upscale Latent 🆎 makes a MiniMax H3 clip larger for a second
   pass.** The second pass adds detail at the bigger size. Wire in the clip's
   sound and the second pass keeps it as it is. It uses the MiniMax H3 latent

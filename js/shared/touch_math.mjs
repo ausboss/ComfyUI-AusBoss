@@ -35,7 +35,7 @@ export const HALO = [0, 0, 0, 150];
 // A piece that would be taken away is lit in a warm colour instead.
 export const LIT_AWAY = [255, 150, 120];
 
-const TYPES = new Set(["tap", "name", "find", "paint", "all", "subject", "background"]);
+const TYPES = new Set(["tap", "name", "find", "paint", "fill", "all", "subject", "background"]);
 // A word for SAM 3 is cut to this length.
 export const NAME_MAX = 60;
 // The highest number a chip may have.
@@ -122,7 +122,10 @@ export function cleanItem(raw) {
   const op = raw.op === 0 ? 0 : 1;
   if (raw.t === "tap") {
     if (!finite(raw.x) || !finite(raw.y)) return null;
-    return withGroup({ t: "tap", op, x: Math.round(raw.x), y: Math.round(raw.y) }, raw);
+    const item = { t: "tap", op, x: Math.round(raw.x), y: Math.round(raw.y) };
+    // `l`: which of SAM 3's three sizes at its point a grid piece was.
+    if (Number.isInteger(raw.l) && raw.l >= 0 && raw.l <= 2) item.l = raw.l;
+    return withGroup(item, raw);
   }
   // The picture's main subject, or everything but it: no point and no word.
   if (raw.t === "subject" || raw.t === "background") return withGroup({ t: raw.t, op }, raw);
@@ -139,6 +142,11 @@ export function cleanItem(raw) {
   if (raw.t === "all") {
     const w = cleanWord(raw.w);
     return w ? withGroup({ t: "all", op, w }, raw) : null;
+  }
+  // A hole or a notch a click filled: its spot, and how wide a notch it closes.
+  if (raw.t === "fill") {
+    if (!finite(raw.x) || !finite(raw.y) || !finite(raw.r)) return null;
+    return withGroup({ t: "fill", op, x: Math.round(raw.x), y: Math.round(raw.y), r: Math.round(clamp(raw.r, BRUSH_RADIUS[0], BRUSH_RADIUS[1])) }, raw);
   }
   if (!Array.isArray(raw.pts) || !finite(raw.r)) return null;
   const pts = raw.pts.map(cleanPoint).filter(Boolean);
@@ -193,6 +201,7 @@ export function chipLabel(item, count = 0) {
   if (item.t === "all") return `${sign}${count > 1 ? `${count} \u00d7 ` : "every "}${item.w}`;
   if (item.t === "tap") return `${sign}thing`;
   if (item.t === "find") return `${sign}stroke`;
+  if (item.t === "fill") return `${sign}filled`;
   return `${sign}paint`;
 }
 
@@ -267,10 +276,11 @@ export function dropIdleAways(items) {
 // the same thing picked to add or to take away, in any chip, is one area.
 export function areaKey(item) {
   if (!item) return "";
-  if (item.t === "tap") return `tap|${item.x},${item.y}`;
+  if (item.t === "tap") return item.l === undefined ? `tap|${item.x},${item.y}` : `tap|${item.x},${item.y},${item.l}`;
   if (item.t === "name") return `name|${item.w}|${item.x},${item.y}`;
   if (item.t === "all") return `all|${item.w}`;
   if (item.t === "subject" || item.t === "background") return item.t;
+  if (item.t === "fill") return `fill|${item.x},${item.y},${item.r}`;
   return `${item.t}|${item.r}|${item.s ?? 0}|${(item.pts ?? []).map((pair) => `${pair[0]},${pair[1]}`).join(" ")}`;
 }
 
@@ -418,6 +428,110 @@ export function growMask(source, width, height, reach) {
   const steps = Math.max(0, Math.round(reach));
   if (!steps) return source;
   return growLines(growLines(source, width, height, steps, true), width, height, steps, false);
+}
+
+// What a click on the unpicked pixel `index` fills: the hole there, when
+// the picked area closes all the way round it; else the notch there that a
+// band `reach` pixels wide closes, as on a ragged outline. Neither may reach
+// the picture's edge. On/off, or null when the spot is picked or lies open
+// to the rest of the picture.
+export function gapAt(raw, width, height, index, reach) {
+  const solid = hardMask(raw);
+  if (solid[index]) return null;
+  const hole = joined(solid, width, height, index, 0, true);
+  if (hole) return hole;
+  const closed = shrinkMask(growMask(solid, width, height, reach), width, height, reach);
+  if (!closed[index]) return null;
+  const notch = new Uint8Array(solid.length);
+  for (let at = 0; at < notch.length; at += 1) notch[at] = closed[at] && !solid[at] ? 1 : 0;
+  return joined(notch, width, height, index, 1, true);
+}
+
+// Where a click at pixel `index` fills, looking up to `near` pixels round
+// it so a hole or a notch a few pixels wide is easy to hit: the nearest
+// unpicked pixel that gapAt fills from, and what it fills. Null for none.
+export function fillSpot(raw, width, height, index, reach, near) {
+  const solid = hardMask(raw);
+  const x0 = index % width;
+  const y0 = (index - x0) / width;
+  const spots = [];
+  const span = Math.max(0, Math.round(near));
+  for (let y = Math.max(0, y0 - span); y <= Math.min(height - 1, y0 + span); y += 1) {
+    for (let x = Math.max(0, x0 - span); x <= Math.min(width - 1, x0 + span); x += 1) {
+      const far = (x - x0) ** 2 + (y - y0) ** 2;
+      if (far <= span * span && !solid[y * width + x]) spots.push([far, y * width + x]);
+    }
+  }
+  if (!spots.length) return null;
+  spots.sort((a, b) => a[0] - b[0]);
+  const outside = new Uint8Array(solid.length);
+  const queue = new Int32Array(solid.length);
+  let tail = 0;
+  for (let at = 0; at < solid.length; at += 1) {
+    const x = at % width;
+    const y = (at - x) / width;
+    if (!solid[at] && (x === 0 || y === 0 || x === width - 1 || y === height - 1)) {
+      outside[at] = 1;
+      queue[tail++] = at;
+    }
+  }
+  for (let head = 0; head < tail; head += 1) {
+    const at = queue[head];
+    const x = at % width;
+    const y = (at - x) / width;
+    for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny += 1) {
+      for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx += 1) {
+        const next = ny * width + nx;
+        if (outside[next] || solid[next]) continue;
+        outside[next] = 1;
+        queue[tail++] = next;
+      }
+    }
+  }
+  let notch = null;
+  const tried = new Uint8Array(solid.length);
+  for (const [, at] of spots) {
+    if (!outside[at]) return { at, area: joined(solid, width, height, at, 0, true) };
+    if (tried[at]) continue;
+    if (!notch) {
+      const closed = shrinkMask(growMask(solid, width, height, reach), width, height, reach);
+      notch = new Uint8Array(solid.length);
+      for (let pixel = 0; pixel < notch.length; pixel += 1) notch[pixel] = closed[pixel] && !solid[pixel] ? 1 : 0;
+    }
+    if (!notch[at]) continue;
+    const area = joined(notch, width, height, at, 1, false);
+    const open = [0, width - 1].some((x) => { for (let y = 0; y < height; y += 1) if (area[y * width + x]) return true; return false; })
+      || [0, height - 1].some((y) => { for (let x = 0; x < width; x += 1) if (area[y * width + x]) return true; return false; });
+    if (!open) return { at, area };
+    for (let pixel = 0; pixel < area.length; pixel += 1) if (area[pixel]) tried[pixel] = 1;
+  }
+  return null;
+}
+
+// The pixels joined to `start` (at a side or a corner) that hold `value`, on/off.
+// With `enclosed`, null when they reach the picture's edge.
+function joined(mask, width, height, start, value, enclosed = true) {
+  const out = new Uint8Array(mask.length);
+  const queue = new Int32Array(mask.length);
+  let head = 0;
+  let tail = 0;
+  out[start] = 1;
+  queue[tail++] = start;
+  while (head < tail) {
+    const at = queue[head++];
+    const x = at % width;
+    const y = (at - x) / width;
+    if (enclosed && (x === 0 || y === 0 || x === width - 1 || y === height - 1)) return null;
+    for (let ny = Math.max(0, y - 1); ny <= Math.min(height - 1, y + 1); ny += 1) {
+      for (let nx = Math.max(0, x - 1); nx <= Math.min(width - 1, x + 1); nx += 1) {
+        const next = ny * width + nx;
+        if (out[next] || mask[next] !== value) continue;
+        out[next] = 1;
+        queue[tail++] = next;
+      }
+    }
+  }
+  return out;
 }
 
 // Shrink by `reach` pixels: the grow of what is off. The picture's own edge
