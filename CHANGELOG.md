@@ -2,6 +2,20 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Image Compare 🆎: a new Diff mode shows only what changed.** B turns dim
+  gray and every spot that differs from A lights up in teal, brighter the
+  more it changed. The caption says how much of the picture changed. In the
+  erase view, a **Diff** switch lights up what still differs, so you can see
+  where to paint; the glow is on screen only and never saved or copied.
+- **Stitch Inpaint 🆎: a new Seamless option hides a leftover seam.** When
+  the new area comes back a little lighter, darker or a different colour,
+  its colours bend to meet your picture at the edge and its detail stays.
+  It is off by default, so existing workflows paste as before, and it works
+  with the classic seam only. It needs OpenCV; without it the paste is
+  unchanged and the console says so once.
+
 ## 2.32.1 - 2026-12-11
 
 - **LoRA Loader 🆎: clicking a folder's name in the + LoRA list opens it

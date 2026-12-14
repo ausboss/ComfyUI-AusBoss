@@ -152,8 +152,9 @@ hidden. Fill that area in first if the edit needs it.
   detail, but its colours bend so they meet your picture right at the edge
   of the paste. Use it when the model's patch came back a little lighter,
   darker or a different colour. Pixels outside the paste stay exactly as
-  they were. It needs OpenCV (`opencv-python`), which most ComfyUI installs
-  already have; without it the paste is unchanged and the console says so.
+  they were. It needs OpenCV (`opencv-python`), which ComfyUI itself does not
+  install, though many other packs do. Without it the paste is the same as
+  with Seamless off, and the console says so once.
 
 ## Matching the tone
 
