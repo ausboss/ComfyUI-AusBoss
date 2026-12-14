@@ -9,6 +9,7 @@ import numpy as np
 import torch
 
 from ._execution_helpers import ignore_extra_inputs
+from ._color_helpers import parse_fill_color
 from ._inpaint_crop_helpers import build_canvas_stitcher
 from ._krea2_helpers import build_reference_image
 from ._media_helpers import (
@@ -26,7 +27,7 @@ from ._pad_helpers import (
     trim_source,
 )
 from ._preview_helpers import first_frame_to_pil
-from ._transform_engine import stable_file_fingerprint
+from ._transform_engine import see_through_kept, stable_file_fingerprint
 
 try:
     import folder_paths
@@ -39,13 +40,42 @@ except ImportError:  # Offline tests import this module without ComfyUI.
 STAGE_PREVIEW_SUBFOLDER = "ausboss_load_image_pad"
 
 
-def _frames_to_tensor(frames) -> torch.Tensor:
-    """RGBA PIL frames (from load_image_frames) to a BHWC RGB float batch."""
+def _frames_to_tensor(frames) -> tuple[torch.Tensor, torch.Tensor | None]:
+    """RGBA PIL frames (from load_image_frames) to a BHWC RGB float batch,
+    plus a BHW map that is 1.0 over their see-through pixels.
+
+    A pixel is see-through by Image Crop + Rotate + Pad's rule
+    (:func:`see_through_kept`). The map is None when no frame has one, and
+    the batch is then the frames with alpha dropped, exactly as before.
+    """
     stacked = []
+    maps = []
     for frame in frames:
         array = np.asarray(frame.convert("RGB"), dtype=np.float32) / 255.0
         stacked.append(torch.from_numpy(array.copy()))
-    return torch.stack(stacked, dim=0)
+        kept = see_through_kept(frame if frame.mode == "RGBA" else frame.convert("RGBA"))
+        maps.append(None if kept is None else torch.from_numpy(~kept))
+    batch = torch.stack(stacked, dim=0)
+    if all(item is None for item in maps):
+        return batch, None
+    see_through = torch.stack(
+        [torch.zeros(batch.shape[1:3], dtype=torch.bool) if item is None else item for item in maps]
+    )
+    return batch, see_through.to(torch.float32)
+
+
+def _fill_see_through(frames: torch.Tensor, see_through: torch.Tensor, fill_color) -> torch.Tensor:
+    """The see-through pixels painted in the fill colour, before any padding.
+
+    Dropping the alpha showed what a see-through pixel stores instead,
+    usually black: the model got a black backdrop to keep, the edge, edge
+    pixel, mirror and pillarbox fills were built from it, and Stitch Inpaint
+    pasted it back. The colour is worked out as the color fill's is, so the
+    two match.
+    """
+    rgb = [channel / 255.0 for channel in parse_fill_color(fill_color, "Load Image + Pad fill_color")]
+    fill = torch.tensor(rgb, dtype=frames.dtype)
+    return torch.where(see_through.unsqueeze(-1) > 0, fill, frames)
 
 
 def _wired_frames(image) -> torch.Tensor:
@@ -111,8 +141,10 @@ class AusBossLoadImagePad:
     DESCRIPTION = (
         "Loads an image and pads it into an outpaint canvas in one node. "
         "Drag any edge of the canvas drawn on the node to set the per-side "
-        "padding visually; the mask covers exactly the new padding, "
-        "optionally feathered inward across the seam. The canvas rounds to "
+        "padding visually; the mask covers the new padding, optionally "
+        "feathered inward across the seam. See-through parts of a picture, "
+        "such as a cutout's missing background, are filled and masked like "
+        "the padding, so the model paints them. The canvas rounds to "
         "a clean multiple without adding a strip to an edge you did not "
         "pad, and a megapixel target rescales the source first so the mask "
         "seam stays crisp."
@@ -201,10 +233,11 @@ class AusBossLoadImagePad:
                     {
                         "default": "#808080",
                         "tooltip": (
-                            "Padding color for the color mode; accepts "
+                            "Padding color for the color mode. In every mode "
+                            "it also fills see-through parts of the picture, "
+                            "such as a cutout's missing background. Accepts "
                             "#RGB/#RRGGBB hex, R, G, B (0-255 or 0..1 floats), "
-                            "one grayscale number, or a CSS color name. Other "
-                            "modes ignore it."
+                            "one grayscale number, or a CSS color name."
                         ),
                     },
                 ),
@@ -294,19 +327,23 @@ class AusBossLoadImagePad:
     RETURN_TYPES = ("IMAGE", "MASK", "INT", "INT", "AUSBOSS_STITCHER", "IMAGE")
     RETURN_NAMES = ("image", "mask", "width", "height", "stitcher", "reference")
     OUTPUT_TOOLTIPS = (
-        "The padded image; the original pixels are untouched (resized only "
-        "when a megapixel target is set; without one, Multiple may trim a "
-        "few pixels off a pair of edges you did not pad).",
-        "White over the new padding, feathered inward per the feather widget "
-        "— feed it straight to an inpainter as the outpaint mask.",
+        "The padded image; the original pixels are untouched, and see-through "
+        "parts take the fill color (resized only when a megapixel target is "
+        "set; without one, Multiple may trim a few pixels off a pair of edges "
+        "you did not pad).",
+        "White over the new padding and over see-through parts of the picture, "
+        "feathered inward per the feather widget — feed it straight to an "
+        "inpainter as the outpaint mask.",
         "Final canvas width after multiple/megapixel rounding.",
         "Final canvas height after multiple/megapixel rounding.",
         "Hand to Stitch Inpaint 🆎 with the sampled result to keep only the "
-        "new padding and restore the original pixels bit-identically. Also "
+        "new area (padding and see-through parts) and restore the rest of the "
+        "picture bit-identically. Also "
         "carries where the source sits on the canvas, which Krea 2 Outpaint "
         "Model Patch 🆎 reads to place the reference and Realign to Source 🆎 "
         "reads to cut your picture back out of an edit made on this canvas.",
-        "The source alone, no padding, fitted to a small multiple of 16 — "
+        "The source alone, no padding (see-through parts in the fill color), "
+        "fitted to a small multiple of 16 — "
         "the reference image for Krea 2 Encode 🆎 and other reference "
         "conditioning. It is a quick resize, made on every run whether "
         "wired or not.",
@@ -329,10 +366,15 @@ class AusBossLoadImagePad:
         source_image=None,
         unique_id=None,
     ):
+        # A wire carries no alpha (core Load Image drops it), so only a file
+        # can have see-through parts.
+        see_through = None
         if source_image is not None:
             frames = _wired_frames(source_image)
         else:
-            frames = _frames_to_tensor(load_image_frames(resolve_input_path(image)))
+            frames, see_through = _frames_to_tensor(load_image_frames(resolve_input_path(image)))
+            if see_through is not None:
+                frames = _fill_see_through(frames, see_through, fill_color)
         source = frames
         plan = plan_pad_canvas(
             frames.shape[2],
@@ -348,6 +390,14 @@ class AusBossLoadImagePad:
         frames = trim_source(
             frames, plan["trim_left"], plan["trim_top"], plan["trim_right"], plan["trim_bottom"]
         )
+        if see_through is not None:
+            # Resized and trimmed with the picture, so it stays on its pixels.
+            see_through = resize_source(
+                see_through.unsqueeze(-1), plan["source_width"], plan["source_height"]
+            )
+            see_through = trim_source(
+                see_through, plan["trim_left"], plan["trim_top"], plan["trim_right"], plan["trim_bottom"]
+            )[..., 0].clamp(0.0, 1.0)
         output, mask = pad_image(
             frames,
             plan["left"],
@@ -358,6 +408,10 @@ class AusBossLoadImagePad:
             fill_color,
             float(backdrop_blur),
         )
+        if see_through is not None:
+            # The model paints the see-through parts along with the padding.
+            top, left = plan["top"], plan["left"]
+            mask[:, top : top + frames.shape[1], left : left + frames.shape[2]] = see_through
         mask = feather_pad_mask(
             mask, plan["left"], plan["top"], plan["right"], plan["bottom"], int(feather)
         )
@@ -372,6 +426,11 @@ class AusBossLoadImagePad:
         # The padded canvas is the stitch base, so whatever the sampler does
         # outside the feathered band is discarded and the source survives.
         stitcher = build_canvas_stitcher(output, mask, bbox=bbox, source="Load Image + Pad")
+        if see_through is not None:
+            # New area inside the source rectangle, which the bbox cannot
+            # say: Stitch Inpaint's seams and its unpainted check read the
+            # picture off this mask instead, as for Crop + Rotate + Pad.
+            stitcher["generated"] = mask
         reference = build_reference_image(frames)
         result = (
             output,
