@@ -20,6 +20,7 @@ that still runs out of card memory is tried again in smaller windows.
 from __future__ import annotations
 
 import inspect
+import os
 
 import torch
 
@@ -64,7 +65,21 @@ VIDEO_NEEDS_CORE = (
     "({missing}). Update ComfyUI, or turn Video off."
 )
 
+# ComfyUI's own SeedVR2 files carry the model's two fixed prompts as these
+# two tensors. The SeedVR2 files made for another node pack hold the same
+# model without them, so ComfyUI does not know the file. The prompts are the
+# same in every SeedVR2 file, so they are borrowed from one that has them.
+CONDITIONING = ("positive_conditioning", "negative_conditioning")
+COMFY_SEEDVR2 = "https://huggingface.co/Comfy-Org/SeedVR2/tree/main/diffusion_models"
+NEEDS_CONDITIONING = (
+    "Upscale: {name} is a SeedVR2 file made for another SeedVR2 node pack. It leaves out two small "
+    "pieces that ComfyUI's own SeedVR2 needs, and those come from ComfyUI's SeedVR2 files. Put any "
+    "file from " + COMFY_SEEDVR2 + " in models/diffusion_models and this one works too, or pick "
+    "that file instead."
+)
+
 _cache: dict = {}
+_borrowed: dict = {}
 
 
 def call(node_class, method: str, **inputs) -> tuple:
@@ -109,10 +124,67 @@ def _models(core: dict, filename: str, vae: str):
     key = (filename, vae)
     if _cache.get("key") != key:
         _cache.clear()
-        model = call(core["UNETLoader"], "load_unet", unet_name=filename, weight_dtype="default")[0]
+        model = _load_model(core, filename)
         loaded_vae = call(core["VAELoader"], "load_vae", vae_name=vae)[0]
         _cache.update(key=key, model=model, vae=loaded_vae)
     return _cache["model"], _cache["vae"]
+
+
+def _missing_conditioning(path: str) -> list[str]:
+    """The prompt tensors a SeedVR2 safetensors file leaves out (none for any other file)."""
+    if not str(path).lower().endswith(".safetensors"):
+        return []
+    header = methods._header(path)
+    if not header:
+        return []
+    return [key for key in CONDITIONING if key not in header]
+
+
+def _conditioning_from_another_file(skip: str) -> dict | None:
+    """The two prompt tensors, read from any SeedVR2 file in diffusion_models that has them."""
+    if _borrowed:
+        return dict(_borrowed)
+    from safetensors import safe_open
+
+    folders = methods._folders()
+    for name in methods.METHODS["seedvr2"].files():
+        path = folders.get_full_path("diffusion_models", name)
+        if not path or os.path.abspath(path) == os.path.abspath(skip) or _missing_conditioning(path):
+            continue
+        if not str(path).lower().endswith(".safetensors"):
+            continue
+        try:
+            with safe_open(path, framework="pt", device="cpu") as handle:
+                found = {key: handle.get_tensor(key).clone() for key in CONDITIONING}
+        except Exception:
+            continue
+        _borrowed.update(found)
+        return dict(found)
+    return None
+
+
+def _load_model(core: dict, filename: str):
+    """Load a SeedVR2 file through ComfyUI, giving one made for another node pack
+    the two prompt tensors it leaves out."""
+    try:
+        path = methods._folders().get_full_path("diffusion_models", filename)
+    except ImportError:
+        path = None
+    missing = _missing_conditioning(path) if path else []
+    if not missing:
+        return call(core["UNETLoader"], "load_unet", unet_name=filename, weight_dtype="default")[0]
+    import comfy.sd
+    import comfy.utils
+
+    found = _conditioning_from_another_file(path)
+    if found is None:
+        raise RuntimeError(NEEDS_CONDITIONING.format(name=os.path.basename(filename)))
+    weights, metadata = comfy.utils.load_torch_file(path, return_metadata=True)
+    weights.update({key: found[key] for key in missing})
+    model = comfy.sd.load_diffusion_model_state_dict(weights, model_options={}, metadata=metadata)
+    if model is None:
+        raise RuntimeError(f"Upscale: ComfyUI could not load {os.path.basename(filename)} as a SeedVR2 model.")
+    return model
 
 
 def _sample(core: dict, model, latent: dict, seed: int) -> dict:

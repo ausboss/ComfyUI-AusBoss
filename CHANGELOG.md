@@ -17,6 +17,35 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **Upscale 🆎: Kandinsky SR covers a picture with fewer tiles.** A
   3456 x 1920 frame takes 8 tiles where it took 15, about half the time. A
   clip's frames are also held in memory once instead of twice.
+- **Mask by Touch shows what you picked in every browser.** Browsers that
+  block pages from reading pictures (Brave and other privacy browsers) left
+  its face saying "nothing picked" with nothing lit up, although the run
+  made the right mask. It now reads the masks from the files themselves.
+- **Run Timer 🆎: the time shows in Nodes 2.0 with node badges turned
+  off.** With the node source badge set to None, the timer was an empty
+  black box.
+- **Load Image + Pad: see-through parts of a loaded PNG take the fill
+  colour instead of black.** The mask marks them too, and the edge, mirror
+  and pillarbox fills are no longer built from black. A part counts as
+  see-through when it is less than 90% solid. Pictures without such parts
+  come out exactly as before.
+- **Load Audio only reads the file you picked.** A file with an audio name
+  that was really a playlist could make the decoder open other files. It
+  now reads that one file and nothing else.
+- **Fewer crashes on unusual inputs.** Empty batches, grey pictures, a
+  1x1 video, very short songs in the H3 beat finder, a picture and mask
+  batch of different lengths in Image Resize, and odd numbers sent to the
+  pack's media routes now give a result or a plain message instead of an
+  error.
+- **A restored link checks the output it comes from as well as the input
+  it goes to.**
+- **Upscale 🆎 runs SeedVR2 files made for another SeedVR2 node pack.**
+  Files such as `seedvr2_ema_7b_fp16.safetensors` stopped with "no match"
+  and "unsupported diffusion model". They hold the same model as ComfyUI's
+  own SeedVR2 files, less two small prompt pieces, and those pieces are the
+  same in every SeedVR2 file. Upscale now takes them from a ComfyUI SeedVR2
+  file in `models/diffusion_models`. With none there, the error says which
+  file to get.
 
 ## 2.32.1 - 2026-12-11
 
@@ -2159,9 +2188,12 @@ All notable changes to ComfyUI-AusBoss are documented here.
   your prompt, so the prompt describes a real backdrop instead of the gray
   fill. The Krea 2 Outpaint and Krea 2 Rotate + Outpaint examples are wired
   this way. The `original` output also shows see-through parts as white
-  instead of black, which fixes the Klein 9B Outpaint prompt as well. A part
-  counts as see-through when it is less than 90% solid. Pictures without
-  such parts come out exactly as before.
+  instead of black, which fixes the Klein 9B Outpaint prompt as well. Load
+  Image + Pad does the same for a picture it loads from a file, with every
+  fill: the see-through parts take the fill color instead of black, the
+  mask marks them, and the edge, edge pixel, mirror and pillarbox fills are
+  no longer built from black. A part counts as see-through when it is less
+  than 90% solid. Pictures without such parts come out exactly as before.
 - **Save Image, Select Frame, Mask Refine and LaMa Inpaint keep their size in
   Nodes 2.0.** They grew to fit the picture they showed and covered the node
   below them, and after a run the picture showed twice. Now it fits inside
