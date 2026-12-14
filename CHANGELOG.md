@@ -14,6 +14,14 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **"Replace with AusBoss nodes" shows only when it can swap something.**
   The right-click entry stays out of the menu on a workflow with nothing to
   replace.
+- **H3 Prompt Writer 🆎 no longer leaves typed sentences out of a swap.** With
+  **swap the person**, a sentence that only goes on describing the new person
+  ("Her skin is smooth, even and youthful.") now joins their look, and any
+  other sentence the writer could not place ("Her hair and hands stay as they
+  are.") is written into the prompt as typed. Before, both were dropped and
+  only the not-used list on the node showed it. Words that truly cannot be
+  used are still listed, and the list now matches the prompt. "Replace the
+  woman's face with the face of @1" now reads as the woman going.
 - **Image Compare 🆎: a new Diff mode shows only what changed.** B turns dim
   gray and every spot that differs from A lights up in teal, brighter the
   more it changed. The caption says how much of the picture changed. In the

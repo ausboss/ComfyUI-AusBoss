@@ -442,6 +442,7 @@ class Cast:
         self.subjects = {picture.slot: subject_label(picture.subject) for picture in pictures if picture.subject}
         self.clip_clothes = False  # A swap that keeps the clothes of whoever goes.
         self.appearances = {}  # Explicit looks-like lines, by the visible replacement picture slot.
+        self.carried = []  # Sentences a swap's reading could not place; the shot says them as typed.
         self.clip_sound = False  # A swap whose finished clip keeps the video's own sound.
         self.speaks_as_video = False  # With that sound and no words typed: the new person says what the video says.
         self.typed_lines = False  # The script typed words in quotes for someone to say.
