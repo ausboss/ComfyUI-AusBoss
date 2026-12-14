@@ -21,6 +21,28 @@ instead of waiting for the end; a stopped run saves nothing. The saved
 video replaces the steps. The [Step Preview](AUSBOSS_NODES_StepPreview.md)
 page has the details.
 
+## A long clip, one piece at a time
+
+A long clip at a large size does not fit in memory whole: 16 seconds at 4K
+is over 30 GB of frames. When a loop makes the clip in pieces, Save Video
+can write each piece as it arrives, so only one piece is held at a time.
+
+Wire **Start Loop**'s `is_first` to **first_piece**, its `is_last` to
+**last_piece**, and each piece's frames to **frames**. The first piece
+starts the file, every piece is added to it, and the last one finishes it,
+adds the sound and shows the clip on the node. You get one file, the same
+as saving the whole clip at once.
+
+- Wire the sound of the **whole** clip to `audio`, not one piece's sound.
+  It is added once, at the end.
+- Every piece has to be the same size.
+- Send each frame once. If a piece repeats frames from the one before
+  (Video Pieces' `shared`), cut those off first.
+- `gif`, `webp`, **Ping-pong** and a wired `video` need the whole clip at
+  once, so they cannot be used this way. The node says so.
+- A run that stops part way leaves no clip. The unfinished file is removed
+  the next time Save Video runs.
+
 ## Controls
 
 - **frames**: BHWC frame batch to encode. For the subsampled formats, odd
@@ -47,6 +69,9 @@ page has the details.
   with `--disable-metadata`, nothing is embedded whatever this says.
 - **audio** (optional): A track to mux into the file, e.g. Load Video's
   `audio` output.
+- **first_piece** and **last_piece** (optional sockets): For a long clip
+  made in a loop. See *A long clip, one piece at a time* above. Left
+  unwired, the node saves the way it always did.
 - **video** (optional): A core `VIDEO` handle, e.g. Load Video's `video`
   output. Connecting it supersedes the `frames` and `audio` inputs — the
   video's own frames and track are encoded instead. Core decodes it in one

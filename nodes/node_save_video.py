@@ -9,6 +9,7 @@ from ._step_preview_helpers import STEP_PREVIEW_DEFAULT, register_step_preview_h
 
 from ._video_save_helpers import (
     VIDEO_FORMATS,
+    PieceWriter,
     encode_video,
     pingpong_frames,
     resolve_encode_fps,
@@ -20,6 +21,40 @@ try:
     import folder_paths
 except ImportError:  # Offline tests import this module without ComfyUI.
     folder_paths = None
+
+# Clips being saved a piece at a time, by (filename_prefix, format). A loop
+# runs a fresh copy of the node on every pass, so the open file is kept here.
+_PIECE_WRITERS: dict = {}
+PIECES_NEED_FRAMES = (
+    "Save Video: a wired video is saved whole. To save a clip a piece at a time, wire each piece to frames."
+)
+PIECES_NO_PINGPONG = (
+    "Save Video: pingpong needs the whole clip at once, so it cannot be used while saving a piece at a "
+    "time. Turn pingpong off."
+)
+PIECES_NEED_LAST = (
+    "Save Video: first_piece is wired but last_piece is not, so the clip would never be finished. Wire "
+    "Start Loop's is_last to last_piece."
+)
+
+
+def _run_id():
+    """The id of the run executing now, or None when it cannot be told."""
+    try:
+        from comfy_execution.utils import get_executing_context
+
+        context = get_executing_context()
+    except Exception:
+        return None
+    return context.prompt_id if context else None
+
+
+def _drop_unfinished(run) -> None:
+    """Close and delete clips an earlier run started and never finished."""
+    if run is None:
+        return
+    for key in [key for key, writer in _PIECE_WRITERS.items() if writer.run not in (None, run)]:
+        _PIECE_WRITERS.pop(key).abort()
 
 
 class AusBossSaveVideo:
@@ -176,6 +211,28 @@ class AusBossSaveVideo:
                         ),
                     },
                 ),
+                "first_piece": (
+                    "BOOLEAN",
+                    {
+                        "forceInput": True,
+                        "tooltip": (
+                            "For a long clip made in a loop, one piece each time round. True "
+                            "on the first piece: a new file starts. Wire Start Loop's is_first."
+                        ),
+                    },
+                ),
+                "last_piece": (
+                    "BOOLEAN",
+                    {
+                        "forceInput": True,
+                        "tooltip": (
+                            "True on the last piece: the file is finished, the sound is added, "
+                            "and the clip shows here. Wire Start Loop's is_last. With these two "
+                            "wired, each piece is saved as it arrives, so a long clip never has "
+                            "to fit in memory whole."
+                        ),
+                    },
+                ),
             },
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
@@ -201,11 +258,19 @@ class AusBossSaveVideo:
         pingpong=False,
         save_metadata=True,
         step_preview=STEP_PREVIEW_DEFAULT,
+        first_piece=None,
+        last_piece=None,
         prompt=None,
         extra_pnginfo=None,
     ):
         if folder_paths is None:
             raise RuntimeError("Save Video requires ComfyUI's folder_paths at runtime.")
+        _drop_unfinished(_run_id())
+        if first_piece is not None or last_piece is not None:
+            return await self._save_piece(
+                fps, filename_prefix, crf, frames, audio, video, format, pingpong, save_metadata,
+                first_piece, last_piece, prompt, extra_pnginfo,
+            )
         # Pulling a VIDEO's components decodes the whole file, so it joins the
         # encode on a worker thread rather than stalling the event loop. It is
         # the one phase here that cannot be instrumented: core declares
@@ -275,6 +340,72 @@ class AusBossSaveVideo:
                 "animated": (True,),
             },
             "result": (str(output_path),),
+        }
+
+    async def _save_piece(self, fps, filename_prefix, crf, frames, audio, video, format, pingpong,
+                          save_metadata, first_piece, last_piece, prompt, extra_pnginfo):
+        """One piece of a clip saved through a loop: open on the first, add, finish on the last."""
+        if video is not None:
+            raise ValueError(PIECES_NEED_FRAMES)
+        if frames is None:
+            raise ValueError("Save Video: connect either a frames batch or a video to encode.")
+        if pingpong:
+            raise ValueError(PIECES_NO_PINGPONG)
+        if last_piece is None:
+            raise ValueError(PIECES_NEED_LAST)
+        filename_prefix = sanitize_exact_name(filename_prefix, "Save Video: filename_prefix")
+        key = (filename_prefix, str(format))
+        writer = _PIECE_WRITERS.get(key)
+        if writer is not None and (first_piece is None or first_piece):
+            # A run that stopped part way left this one open: it is not a clip.
+            _PIECE_WRITERS.pop(key).abort()
+            writer = None
+        if writer is None:
+            output_root = Path(folder_paths.get_output_directory())
+            require_output_path(output_root / filename_prefix, output_root)
+            width, height = int(frames.shape[2]), int(frames.shape[1])
+            full_output_folder, filename, counter, subfolder, _prefix = folder_paths.get_save_image_path(
+                filename_prefix, folder_paths.get_output_directory(), width, height
+            )
+            extension = VIDEO_FORMATS[format][0] if format in VIDEO_FORMATS else "mp4"
+            file = f"{filename}_{counter:05}_.{extension}"
+            output_path = Path(full_output_folder) / file
+            require_output_path(output_path, output_root)
+            embed = save_metadata and not metadata_disabled()
+            writer = await asyncio.to_thread(
+                PieceWriter, output_path, float(fps), audio, int(crf),
+                workflow_metadata(prompt, extra_pnginfo) if embed else None, str(format), width, height,
+            )
+            writer.shown = (file, subfolder, float(fps))
+            writer.run = _run_id()
+            _PIECE_WRITERS[key] = writer
+        try:
+            await asyncio.to_thread(writer.add, frames)
+            if last_piece:
+                width, height, frame_count = await asyncio.to_thread(writer.finish)
+        except BaseException:
+            _PIECE_WRITERS.pop(key, None)
+            writer.abort()
+            raise
+        if not last_piece:
+            return {"result": (str(writer.path),)}
+        _PIECE_WRITERS.pop(key, None)
+        file, subfolder, rate = writer.shown
+        return {
+            "ui": {
+                "images": [{
+                    "filename": file,
+                    "subfolder": subfolder,
+                    "type": "output",
+                    "width": width,
+                    "height": height,
+                    "frame_count": frame_count,
+                    "fps": rate,
+                    "duration": frame_count / rate,
+                }],
+                "animated": (True,),
+            },
+            "result": (str(writer.path),),
         }
 
     # No VALIDATE_INPUTS: ComfyUI's own check holds a typed fps to the
