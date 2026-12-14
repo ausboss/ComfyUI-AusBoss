@@ -2,6 +2,31 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Mask by Touch shows what you picked in every browser.** Browsers that
+  block pages from reading pictures (Brave and other privacy browsers) left
+  its face saying "nothing picked" with nothing lit up, although the run
+  made the right mask. It now reads the masks from the files themselves.
+- **Run Timer 🆎: the time shows in Nodes 2.0 with node badges turned
+  off.** With the node source badge set to None, the timer was an empty
+  black box.
+- **Load Image + Pad: see-through parts of a loaded PNG take the fill
+  colour instead of black.** The mask marks them too, and the edge, mirror
+  and pillarbox fills are no longer built from black. A part counts as
+  see-through when it is less than 90% solid. Pictures without such parts
+  come out exactly as before.
+- **Load Audio only reads the file you picked.** A file with an audio name
+  that was really a playlist could make the decoder open other files. It
+  now reads that one file and nothing else.
+- **Fewer crashes on unusual inputs.** Empty batches, grey pictures, a
+  1x1 video, very short songs in the H3 beat finder, a picture and mask
+  batch of different lengths in Image Resize, and odd numbers sent to the
+  pack's media routes now give a result or a plain message instead of an
+  error.
+- **A restored link checks the output it comes from as well as the input
+  it goes to.**
+
 ## 2.32.1 - 2026-12-11
 
 - **LoRA Loader 🆎: clicking a folder's name in the + LoRA list opens it
