@@ -979,6 +979,14 @@
       [
         "STRING",
         "names"
+      ],
+      [
+        "MASK",
+        "masks"
+      ],
+      [
+        "BOUNDING_BOX",
+        "bboxes"
       ]
     ]
   },
@@ -1143,7 +1151,11 @@
       "guide_image",
       "max_hole_size",
       "detail_range",
-      "fix_threshold"
+      "fix_threshold",
+      "remove_specks",
+      "close_gaps",
+      "grow_frames",
+      "smooth_frames"
     ],
     "outputs": [
       [
@@ -1336,7 +1348,8 @@
       "color_match",
       "seam",
       "paste_onto",
-      "follow_changes"
+      "follow_changes",
+      "seamless_edges"
     ],
     "outputs": [
       [

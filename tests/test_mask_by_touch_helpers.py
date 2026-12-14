@@ -164,6 +164,26 @@ class TouchesTests(unittest.TestCase):
         picked = parse_touches('{"items": [{"t": "lasso", "pts": "whatever"}, {"t": "tap", "x": 1, "y": 2}]}')
         self.assertEqual([item.kind for item in picked.items], [None, "tap"])
 
+    def test_a_tap_keeps_the_size_of_its_grid_piece(self):
+        taps = parse_touches('{"items": [{"t": "tap", "x": 1, "y": 2, "l": 2}, {"t": "tap", "x": 1, "y": 2, "l": 3}, {"t": "tap", "x": 1, "y": 2, "l": true}, {"t": "tap", "x": 1, "y": 2}]}').items
+        self.assertEqual([item.level for item in taps], [2, None, None, None])
+
+    def test_the_grid_comes_in_batches_coarse_first(self):
+        batches = helpers.grid_batches((2, 4), 6)
+        self.assertEqual([len(batch) for batch in batches], [4, 6, 6, 4])
+        self.assertEqual(batches[0], ((0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)))
+        self.assertEqual(sum(len(batch) for batch in helpers.grid_batches()), 16 * 16 + 32 * 32)
+        self.assertEqual(helpers.grid_stage_ends((2, 4), 6), (1, 4))
+        self.assertEqual(helpers.grid_stage_ends(), (4, 20))
+
+    def test_a_grid_answer_is_kept_when_sure_and_steady(self):
+        logits = torch.full((2, 3, 8, 8), -5.0)
+        logits[:, :, 2:6, 2:6] = 5.0
+        logits[0, 1, 0:2, :] = 0.5  # a wide band that comes and goes with the cut: not steady
+        quality = torch.tensor([[0.9, 0.9, 0.5], [0.9, 0.9, 0.9]])
+        present = torch.tensor([1.0, -1.0])
+        self.assertEqual(helpers.grid_keep(logits, quality, present).tolist(), [[True, False, False], [False, False, False]])
+
     def test_numbers_are_whole_pixels(self):
         tap = parse_touches('{"items": [{"t": "tap", "x": 10.6, "y": 3.2}]}').items[0]
         self.assertEqual((tap.x, tap.y, tap.add), (11, 3, True), "op left out adds")
@@ -654,6 +674,45 @@ class PieceTests(unittest.TestCase):
         self.assertEqual(PIECES_MAX, 120)
 
 
+class PinholeTests(unittest.TestCase):
+    def test_a_things_pinholes_close_and_a_real_opening_stays(self):
+        thing = torch.zeros(60, 60, dtype=torch.bool)
+        thing[5:55, 5:55] = True
+        thing[45, 20] = False
+        thing[30:32, 40:42] = False
+        thing[10:30, 10:30] = False
+        thing[10:30, 10] = True
+        closed = helpers.fill_pinholes(thing)
+        self.assertTrue(bool(closed[45, 20]) and bool(closed[30:32, 40:42].all()), "pinholes close")
+        self.assertFalse(bool(closed[15:25, 15:25].any()), "an opening of 380 pixels in a 2,100 pixel thing stays")
+        self.assertEqual(int(helpers.fill_pinholes(torch.zeros(8, 8, dtype=torch.bool)).sum()), 0)
+
+
+class FillTests(unittest.TestCase):
+    def test_a_fill_touch_reads_its_spot_and_reach(self):
+        item = parse_touches('{"items": [{"t": "fill", "op": 1, "x": 5, "y": 6, "r": 12, "g": 2}]}').items[0]
+        self.assertEqual((item.kind, item.add, item.x, item.y, item.r, item.group), ("fill", True, 5, 6, 12.0, 2))
+
+    def test_a_hole_is_filled_and_an_open_or_picked_spot_is_not(self):
+        solid = torch.zeros(12, 12, dtype=torch.bool)
+        solid[2:10, 2:10] = True
+        solid[5, 5:7] = False
+        self.assertEqual(helpers.gap_at(solid, 5, 5, 1).nonzero().tolist(), [[5, 5], [5, 6]])
+        self.assertEqual(helpers.gap_at(solid.float(), 6, 5, 0).nonzero().tolist(), [[5, 5], [5, 6]], "a hole needs no band")
+        self.assertFalse(helpers.gap_at(solid, 0, 0, 1).any(), "open to the edge")
+        self.assertFalse(helpers.gap_at(solid, 3, 3, 1).any(), "picked already")
+
+    def test_a_notch_no_wider_than_the_band_is_filled(self):
+        solid = torch.zeros(16, 16, dtype=torch.bool)
+        solid[2:14, 2:14] = True
+        solid[10:14, 7:9] = False
+        notch = torch.zeros_like(solid)
+        notch[10:14, 7:9] = True
+        self.assertTrue(torch.equal(helpers.gap_at(solid, 7, 13, 1), notch))
+        self.assertFalse(helpers.gap_at(solid, 7, 13, 0).any(), "no band, no notch")
+        self.assertFalse(helpers.gap_at(solid, 7, 1, 3).any(), "the strip out to the edge is no notch")
+
+
 class EdgeTests(unittest.TestCase):
     def test_a_pinhole_is_closed_and_a_ring_stays_a_ring(self):
         blob = block(200, 200, 40, 40, 120, 120).float()
@@ -812,6 +871,50 @@ class SoftBrushTests(unittest.TestCase):
         self.assertEqual(apply_item(one, soft, True).tolist(), [[1.0, 1.0, 0.5, 0.5]])
         self.assertEqual(apply_item(one, soft, False).tolist(), [[0.5, 0.5, 0.0, 0.0]])
         self.assertEqual(apply_item(soft, other, False).tolist(), [[0.0, 0.5, 0.0, 0.5]])
+
+    def test_touches_are_counted_into_things_as_the_chips_are(self):
+        text = json.dumps({"v": 1, "items": [
+            {"t": "tap", "op": 1, "x": 1, "y": 1, "g": 1},
+            {"t": "paint", "op": 1, "r": 2, "pts": [[1, 1]], "g": 1},
+            {"t": "name", "op": 1, "w": "door", "x": 2, "y": 2},
+            {"t": "paint", "op": 1, "r": 2, "pts": [[3, 3]]},
+            {"t": "paint", "op": 0, "r": 2, "pts": [[3, 3]]},
+            {"t": "paint", "op": 1, "r": 2, "pts": [[4, 4]]},
+            {"t": "tap", "op": 0, "x": 5, "y": 5},
+            {"t": "tap", "op": 1, "x": 6, "y": 6, "g": "x"},
+        ]})
+        self.assertEqual(helpers.item_chips(parse_touches(text).items), [0, 0, 1, 2, None, 2, None, 3])
+
+    def test_each_thing_gets_its_own_finished_mask_and_box(self):
+        first = torch.zeros(20, 30, dtype=torch.bool)
+        first[2:6, 3:9] = True
+        second = torch.zeros(20, 30, dtype=torch.bool)
+        second[10:15, 20:28] = True
+        masks, boxes = helpers.separate_masks([[first, second], [None, second]], 20, 30)
+        self.assertEqual(tuple(masks.shape), (4, 20, 30))
+        self.assertTrue(torch.equal(masks[0] > 0.5, first))
+        self.assertEqual(float(masks[2].sum()), 0.0, "not found on the second picture")
+        self.assertEqual(boxes, [
+            [{"x": 3, "y": 2, "width": 6, "height": 4}, {"x": 20, "y": 10, "width": 8, "height": 5}],
+            [{"x": 0, "y": 0, "width": 0, "height": 0}, {"x": 20, "y": 10, "width": 8, "height": 5}],
+        ])
+        grown, _ = helpers.separate_masks([[first]], 20, 30, grow=2)
+        self.assertEqual(int((grown[0] > 0.5).sum()), (4 + 4) * (6 + 4))
+        turned, _ = helpers.separate_masks([[first]], 20, 30, invert=True)
+        self.assertTrue(torch.equal(turned[0] > 0.5, ~first))
+        self.assertEqual(helpers.separate_masks([[], []], 20, 30), (None, [[], []]))
+
+    def test_with_a_fine_edge_each_thing_keeps_the_whole_soft_edge(self):
+        first = torch.zeros(100, 100, dtype=torch.bool)
+        first[30:60, 30:60] = True
+        fine = helpers.edge_mask(first.float().unsqueeze(0), 0, 10.0)
+        alone, _ = helpers.separate_masks([[first]], 100, 100, soften=10.0, fine=fine)
+        self.assertTrue(torch.equal(alone[0], fine[0]), "one thing is the node's mask")
+        second = torch.zeros(100, 100, dtype=torch.bool)
+        second[80:90, 80:90] = True
+        both = helpers.edge_mask((first | second).float().unsqueeze(0), 0, 10.0)
+        apart, _ = helpers.separate_masks([[first, second]], 100, 100, soften=10.0, fine=both)
+        self.assertAlmostEqual(float(apart[0, 45, 5]), float(both[0, 45, 5]), places=3, msg="the feather is not cut off")
 
     def test_a_soft_mask_at_the_small_size_keeps_its_strength(self):
         mask = torch.zeros(8, 8)

@@ -9,6 +9,10 @@ import {
   compareResultSide,
   savedRestSide,
   compareSizeLabel,
+  compareSwitchValue,
+  diffLabel,
+  diffOverlay,
+  diffPixels,
   findCompareImages,
   findComparePairs,
   normalizeCompareMode,
@@ -40,6 +44,7 @@ test("a workflow saved on the old hold mode lands on the toggle it became", () =
   // Dropping it to slide instead would silently change how a saved node
   // behaves, which is exactly what someone reopening their graph notices.
   assert.equal(normalizeCompareMode("hold"), "toggle");
+  assert.equal(normalizeCompareMode("diff"), "diff");
 });
 
 test("leaving Erase gives back the size Erase grew the node from", () => {
@@ -253,4 +258,38 @@ test("an input with nothing to compare against rests on B", () => {
 
 test("a loop in the links does not hang the search", () => {
   assert.equal(compareResultSide(from(1), from(9), view({ 1: [2], 2: [1] })), "B");
+});
+
+test("diff keeps its own switch position", () => {
+  assert.equal(compareSwitchValue("diff", false), "diff");
+  assert.equal(compareSwitchValue("diff", true), "diff");
+});
+
+test("diff lights changed pixels and counts them", () => {
+  const same = [120, 120, 120, 255];
+  const a = new Uint8ClampedArray([...same, ...same, 0, 0, 0, 255, 100, 100, 100, 255]);
+  const b = new Uint8ClampedArray([...same, ...same, 255, 255, 255, 255, 105, 100, 100, 255]);
+  const { pixels, changed } = diffPixels(a, b);
+  assert.equal(changed, 0.25, "one of four pixels moved past the threshold");
+  assert.deepEqual([...pixels.slice(0, 3)], [...pixels.slice(4, 7)], "unchanged pixels look alike");
+  assert.ok(pixels[0] < 40 && pixels[1] < 40, "an unchanged pixel is dim gray");
+  assert.deepEqual([...pixels.slice(8, 11)], [69, 214, 203], "a full change is full teal");
+  assert.ok(pixels[13] < 214 && pixels[13] > pixels[1], "a small change glows partly");
+  assert.equal(pixels[3], 255);
+});
+
+test("diff caption reads as a share of the picture", () => {
+  assert.equal(diffLabel(0), "No change");
+  assert.equal(diffLabel(0.0004), "<0.1% changed");
+  assert.equal(diffLabel(0.0345), "3.5% changed");
+  assert.equal(diffLabel(0.4), "40% changed");
+});
+
+test("erase's diff overlay is clear where the pictures match", () => {
+  const a = new Uint8ClampedArray([50, 50, 50, 255, 0, 0, 0, 255, 100, 100, 100, 255]);
+  const b = new Uint8ClampedArray([55, 50, 50, 255, 255, 255, 255, 255, 120, 100, 100, 255]);
+  const out = diffOverlay(a, b);
+  assert.deepEqual([...out.slice(0, 4)], [0, 0, 0, 0], "a change under the threshold stays clear");
+  assert.deepEqual([...out.slice(4, 8)], [69, 214, 203, 178], "a full change glows at the overlay's strength");
+  assert.ok(out[11] > 0 && out[11] < 178, "a small change glows partly");
 });

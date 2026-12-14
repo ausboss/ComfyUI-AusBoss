@@ -3,7 +3,8 @@
 // under node:test.
 
 // "erase" is the brush mode: its canvas and tools are in compare_erase_stage.mjs.
-export const COMPARE_MODES = ["slide", "toggle", "erase"];
+// "diff" paints only what changed between A and B.
+export const COMPARE_MODES = ["slide", "toggle", "erase", "diff"];
 
 // "hold" was the press-and-hold mode that toggle replaced. Mapping it keeps a
 // workflow saved with it on the button it became, instead of quietly dropping
@@ -95,7 +96,7 @@ export function findComparePairs(message) {
 
 // Where the mode switch stands for a mode and a locked side.
 export function compareSwitchValue(mode, showingB) {
-  if (mode === "erase") return "erase";
+  if (mode === "erase" || mode === "diff") return mode;
   if (mode === "toggle") return showingB ? "b" : "a";
   return "slide";
 }
@@ -201,4 +202,56 @@ export function compareResultSide(a, b, graph) {
   if (madeFrom(a.id, b.id, graph)) return "A";
   if (madeFrom(b.id, a.id, graph)) return "B";
   return isUpstream(a.id, b.id, graph.feeds) ? "A" : "B";
+}
+
+// A channel that moved by more than this (of 255) counts as changed. It sits
+// above JPEG-style noise and the drift a VAE round trip leaves behind.
+export const DIFF_THRESHOLD = 10;
+// Small changes are amplified so they stand out; anything at or past
+// 255 / DIFF_GAIN shows at full strength.
+export const DIFF_GAIN = 4;
+const DIFF_INK = [69, 214, 203];
+
+// The Diff view of two RGBA pictures of the same size: B in dim gray, with
+// every changed pixel lit in teal by how much it changed. Returns the new
+// pixels and the share of pixels that changed (0..1).
+export function diffPixels(a, b) {
+  const out = new Uint8ClampedArray(a.length);
+  let changed = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const delta = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+    if (delta > DIFF_THRESHOLD) changed += 1;
+    const lit = Math.min(1, (delta * DIFF_GAIN) / 255);
+    const gray = (0.2126 * b[i] + 0.7152 * b[i + 1] + 0.0722 * b[i + 2]) * 0.3;
+    out[i] = gray + (DIFF_INK[0] - gray) * lit;
+    out[i + 1] = gray + (DIFF_INK[1] - gray) * lit;
+    out[i + 2] = gray + (DIFF_INK[2] - gray) * lit;
+    out[i + 3] = 255;
+  }
+  return { pixels: out, changed: a.length ? changed / (a.length / 4) : 0 };
+}
+
+// "12.4% changed", or "No change" when nothing moved past the threshold.
+export function diffLabel(changed) {
+  if (!(changed > 0)) return "No change";
+  const percent = changed * 100;
+  return `${percent < 0.1 ? "<0.1" : percent.toFixed(percent < 10 ? 1 : 0)}% changed`;
+}
+
+// Erase's Diff overlay: teal over every pixel where A and B differ, more
+// opaque the more it changed, and clear where they match. Same threshold
+// and gain as the Diff view, so both light up the same places.
+export const DIFF_OVERLAY_ALPHA = 0.7;
+
+export function diffOverlay(a, b) {
+  const out = new Uint8ClampedArray(a.length);
+  for (let i = 0; i < a.length; i += 4) {
+    const delta = Math.max(Math.abs(a[i] - b[i]), Math.abs(a[i + 1] - b[i + 1]), Math.abs(a[i + 2] - b[i + 2]));
+    if (delta <= DIFF_THRESHOLD) continue;
+    out[i] = DIFF_INK[0];
+    out[i + 1] = DIFF_INK[1];
+    out[i + 2] = DIFF_INK[2];
+    out[i + 3] = 255 * DIFF_OVERLAY_ALPHA * Math.min(1, (delta * DIFF_GAIN) / 255);
+  }
+  return out;
 }

@@ -58,6 +58,8 @@ import {
   fineMade,
   fineMask,
   goesBehind,
+  fillSpot,
+  gapAt,
   growMask,
   hardMask,
   joinMasks,
@@ -416,6 +418,10 @@ function readSelection(rgba) {
   return mask;
 }
 
+// The tap a piece stands for: its pixel, and for a grid piece its size too,
+// so a plain tap on the same pixel is never taken for it.
+const seedKey = (x, y, level) => (level === undefined ? `${x},${y}` : `${x},${y},${level}`);
+
 const isFile = (file) => file && typeof file === "object" && typeof file.filename === "string" && file.filename !== "";
 
 function validNote(note) {
@@ -440,6 +446,8 @@ async function loadPieces(entry, pieces) {
       return {
         x: Math.round(Number(piece.x)),
         y: Math.round(Number(piece.y)),
+        // A grid piece: which of SAM 3's three sizes at its point it is.
+        level: !name && Number.isInteger(piece.level) ? piece.level : undefined,
         share,
         kind: name ? "name" : "point",
         name,
@@ -465,7 +473,7 @@ async function loadPieces(entry, pieces) {
   entry.nameSeeds = new Map();
   list.forEach((piece, index) => {
     if (piece.kind === "name") entry.nameSeeds.set(`${piece.name}|${piece.x},${piece.y}`, index);
-    else entry.seeds.set(`${piece.x},${piece.y}`, index);
+    else entry.seeds.set(seedKey(piece.x, piece.y, piece.level), index);
   });
   entry.piecesTag = tag;
   entry.scoped = pieces.more !== true;
@@ -478,7 +486,7 @@ async function loadPieces(entry, pieces) {
 // thing, and a tap elsewhere, are SAM 3's to answer.
 function localMask(pic, item) {
   if (item.t === "tap") {
-    const piece = pic.seeds.get(`${item.x},${item.y}`);
+    const piece = pic.seeds.get(seedKey(item.x, item.y, item.l));
     return piece === undefined ? null : pieceMask(pic.pieces.planes, piece);
   }
   if (item.t === "name") {
@@ -489,6 +497,15 @@ function localMask(pic, item) {
   // A brush mark, with the edge the brush had: on/off for a hard brush.
   const points = item.pts.map((pair) => [pair[0] * pic.scale, pair[1] * pic.scale]);
   return brushStroke(pic.pw, pic.ph, points, item.r * pic.scale, item.s ?? 0);
+}
+
+// What a fill touch fills on what is picked before it. It is kept, so its
+// chip knows it later.
+function fillArea(pic, raw, item) {
+  const at = pixelOf(pic, [item.x, item.y]);
+  const area = gapAt(raw, pic.pw, pic.ph, at, item.r * pic.scale) ?? new Uint8Array(pic.pw * pic.ph);
+  keepArea(pic, areaKey(item), area);
+  return area;
 }
 
 // The area one touch stands for by itself, as far as the face knows it:
@@ -555,7 +572,7 @@ function resolve(face) {
   let raw = base;
   let exact = true;
   for (let index = from; index < items.length; index += 1) {
-    const own = localMask(pic, items[index]);
+    const own = items[index].t === "fill" ? fillArea(pic, raw, items[index]) : localMask(pic, items[index]);
     if (!own) { exact = false; continue; }
     raw = joinMasks(raw, own, items[index].op);
     if (exact) remember(pic, face.stamps[index], raw);
@@ -1175,7 +1192,7 @@ function drawInk(face) {
     face.path.style.display = "none";
   }
   // A tap that is still with SAM 3 shows as a dot where it landed.
-  const waiting = face.exact ? [] : face.items.filter((item) => item.t === "tap" && !pic.seeds.has(`${item.x},${item.y}`)).slice(-4);
+  const waiting = face.exact ? [] : face.items.filter((item) => item.t === "tap" && !pic.seeds.has(seedKey(item.x, item.y, item.l))).slice(-4);
   for (const click of face.pending) waiting.push({ x: Math.round(click.x), y: Math.round(click.y) });
   if (!waiting.length && !face.dots.childElementCount) return;
   face.dots.replaceChildren(...waiting.map((item) => {
@@ -1952,9 +1969,16 @@ async function takeNote(face, note, { restored = false, interim = false } = {}) 
   if (own && sent.ask === "scope") entry.looks = (entry.looks ?? 0) + 1;
   const words = note.pieces?.words;
   if (Array.isArray(words) && words.length === 2) {
+    const was = entry.words?.[0] ?? 0;
     entry.words = [Number(words[0]) || 0, Number(words[1]) || 0];
+    // Rounds are counted while nothing moves on, so a look that goes in
+    // many short rounds is never given up half way.
+    if (entry.words[0] > was) entry.scopeAsks = 0;
     entry.wordsDone = entry.words[1] > 0 && entry.words[0] >= entry.words[1];
   }
+  // A grid look: once its grid is asked, everything that lights up is lit,
+  // and the words only name things.
+  if (note.pieces?.grid === true) entry.gridDone = true;
   const jobs = [];
   if (!entry.image || entry.file !== note.picture.filename) {
     jobs.push(loadImage(viewUrl(note.picture, note.key)).then((image) => {
@@ -2083,13 +2107,15 @@ function pixelOf(pic, point) {
 function settled(pic, candidate, op) {
   const one = (piece) => {
     const entry = pic.pieces.list[piece];
-    if (entry.kind !== "name") return { t: "tap", op, x: entry.x, y: entry.y };
+    if (entry.kind !== "name") return entry.level === undefined ? { t: "tap", op, x: entry.x, y: entry.y } : { t: "tap", op, x: entry.x, y: entry.y, l: entry.level };
     // A word that was not shown stays unsaid: the pick carries it, marked quiet.
     return entry.label ? { t: "name", op, w: entry.name, x: entry.x, y: entry.y } : { t: "name", op, w: entry.name, x: entry.x, y: entry.y, q: 1 };
   };
   const called = (piece) => pic.pieces.list[piece]?.label || "thing";
   if (candidate.kind === "piece") return { label: called(candidate.piece), items: [one(candidate.piece)] };
-  if (candidate.kind === "pair") return { label: candidate.pieces.map(called).join(" + "), items: candidate.pieces.map(one) };
+  if (candidate.kind === "pair") {
+    return { label: candidate.pieces.map(called).join(" + "), items: candidate.pieces.map(one) };
+  }
   if (candidate.kind === "spot") return { label: "this spot", items: [{ t: "tap", op, x: candidate.x, y: candidate.y }] };
   return { label: candidate.item.t === "find" ? "what the stroke finds" : "your paint", items: [{ ...candidate.item, op }] };
 }
@@ -2125,9 +2151,15 @@ function choiceLive(face) {
 // Swap a pick for the next (or the one before) of its candidates: the newest
 // pick, or the one whose chip was opened. The touches after it stay.
 function swap(face, step) {
-  const choice = face.choice;
   if (!choiceLive(face)) return;
-  const next = (choice.current + step + choice.candidates.length) % choice.candidates.length;
+  const count = face.choice.candidates.length;
+  swapTo(face, (face.choice.current + step + count) % count);
+}
+
+// Swap the pick for candidate `next` of its choice.
+function swapTo(face, next) {
+  const choice = face.choice;
+  if (!choiceLive(face) || next === choice.current) return;
   // The pick keeps its chip, so what was painted onto it stays with it.
   const items = placed(face, choice.candidates[next].items, face.items.slice(choice.start, choice.start + choice.count));
   const kept = face.items.slice(0, choice.start);
@@ -2248,7 +2280,7 @@ function addItem(face, item) {
 // paints joins a chip: the selected one; else the area it touches; else the
 // newest area that was painted, so loose paint shares one chip.
 
-function chipFor(face, area) {
+function chipFor(face, area, fill = false) {
   const pic = face.pic;
   const chips = chipGroups(face.items).filter((chip) => !chip.away);
   if (face.active) {
@@ -2270,13 +2302,14 @@ function chipFor(face, area) {
       if (best) return { chip: best };
     }
   }
+  // A hole always lies in a pick: the newest, while what each chip covers
+  // is not known yet.
+  if (fill && chips.length) return { chip: chips[chips.length - 1] };
   const loose = chips.filter((chip) => chip.paint).pop();
   return loose ? { chip: loose } : { g: nextGroup(face.items) };
 }
 
-function addMark(face, mark) {
-  const pic = face.pic;
-  const area = localMask(pic, mark);
+function addMark(face, mark, area = localMask(face.pic, mark)) {
   if (mark.op === 0) {
     if (face.exact && !meets(area, face.raw)) {
       setNote(face, "Nothing is picked there to erase.", { life: 1800 });
@@ -2285,7 +2318,7 @@ function addMark(face, mark) {
     addItem(face, mark);
     return;
   }
-  const target = chipFor(face, area);
+  const target = chipFor(face, area, mark.t === "fill");
   // A chip whose touches were saved without a number gets one now.
   const numbered = target.chip ? numberChip(face.items, target.chip, face.fresh) : { items: face.items, g: target.g };
   const own = { ...mark, g: numbered.g };
@@ -2331,6 +2364,8 @@ function undo(face) {
 // SAM 3 finds right there) is offered last when no piece came from a point.
 function pickAt(face, x, y, op) {
   const pic = face.pic;
+  if (op === 1 && fillAt(face, x, y)) return;
+  const lit = pieceUnder(face, [x, y], op === 1);
   const spot = { kind: "spot", x: Math.round(x), y: Math.round(y) };
   const pieces = pic.pieces ? candidatesAt(pic.pieces.planes, pixelOf(pic, [x, y]), pic.pieces.ranks) : [];
   const candidates = pieces.map((piece) => ({ kind: "piece", piece }));
@@ -2338,7 +2373,6 @@ function pickAt(face, x, y, op) {
   // Nothing at the spot would change anything (all of it is picked already,
   // or there is nothing picked to take away): the spot itself is asked,
   // when it is on offer.
-  const lit = pieceUnder(face, [x, y], op === 1);
   if (op === 0) {
     if (lit >= 0) {
       // The thing is a pick of its own: it is un-picked, chip and all.
@@ -2364,6 +2398,28 @@ function pickAt(face, x, y, op) {
   const current = lit >= 0 ? pieces.indexOf(lit) : candidates.indexOf(spot);
   if (current >= 0) pick(face, candidates, current, op);
   else if (op === 0) setNote(face, "No whole thing to take away here. Erase rubs it out with the brush.", { life: 2800 });
+  else if (face.raw?.[pixelOf(pic, [x, y])] >= 0.5) setNote(face, "This is picked already. Ctrl-click takes it away.", { life: 2400 });
+}
+
+// A click on a spot a pick closes all the way round (a hole in it), or on a
+// notch in its outline no wider than the brush, fills that spot into the
+// pick around it. A click a few screen pixels off a small hole still hits it.
+const FILL_NEAR = 6;
+
+function fillAt(face, x, y) {
+  const pic = face.pic;
+  if (!face.exact || !face.raw) return false;
+  const shown = face.frame.getBoundingClientRect().width;
+  const near = shown > 0 ? (FILL_NEAR * pic.pw) / shown : 0;
+  const r = brushRadius(face);
+  const found = fillSpot(face.raw, pic.pw, pic.ph, pixelOf(pic, [x, y]), r * pic.scale, near);
+  if (!found) return false;
+  const spotX = found.at % pic.pw;
+  const spotY = (found.at - spotX) / pic.pw;
+  const item = { t: "fill", op: 1, x: Math.min(pic.width - 1, Math.floor((spotX + 0.5) / pic.scale)), y: Math.min(pic.height - 1, Math.floor((spotY + 0.5) / pic.scale)), r };
+  addMark(face, item, found.area);
+  setNote(face, "Filled in. Undo takes it back out.", { life: 1800 });
+  return true;
 }
 
 // ---- a click that waits for the first look --------------------------------
@@ -2401,7 +2457,7 @@ function namedAt(pic, x, y) {
 
 // Whether the looks so far are all a click on this picture gets.
 function lookedEnough(pic) {
-  if (pic.scoped || pic.wordsDone || pic.scopeAsks >= SCOPE_ROUNDS) return true;
+  if (pic.scoped || pic.wordsDone || pic.gridDone || pic.scopeAsks >= SCOPE_ROUNDS) return true;
   return !pic.words && (pic.looks ?? 0) >= PENDING_LOOKS;
 }
 
@@ -2580,6 +2636,10 @@ function finishStroke(face, event, cancelled) {
     if (stroke.soft > 0) mark.s = stroke.soft;
     addMark(face, mark);
   } else if (!stroke.moved) {
+    if (op === 1 && !face.pending.length && fillAt(face, x, y)) {
+      drawInk(face);
+      return;
+    }
     if (op === 1 && waitForLook(face, x, y)) {
       refreshHover(face);
       drawInk(face);

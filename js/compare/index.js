@@ -20,6 +20,8 @@ import {
   SWITCH_NODE_TYPES,
   compareSizeLabel,
   compareSwitchValue,
+  diffLabel,
+  diffPixels,
   findComparePairs,
   normalizeCompareMode,
   sizeAfterErase,
@@ -40,7 +42,9 @@ const DEFAULT_NODE_SIZE = [
   420,
   responsivePreviewHeight(420, 132, 520) + PANEL_CHROME + CAPTION_HEIGHT + 60,
 ];
-const CSS_ID = "ausboss-compare-ui-v6";
+const CSS_ID = "ausboss-compare-ui-v7";
+// Diff reads the pictures at most this big on their longest side.
+const DIFF_MAX_SIDE = 2048;
 const ROOT_GAP = 6;
 const FOOTER_GAP = 8;
 const BADGE_WIDTH = 22;
@@ -59,6 +63,9 @@ function ensureCompareCss() {
 .ausboss-compare-stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;}
 .ausboss-compare-stage.is-empty img{visibility:hidden;}
 .ausboss-compare-stage img.has-alpha{box-sizing:border-box;background-image:repeating-conic-gradient(${CHECKER.light} 0 25%,${CHECKER.dark} 0 50%);background-size:${CHECKER.side * 2}px ${CHECKER.side * 2}px;background-origin:content-box;background-clip:content-box;}
+.ausboss-compare-diff{position:absolute;inset:0;z-index:1;display:none;width:100%;height:100%;object-fit:contain;}
+.ausboss-compare-stage.is-diff .ausboss-compare-diff{display:block;}
+.ausboss-compare-stage.is-diff .ausboss-compare-identity,.ausboss-compare-stage.is-diff .ausboss-compare-seam{display:none;}
 .ausboss-compare-seam{position:absolute;top:0;bottom:0;z-index:2;width:1px;margin-left:-0.5px;background:${BRAND};box-shadow:0 0 4px rgba(0,180,170,.55);opacity:0;pointer-events:none;}
 .ausboss-compare-status{position:absolute;left:7px;top:7px;z-index:3;max-width:calc(100% - 112px);padding:3px 6px;border-radius:4px;background:rgba(0,0,0,.7);color:#b8d3d1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;backdrop-filter:blur(4px);}
 /* Once the previews are up the status has nothing to say, and an empty chip
@@ -133,6 +140,46 @@ function setReady(state) {
   // Keep loading/error status separate from the image identity label.
   state.status.textContent = "";
   state.caption.textContent = compareSizeLabel(state.refs);
+  syncDiff(state);
+}
+
+// Read both pictures at A's size (B is stretched to it when they differ)
+// and paint what changed. Done once per pair; the result stays on the canvas.
+function renderDiff(state) {
+  const { imageA, imageB, diffCanvas } = state;
+  const scale = Math.min(1, DIFF_MAX_SIDE / Math.max(imageA.naturalWidth, imageA.naturalHeight));
+  const width = Math.max(1, Math.round(imageA.naturalWidth * scale));
+  const height = Math.max(1, Math.round(imageA.naturalHeight * scale));
+  const read = (image) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(image, 0, 0, width, height);
+    return context.getImageData(0, 0, width, height).data;
+  };
+  const { pixels, changed } = diffPixels(read(imageA), read(imageB));
+  diffCanvas.width = width;
+  diffCanvas.height = height;
+  diffCanvas.getContext("2d").putImageData(new ImageData(pixels, width, height), 0, 0);
+  state.diffOf = state.refs;
+  state.diffText = diffLabel(changed);
+}
+
+// Diff shows on its own canvas over the pictures; the caption adds how much
+// of the picture changed.
+function syncDiff(state) {
+  const on = getMode(state.node) === "diff";
+  state.stage.classList.toggle("is-diff", on);
+  const ready = state.refs && state.loaded >= 2;
+  if (!ready) return;
+  const size = compareSizeLabel(state.refs);
+  if (!on) {
+    state.caption.textContent = size;
+    return;
+  }
+  if (state.diffOf !== state.refs) renderDiff(state);
+  state.caption.textContent = `${size} · ${state.diffText}`;
 }
 
 // After a save the caption names the files as links: ComfyUI often runs on
@@ -251,8 +298,8 @@ function pickMode(state, value) {
     syncErase(state);
     if (restOnResult) showResult(state);
     else applyClip(state);
-  } else if (value === "erase") {
-    node.properties.ausboss_compare_mode = "erase";
+  } else if (value === "erase" || value === "diff") {
+    node.properties.ausboss_compare_mode = value;
     syncErase(state);
   } else {
     // Keep the legacy mode key; the optional side property restores new locks.
@@ -262,6 +309,7 @@ function pickMode(state, value) {
     syncErase(state);
     applyToggle(state);
   }
+  syncDiff(state);
   updateModeButtons(state);
   node.setDirtyCanvas?.(true, true);
   if (value !== before) notifyAusbossChange();
@@ -325,6 +373,8 @@ function buildPanel(node) {
   stage.className = "ausboss-compare-stage is-empty";
   const imageA = document.createElement("img");
   const imageB = document.createElement("img");
+  const diffCanvas = document.createElement("canvas");
+  diffCanvas.className = "ausboss-compare-diff";
   const seam = document.createElement("div");
   seam.className = "ausboss-compare-seam";
   const status = document.createElement("div");
@@ -350,12 +400,13 @@ function buildPanel(node) {
       { value: "a", label: "A", title: "Show picture A and hold it" },
       { value: "b", label: "B", title: "Show picture B and hold it" },
       { value: "erase", label: "Erase", title: "Erase: rub one picture away with a brush so the other shows through, then save the mix" },
+      { value: "diff", label: "Diff", title: "Diff: light up only what changed between A and B" },
     ],
     value: "slide",
     signal,
     onChange: (value) => node.__ausbossCompare && pickMode(node.__ausbossCompare, value),
   });
-  stage.append(imageB, imageA, seam, status, identity);
+  stage.append(imageB, imageA, diffCanvas, seam, status, identity);
   const caption = document.createElement("div");
   caption.className = "ausboss-compare-caption";
   const eraser = makeEraser({
@@ -393,9 +444,9 @@ function buildPanel(node) {
   });
 
   const state = node.__ausbossCompare = {
-    node, root, stage, imageA, imageB, seam, status, caption, identity, identityLeft, identityRight,
+    node, root, stage, imageA, imageB, diffCanvas, seam, status, caption, identity, identityLeft, identityRight,
     footer, modeSwitch, eraser, stepper,
-    widget, abort, refs: null, pairs: [], index: 0, fraction: 1, loaded: 0, showingB: false,
+    widget, abort, refs: null, pairs: [], index: 0, fraction: 1, loaded: 0, showingB: false, diffOf: null, diffText: "",
   };
   applyClip(state);
   updateModeButtons(state);
@@ -512,6 +563,7 @@ app.registerExtension({
         if (state.refs && state.loaded >= 2) state.eraser.setPictures(state.refs);
         if (getMode(this) === "toggle") applyToggle(state);
         else updateModeButtons(state);
+        syncDiff(state);
       });
     });
     chainCallback(nodeType.prototype, "onExecuted", function (message) {

@@ -163,14 +163,15 @@ const APPENDED_SINCE = {
   AUSBOSS_NODES_Resolution: { workflow_sizes: "workflow-policy" },
   // Added in 2.4.0; 2.0.0 - 2.3.0 saves hold the card's value there.
   AUSBOSS_NODES_CropForInpaint: { keep_inside: "toggle" },
-  AUSBOSS_NODES_StitchInpaint: { seam: "combo", paste_onto: "combo", follow_changes: "toggle" },
+  AUSBOSS_NODES_StitchInpaint: { seam: "combo", paste_onto: "combo", follow_changes: "toggle", seamless_edges: "toggle" },
   // Added in 2.0.0; 1.x saves hold the preview panel's value there (Select
   // Frame's from 1.2.0), or the LoRA panel's. Mask Refine's max_hole_size
   // came after 2.4.0; 2.x saves hold the card's value there.
   AUSBOSS_NODES_LaMaInpaint: { preview: "toggle" },
   // Film Grain's Auto, appended after its preview switch.
   AUSBOSS_NODES_FilmGrain: { auto: "toggle", auto_amount: "number", auto_size: "number", grain_from: "socket", auto_color: "number" },
-  AUSBOSS_NODES_RefineMask: { preview: "toggle", max_hole_size: "number", detail_range: "number", fix_threshold: "number" },
+  AUSBOSS_NODES_RefineMask: { preview: "toggle", max_hole_size: "number", detail_range: "number", fix_threshold: "number",
+    remove_specks: "number", close_gaps: "number", grow_frames: "number", smooth_frames: "number" },
   AUSBOSS_NODES_SelectFrame: { preview: "toggle" },
   AUSBOSS_NODES_LoraLoader: { on_missing: "combo", curve: "socket" },
   // Sockets, which hold no saved value.

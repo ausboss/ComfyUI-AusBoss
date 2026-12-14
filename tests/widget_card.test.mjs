@@ -273,6 +273,8 @@ function maxHoleSizeDefaults() {
 // eight settings, then the card's and the preview panel's empty values.
 const REFINE_BEFORE_MAX_HOLE = [12, 4, true, 0, 0, 1, "off", true, "", ""];
 const REFINE_TYPES = { fill_holes: "toggle", edge_refine: "combo", preview: "toggle" };
+// Added after Max hole size; every one of them opens off (0) in an older save.
+const REFINE_LATER = ["remove_specks", "close_gaps", "grow_frames", "smooth_frames"];
 
 test("Mask Refine saved before Max hole size opens with no limit, as an API prompt without it runs", () => {
   const names = widgetNames("AUSBOSS_NODES_RefineMask", ["mask", "guide_image"]);
@@ -281,15 +283,15 @@ test("Mask Refine saved before Max hole size opens with no limit, as an API prom
   const maxHole = widgets.find((widget) => widget.name === "max_hole_size");
   assert.equal(maxHole.value, "", "the old save hands max_hole_size the card's empty value");
 
-  // Detail range and Fix threshold came later still, so the old save resets them too.
-  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_RefineMask")), ["max_hole_size", "detail_range", "fix_threshold"]);
+  // Detail range and Fix threshold came later still, then the specks, gaps and time rows; the old save resets them too.
+  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_RefineMask")), ["max_hole_size", "detail_range", "fix_threshold", ...REFINE_LATER]);
   assert.equal(widgets.find((widget) => widget.name === "detail_range").value, 12);
   assert.equal(widgets.find((widget) => widget.name === "fix_threshold").value, 0.01);
   const defaults = maxHoleSizeDefaults();
   assert.equal(maxHole.value, 0);
   assert.equal(maxHole.value, defaults.widget, "a new node's default");
   assert.equal(maxHole.value, defaults.argument, "what an API prompt without max_hole_size runs with");
-  const appended = ["max_hole_size", "detail_range", "fix_threshold", "ausboss_widget_card"];
+  const appended = ["max_hole_size", "detail_range", "fix_threshold", ...REFINE_LATER, "ausboss_widget_card"];
   const others = widgets.filter((widget) => !appended.includes(widget.name));
   assert.deepEqual(others.map((widget) => widget.value), REFINE_BEFORE_MAX_HOLE.slice(0, 8));
 });
@@ -300,36 +302,51 @@ test("Mask Refine saved since keeps its Max hole size", () => {
   for (const size of [0, 2, 0.5]) {
     const widgets = restoreByPosition(names, [...REFINE_BEFORE_MAX_HOLE.slice(0, 8), size], REFINE_TYPES);
     widgets.find((widget) => widget.name === "edge_refine").options = { values: ["off", "guided filter", "matting"] };
-    assert.deepEqual(resetUnknownValues(widgets, fallbacks), ["detail_range", "fix_threshold"]);
+    assert.deepEqual(resetUnknownValues(widgets, fallbacks), ["detail_range", "fix_threshold", ...REFINE_LATER]);
     assert.equal(widgets.find((widget) => widget.name === "max_hole_size").value, size);
+    for (const name of REFINE_LATER) assert.equal(widgets.find((widget) => widget.name === name).value, 0);
   }
+});
+
+test("Mask Refine saved with Remove specks and the rows after it keeps them", () => {
+  const names = widgetNames("AUSBOSS_NODES_RefineMask", ["mask", "guide_image"]);
+  const saved = [...REFINE_BEFORE_MAX_HOLE.slice(0, 8), 2, 12, 0.01, 0.5, 3, 2, 1];
+  const widgets = restoreByPosition(names, saved, REFINE_TYPES);
+  widgets.find((widget) => widget.name === "edge_refine").options = { values: ["off", "guided filter", "matting"] };
+  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_RefineMask")), []);
+  assert.deepEqual(REFINE_LATER.map((name) => widgets.find((widget) => widget.name === name).value), [0.5, 3, 2, 1]);
 });
 
 test("Stitch Inpaint saved before Seam still opens classic", () => {
   const names = widgetNames("AUSBOSS_NODES_StitchInpaint", ["stitcher", "inpainted"]);
-  const types = { fix_edge_halo: "toggle", seam: "combo", paste_onto: "combo", follow_changes: "toggle" };
+  const types = { fix_edge_halo: "toggle", seam: "combo", paste_onto: "combo", follow_changes: "toggle", seamless_edges: "toggle" };
   const choices = (list) => {
     list.find((widget) => widget.name === "seam").options = { values: ["classic", "blend in"] };
     list.find((widget) => widget.name === "paste_onto").options = { values: ["crop", "original"] };
   };
   const widgets = restoreByPosition(names, [false, 0.5, ""], types);
   choices(widgets);
-  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_StitchInpaint")), ["seam", "paste_onto", "follow_changes"]);
-  assert.deepEqual(widgets.map((widget) => widget.value), [false, 0.5, "classic", "crop", false, undefined]);
+  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_StitchInpaint")), ["seam", "paste_onto", "follow_changes", "seamless_edges"]);
+  assert.deepEqual(widgets.map((widget) => widget.value), [false, 0.5, "classic", "crop", false, false, undefined]);
   // Saved with Seam: its choice stays, and the card's empty value is crop.
   const seamed = restoreByPosition(names, [false, 0.5, "blend in", ""], types);
   choices(seamed);
-  assert.deepEqual(resetUnknownValues(seamed, cardFallbacks("AUSBOSS_NODES_StitchInpaint")), ["paste_onto", "follow_changes"]);
+  assert.deepEqual(resetUnknownValues(seamed, cardFallbacks("AUSBOSS_NODES_StitchInpaint")), ["paste_onto", "follow_changes", "seamless_edges"]);
   assert.equal(seamed.find((widget) => widget.name === "seam").value, "blend in");
   assert.equal(seamed.find((widget) => widget.name === "paste_onto").value, "crop");
   // Saved with Paste onto, before Follow changes: the card's empty value
   // lands in Follow changes, which opens off.
   const pasted = restoreByPosition(names, [false, 0.5, "blend in", "original", ""], types);
   choices(pasted);
-  assert.deepEqual(resetUnknownValues(pasted, cardFallbacks("AUSBOSS_NODES_StitchInpaint")), ["follow_changes"]);
+  assert.deepEqual(resetUnknownValues(pasted, cardFallbacks("AUSBOSS_NODES_StitchInpaint")), ["follow_changes", "seamless_edges"]);
   assert.equal(pasted.find((widget) => widget.name === "follow_changes").value, false);
+  // Saved with Follow changes, before Seamless edges: it opens off.
+  const followed = restoreByPosition(names, [false, 0.5, "blend in", "original", true, ""], types);
+  choices(followed);
+  assert.deepEqual(resetUnknownValues(followed, cardFallbacks("AUSBOSS_NODES_StitchInpaint")), ["seamless_edges"]);
+  assert.equal(followed.find((widget) => widget.name === "seamless_edges").value, false);
   // A real choice is left alone.
-  const chosen = restoreByPosition(names, [false, 0.5, "blend in", "original", true, ""], types);
+  const chosen = restoreByPosition(names, [false, 0.5, "blend in", "original", true, true, ""], types);
   choices(chosen);
   assert.deepEqual(resetUnknownValues(chosen, cardFallbacks("AUSBOSS_NODES_StitchInpaint")), []);
 });
