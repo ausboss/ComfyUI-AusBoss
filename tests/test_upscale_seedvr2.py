@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from pathlib import Path
 import sys
+import tempfile
+import types
 import unittest
+from unittest.mock import patch
 
 import torch
 
@@ -267,6 +270,83 @@ class SeedVR2Tests(unittest.TestCase):
         finally:
             seedvr2._card_bytes = before
         self.assertEqual(sum(1 for name, _ in CALLS if name == "SeedVR2PostProcessing"), 1)
+
+
+
+
+class OtherPackFileTests(unittest.TestCase):
+    """A SeedVR2 file made for another node pack has no prompt tensors; they are
+    borrowed from a ComfyUI SeedVR2 file, or the error says where to get one."""
+
+    PROMPTS = {"positive_conditioning": torch.full((2, 4), 0.25), "negative_conditioning": torch.full((3, 4), -0.5)}
+
+    def setUp(self):
+        from safetensors.torch import save_file
+
+        self.save_file = save_file
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.pack = sys.modules["nodes"]
+        self.before = getattr(self.pack, "NODE_CLASS_MAPPINGS", None)
+        self.pack.NODE_CLASS_MAPPINGS = fake_mappings()
+        seedvr2.release()
+        getattr(seedvr2, "_borrowed", {}).clear()
+        CALLS.clear()
+        self.loaded: list = []
+
+    def tearDown(self):
+        seedvr2.release()
+        getattr(seedvr2, "_borrowed", {}).clear()
+        if self.before is None:
+            del self.pack.NODE_CLASS_MAPPINGS
+        else:
+            self.pack.NODE_CLASS_MAPPINGS = self.before
+        self.temp.cleanup()
+
+    def file(self, name, prompts):
+        weights = {"blocks.0.weight": torch.ones(2, 2)}
+        if prompts:
+            weights.update(self.PROMPTS)
+        self.save_file(weights, str(self.root / name))
+
+    def run_with(self, filename):
+        from safetensors.torch import load_file
+
+        root = self.root
+        folders = types.SimpleNamespace(
+            get_filename_list=lambda folder: sorted(p.name for p in root.iterdir()) if folder == "diffusion_models" else [],
+            get_full_path=lambda folder, name: str(root / name) if (root / name).exists() else None,
+        )
+        utils = types.SimpleNamespace(load_torch_file=lambda path, return_metadata=False: (load_file(path), None))
+        sd = types.SimpleNamespace(load_diffusion_model_state_dict=lambda weights, model_options={}, metadata=None: self.loaded.append(weights) or "dit")
+        comfy = types.SimpleNamespace(sd=sd, utils=utils)
+        with patch.dict(sys.modules, {"folder_paths": folders, "comfy": comfy, "comfy.sd": sd, "comfy.utils": utils}):
+            return seedvr2.run_seedvr2(torch.rand(1, 32, 32, 3), filename, 64, 64, vae="v.safetensors", seed=0)
+
+    def test_other_pack_file_borrows_the_prompts_from_a_comfy_file(self):
+        self.file("seedvr2_ema_7b_fp16.safetensors", prompts=False)
+        self.file("seedvr2_3b_fp8_e4m3fn.safetensors", prompts=True)
+        self.run_with("seedvr2_ema_7b_fp16.safetensors")
+        self.assertNotIn("UNETLoader", [name for name, _ in CALLS])
+        self.assertEqual(len(self.loaded), 1)
+        weights = self.loaded[0]
+        self.assertIn("blocks.0.weight", weights)
+        for key, value in self.PROMPTS.items():
+            self.assertTrue(torch.equal(weights[key], value), key)
+
+    def test_other_pack_file_alone_says_where_to_get_a_comfy_file(self):
+        self.file("seedvr2_ema_7b_fp16.safetensors", prompts=False)
+        with self.assertRaises(RuntimeError) as caught:
+            self.run_with("seedvr2_ema_7b_fp16.safetensors")
+        self.assertIn("seedvr2_ema_7b_fp16.safetensors", str(caught.exception))
+        self.assertIn("https://huggingface.co/Comfy-Org/SeedVR2", str(caught.exception))
+        self.assertEqual(self.loaded, [])
+
+    def test_comfy_file_loads_through_comfys_own_loader(self):
+        self.file("seedvr2_3b_fp8_e4m3fn.safetensors", prompts=True)
+        self.run_with("seedvr2_3b_fp8_e4m3fn.safetensors")
+        self.assertIn(("UNETLoader", {"unet_name": "seedvr2_3b_fp8_e4m3fn.safetensors", "weight_dtype": "default"}), CALLS)
+        self.assertEqual(self.loaded, [])
 
 
 if __name__ == "__main__":
