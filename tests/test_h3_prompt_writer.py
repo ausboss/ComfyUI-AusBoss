@@ -2162,6 +2162,29 @@ class PromptBugBatchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no line names @1"):
             write_prompt("A dog sits in @2.", seconds=6, jobs={1: "person", 2: "place"})
 
+    def test_a_camera_line_names_a_picture_too(self):
+        jobs = {1: "person", 2: "person"}
+        text = write_prompt("Camera: slow push in on @2\n@1 walks in.", seconds=6, jobs=jobs)
+        self.assertIn("slow push in on <Subject 2>", text)
+        self.assertNotIn("@2", text)
+        report = script_report("Camera: slow push in on @2\n@1 walks in.", 6, jobs)
+        self.assertEqual(report["warning"], "")
+
+    def test_a_camera_line_in_one_shot_of_two_is_labelled(self):
+        jobs = {1: "person", 2: "person"}
+        text = write_prompt("@1 walks in.\ncamera: slow pan to @2\n\n@2 waves.", seconds=8, jobs=jobs)
+        self.assertIn("slow pan to <Subject 2>", text)
+        self.assertNotIn("@2", text)
+
+    def test_an_at_number_stuck_to_a_word_says_so(self):
+        jobs = {1: "person", 2: "thing"}
+        for typed in ("@1 holds @2s bag.", "@1 walks, @2woman follows."):
+            with self.subTest(typed=typed):
+                with self.assertRaisesRegex(ValueError, "Put a space after @2"):
+                    write_prompt(typed, seconds=6, jobs=jobs)
+                self.assertIn("Put a space after @2", script_report(typed, 6, jobs)["warning"])
+        self.assertNotIn("@2", write_prompt("@1 holds @2's bag.", seconds=6, jobs=jobs))
+
     def test_a_swap_with_a_thing_or_place_gets_its_own_advice(self):
         with self.assertRaisesRegex(ValueError, "He holds @1"):
             write_prompt("He holds @1.", seconds=6, jobs={1: "thing"}, video="swap the person")

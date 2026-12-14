@@ -591,6 +591,10 @@ class Cast:
                 # The only person picture is who "He" or "She" means.
                 if picture.job in (PERSON, SHEET) and len(self.of(PERSON, SHEET)) == 1 and HE_SHE.search(text):
                     continue
+                stuck = re.search(rf"@{picture.slot}[^\W\d]\w*", text)
+                if stuck:  # "@2s bag" or "@2woman" reads as one word, not as Picture 2.
+                    return (f'"{stuck.group()}" reads as one word, so it doesn\'t name Picture {picture.slot}. '
+                            f"Put a space after @{picture.slot}, or write @{picture.slot}'s.")
                 hint = f' Type who wears it, like "He wears @{picture.slot}."' if picture.job == OUTFIT else ""
                 return f"Picture {picture.slot} is on, but no line names @{picture.slot}.{hint}"
         return ""
