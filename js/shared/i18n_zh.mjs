@@ -23,6 +23,7 @@ export const ZH = {
   "Expand": "扩张", "Fill holes": "填补孔洞", "Max hole size": "最大孔洞", "Clear specks": "去除杂点", "Close gaps": "闭合缝隙", "Grow in time": "跨帧扩张", "Smooth in time": "跨帧平滑", "Smooth": "平滑", "Black point": "黑场", "White point": "白场",
   "Detail range": "细节范围", "Fix threshold": "修正阈值",
   "Upscaler": "放大器", "Creativity": "创造力", "Colour fix": "颜色校正", "Video": "视频",
+  "Short edge": "短边",
   "From": "来源", "Folder": "文件夹", "Subfolders": "子文件夹", "Order": "排序", "Run": "运行", "Picture": "图片",
   "After a run": "运行之后", "At the end": "到末尾时", "Soften": "柔化", "Fine edges": "精细边缘", "Fill small holes": "填补小孔",
   "Invert": "反转", "If nothing": "没选中时", "New picture": "换新图时", "Free VRAM": "释放显存", "Canvas": "画布",

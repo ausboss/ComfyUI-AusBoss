@@ -391,6 +391,35 @@
       ]
     ]
   },
+  "AUSBOSS_NODES_H3UpscaleLatent": {
+    "required": [
+      "latent",
+      "upscale_model",
+      "short_edge"
+    ],
+    "optional": [
+      "audio",
+      "audio_vae"
+    ],
+    "outputs": [
+      [
+        "LATENT",
+        "latent"
+      ],
+      [
+        "INT",
+        "width"
+      ],
+      [
+        "INT",
+        "height"
+      ],
+      [
+        "INT",
+        "frames"
+      ]
+    ]
+  },
   "AUSBOSS_NODES_ImageCropRotatePad": {
     "required": [
       "image",
@@ -1217,7 +1246,9 @@
       "format",
       "pingpong",
       "save_metadata",
-      "step_preview"
+      "step_preview",
+      "first_piece",
+      "last_piece"
     ],
     "outputs": [
       [

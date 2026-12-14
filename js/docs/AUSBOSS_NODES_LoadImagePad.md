@@ -4,7 +4,7 @@ Loads an image and builds an outpaint canvas around it in one node. The
 canvas drawn on the node is the control: **drag any edge of the dashed
 final rect** to grow that side's padding — the whole edge is the handle,
 and corners grab the nearer edge. The second output is a mask covering
-exactly the padding, ready for an inpainter.
+the padding, ready for an inpainter.
 
 The widget card holds Source and Upload, Fill, Color or Backdrop, Feather,
 Multiple, and Budget. **Exact padding** opens a separate scrub row
@@ -30,14 +30,35 @@ padding value unchanged.
   canvas is their remote control, so undo, save/load, and the API format all
   see plain INT widgets.
 
+## See-through pictures
+
+A PNG can have see-through parts: a product cutout with no background, a
+photo with see-through round corners, a picture with a hole in it. Load
+Image + Pad treats those parts like the padding. They are filled with the
+**Color**, the mask marks them, the model paints them, and Stitch Inpaint
+keeps what the model painted there. This works with every fill. Before,
+they showed the colour the file stores behind them, usually black, and the
+black stayed in the finished picture.
+
+The **Color** row shows only for the `color` fill. To fill see-through
+parts with another colour under a different fill, pick `color`, set the
+colour, and switch back.
+
+A part counts as see-through when it is less than 90% as solid as the most
+solid pixel of the picture, the same rule Image Crop + Rotate + Pad uses.
+Pictures without such parts come out exactly as before. A picture wired
+into `source_image` has none: core Load Image drops them.
+
 ## Guarantees
 
 - The original pixels land **bit-identical** at their position (resized
   only when a megapixel target is set — and then resized *before* padding,
-  so the mask seam stays one crisp pixel wide).
+  so the mask seam stays one crisp pixel wide). See-through parts take the
+  fill colour.
 - No strip is ever added along edges you did not pad; see **Multiple**.
-- The mask is `1.0` over every padded pixel and `0.0` over the source,
-  ramped only where **feather** says so.
+- The mask is `1.0` over every padded pixel and every see-through pixel,
+  and `0.0` over the rest of the source, ramped only where **feather** says
+  so.
 
 ## Controls
 
@@ -51,7 +72,8 @@ padding value unchanged.
 - **Fill** / **Color** / **Backdrop** (`mode` / `fill_color` /
   `backdrop_blur`): Five fills — `color`, `edge`, `edge pixel`,
   `pillarbox blur`, `mirror`. **Color** shows for `color`, **Backdrop** for
-  `pillarbox blur`. `mirror` reflects the picture outward at every edge (the
+  `pillarbox blur`. With every fill, **Color** also fills see-through parts
+  of the picture. `mirror` reflects the picture outward at every edge (the
   edge pixel included, and on past the picture's own size), so the padding
   reads as more of the scene: the margin to give an edit model room to
   drift, with the stitcher wired into **Realign to Source 🆎**. On Qwen
@@ -77,17 +99,19 @@ padding value unchanged.
 ## Outputs
 
 - **image**: The padded canvas.
-- **mask**: The outpaint mask (white = padding, feathered per `feather`).
+- **mask**: The outpaint mask (white = padding and see-through parts,
+  feathered per `feather`).
 - **width / height**: The final canvas size — the badge's numbers as INTs,
   for wiring into latent nodes.
 - **stitcher**: Hand to **Stitch Inpaint 🆎** with the sampled result to
-  keep only the new padding and restore the original pixels bit-identically
-  — whatever the sampler did inside the source area is discarded. It also
+  keep only the new area (padding and see-through parts) and restore the
+  rest of the picture bit-identically — whatever the sampler did there is
+  discarded. It also
   records where the source sits on the canvas, which **Krea 2 Outpaint
   Model Patch 🆎** reads to place the reference and **Realign to Source 🆎**
   reads to return just the picture's area of an edit made on the padded
   canvas.
-- **reference**: The source alone, no padding, fitted to a small multiple
-  of 16 — the reference image for **Krea 2 Encode 🆎** and other
+- **reference**: The source alone, no padding (see-through parts in the
+  fill colour), fitted to a small multiple of 16 — the reference image for **Krea 2 Encode 🆎** and other
   reference conditioning. It is built on every run; leave it unconnected
   when nothing needs it.

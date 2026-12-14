@@ -48,10 +48,31 @@ def gradient(height, width):
 
 class TileTests(unittest.TestCase):
     def test_positions(self):
-        self.assertEqual(ksr.tile_positions(300, 512, 384), [0])
-        self.assertEqual(ksr.tile_positions(512, 512, 384), [0])
-        self.assertEqual(ksr.tile_positions(1000, 512, 384), [0, 384, 488])
-        self.assertEqual(ksr.tile_positions(1280, 512, 384), [0, 384, 768])
+        self.assertEqual(ksr.tile_positions(300, 512, 64), [0])
+        self.assertEqual(ksr.tile_positions(512, 512, 64), [0])
+        self.assertEqual(ksr.tile_positions(960, 512, 64), [0, 448])
+        self.assertEqual(ksr.tile_positions(1000, 512, 64), [0, 244, 488])
+        self.assertEqual(ksr.tile_positions(1280, 512, 64), [0, 384, 768])
+
+    def test_positions_cover_the_side_with_the_fewest_tiles(self):
+        for length in (513, 700, 1024, 1080, 1728, 1920, 2160, 3456, 3840, 5000):
+            for tile, overlap in ((1024, 128), (512, 64), (256, 32)):
+                starts = ksr.tile_positions(length, tile, overlap)
+                if length <= tile:
+                    self.assertEqual(starts, [0])
+                    continue
+                self.assertEqual(starts[0], 0)
+                self.assertEqual(starts[-1] + tile, length, (length, tile))
+                for a, b in zip(starts, starts[1:]):
+                    self.assertGreaterEqual(a + tile - b, overlap, (length, tile, starts))
+                # One tile fewer could not cover the side with that much shared.
+                fewer = len(starts) - 1
+                self.assertLess(fewer * tile - (fewer - 1) * overlap, length, (length, tile, starts))
+
+    def test_a_4k_frame_takes_eight_tiles(self):
+        seen = []
+        ksr.upscale_tiles(torch.zeros((1, 960, 1728, 3)), 2, lambda tile: seen.append(1) or tile)
+        self.assertEqual(len(seen), 8)
 
     def test_window_edges(self):
         middle = ksr.hann_window(8, first=False, last=False)
