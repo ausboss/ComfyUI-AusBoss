@@ -177,6 +177,7 @@ class Reader:
         self.bare = []  # Lines that only name someone, for line-order matching.
         self.running = None  # The picture whose looks the sentence just read described, so the next may go on.
         self.cleaned = ""  # The sentence just read, without its keep-the-clothes words.
+        self.spans = []  # Where each leftover of a sentence with an @ sits in it: (start, end, the @ it follows).
 
     # ---- the parts of one sentence
 
@@ -309,6 +310,7 @@ class Reader:
             spoken = False
         text = KEEP_CLOTHES.sub("", text).strip()
         self.cleaned = text.strip(" ,;")
+        self.text, self.spans = text, []
         if not text.strip(" .!?"):
             return []
         line = LOOKS_LINE.match(text.rstrip(" .!?"))
@@ -334,12 +336,34 @@ class Reader:
             verb_before = verb_before or bool(ASKS.match(left.strip()) or re.search(r"\breplaces?\b|\bswap\b", left + text[token.end() : end], re.I))
             if not used_left:
                 leftover.append(left)
+                self.spans.append((start, token.start(), None))
             right = text[token.end() : end]
             rest = self.right_of(slot, right, verb_before, first=not left.strip())
             if rest.strip(" ,.;:!?"):
-                leftover.append(f"@{slot}{rest}" if rest == right and not left.strip() else rest)
+                whole = rest == right and not left.strip()
+                leftover.append(f"@{slot}{rest}" if whole else rest)
+                self.spans.append((token.start(), end, None) if whole else (end - len(rest), end, slot))
             start = end
         return [] if spoken else leftover
+
+    def left_over(self, kept):
+        """The words of a sentence with an @ that the reading did not place, as one stretch of the sentence: from the
+        first such word to the last, with any @ in between and the @ right after it. The swap itself, already read,
+        is not repeated. A stretch that goes on from an @ gets that @ as its subject: "@1, wearing @3 and holding @4"
+        keeps "@1 is wearing @3 and holding @4"."""
+        spans = [self.spans[index] for index in kept]
+        start, _, slot = min(spans, key=lambda span: span[0])
+        end = max(span[1] for span in spans)
+        after = re.match(r"\s*@[1-4]\b", self.text[end:])
+        words = self.text[start : end + (after.end() if after else 0)]
+        lead = re.match(r"^[\s,;:)]*(?:(?P<joined>and|then|but)\s+)*", words, re.I)
+        words = words[lead.end() :].strip().rstrip(" .!?")
+        first = words.split(" ", 1)[0].lower()
+        if slot and first.endswith("ing") and first not in ("everything", "nothing", "something"):
+            words = f"@{slot} is {words}"
+        elif slot and lead.group("joined") and first.endswith("s") and not first.startswith("@"):
+            words = f"@{slot} {words}"  # "@1 replaces the man and then dances": the dancing is @1's.
+        return words
 
     @staticmethod
     def asks(left):
@@ -388,15 +412,16 @@ class Reader:
         self.name_aliases(text)
         text = self.with_names_as_pictures(text)
         for piece in sentences(text):
-            placed = True
-            for words in self.sentence(piece):
+            kept = []
+            for index, words in enumerate(self.sentence(piece)):
                 for part in BOUNDARY.split(words):
                     part = tidy(part)
                     if part and not FILLER.match(part) and re.search(r"[A-Za-z]{3,}", part):
                         self.read.unused.append(part)
-                        placed = False
-            if not placed:
-                self.read.carried.append(self.cleaned.rstrip(" .!?"))
+                        if index not in kept:
+                            kept.append(index)
+            if kept:
+                self.read.carried.append(self.left_over(kept) if self.spans else self.cleaned.rstrip(" .!?"))
         missing = [slot for slot in self.swappers if slot not in self.read.goes]
         if self.bare and len(self.bare) == len(missing) or (self.bare and len(missing) == 1):
             for slot, who in zip(missing, self.bare):

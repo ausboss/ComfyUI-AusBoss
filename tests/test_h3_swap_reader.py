@@ -313,6 +313,29 @@ class NothingTypedIsLostTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Remove"):
             self.prompt("Replace the man with @1. @1 looks like a tall woman. Keep the clip's clothes.")
 
+    def test_a_swap_that_was_read_is_never_repeated_as_typed(self):
+        # The outfit is already worn in its own sentence, so nothing of the line is said again.
+        shot = self.prompt("Replace the woman with @1 wearing @2", {1: "person", 2: "outfit"})["detailed_description"]
+        self.assertNotIn("Replace the woman", shot)
+        self.assertNotIn("is wearing", shot)
+        self.assertEqual(shot.count("<Subject 2> wears <Subject 3>."), 1)
+        # Only the words the reading left over go on, with the new person as their subject.
+        script = ("Replace the young man in the Burger King uniform with @1, wearing @3 on his shirt and holding @4.\n"
+                  "@1 looks like a man with short curly dark hair and dark-rimmed glasses.")
+        shot = self.prompt(script, {1: "person", 2: "place", 3: "outfit", 4: "thing"})["detailed_description"]
+        self.assertNotIn("Replace the young man", shot)
+        self.assertIn("<Subject 2> is wearing <Subject 4> on his shirt and holding <Subject 5>.", shot)
+        # An ask after the swap goes on without the swap words.
+        shot = self.prompt("swap the guy on the left for @1, make it cinematic and high quality")["detailed_description"]
+        self.assertNotIn("swap the guy", shot.lower())
+        self.assertIn(" Make it cinematic and high quality.", shot)
+
+    def test_what_follows_an_at_gets_it_as_the_subject(self):
+        self.assertEqual(read_swap("@1 replaces the man and then dances wildly", ONE).carried, ["@1 dances wildly"])
+        self.assertEqual(read_swap("replace the man with @1 and she dances", ONE).carried, ["she dances"])
+        self.assertEqual(read_swap("@1 replaces the man, and the camera zooms in", ONE).carried, ["the camera zooms in"])
+        self.assertEqual(read_swap("The sign behind @1 stays the same", ONE).carried, ["The sign behind @1 stays the same"])
+
     def test_words_that_cannot_be_used_are_still_listed(self):
         script = "Replace the man with @1\n@1 looks like a tall woman\n@1 is a man in a hat"
         parts = self.prompt(script)
