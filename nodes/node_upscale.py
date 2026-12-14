@@ -220,8 +220,17 @@ class AusBossUpscale:
             raise RuntimeError(f"Upscale: {method.prefix} is not available in this version.")
         if settings.get("video"):
             return rgb(method.run(rgb(image), filename, height, width, **settings))
-        pictures = [method.run(rgb(image[i:i + 1]), filename, height, width, **settings) for i in range(image.shape[0])]
-        return torch.cat([rgb(picture) for picture in pictures], dim=0)
+        # A clip goes one frame at a time into a batch made once, so its
+        # frames are never held twice (a list, then its joined copy).
+        out = None
+        for i in range(image.shape[0]):
+            picture = rgb(method.run(rgb(image[i:i + 1]), filename, height, width, **settings))
+            if out is None:
+                if image.shape[0] == 1:
+                    return picture
+                out = torch.empty((image.shape[0], *picture.shape[1:]), dtype=picture.dtype, device=picture.device)
+            out[i] = picture[0]
+        return out
 
     @classmethod
     def _runs_file(cls, choice: str):

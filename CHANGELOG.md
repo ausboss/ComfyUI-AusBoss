@@ -4,6 +4,19 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **New node: H3 Upscale Latent 🆎 makes a MiniMax H3 clip larger for a second
+  pass.** The second pass adds detail at the bigger size. Wire in the clip's
+  sound and the second pass keeps it as it is. It uses the MiniMax H3 latent
+  upscaler file. The ? page says where to get it.
+- **Save Video 🆎 can save a long clip one piece at a time.** A long clip at
+  a large size does not fit in memory whole. When a loop makes it in pieces,
+  wire Start Loop's is_first and is_last to the new **first_piece** and
+  **last_piece** inputs. Each piece is written as it arrives, the sound is
+  added at the end, and you get one file. With the two inputs left unwired
+  the node saves as before.
+- **Upscale 🆎: Kandinsky SR covers a picture with fewer tiles.** A
+  3456 x 1920 frame takes 8 tiles where it took 15, about half the time. A
+  clip's frames are also held in memory once instead of twice.
 - **Mask by Touch shows what you picked in every browser.** Browsers that
   block pages from reading pictures (Brave and other privacy browsers) left
   its face saying "nothing picked" with nothing lit up, although the run

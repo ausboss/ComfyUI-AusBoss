@@ -45,13 +45,21 @@ def gradient_batch(count: int, height: int, width: int) -> torch.Tensor:
 WIDGET_TYPES = {"INT", "FLOAT", "STRING", "BOOLEAN"}
 
 
+def _is_widget(definition) -> bool:
+    """A choice list or a plain value type draws a widget, unless it is
+    marked forceInput: then it is a socket only and saves no value."""
+    if len(definition) > 1 and definition[1].get("forceInput"):
+        return False
+    return not isinstance(definition[0], str) or definition[0] in WIDGET_TYPES
+
+
 def definition_sockets(spec: dict) -> list[tuple[str, str]]:
     """(name, type) per socket, in the order the frontend numbers them."""
     return [
         (name, definition[0])
         for group in ("required", "optional")
         for name, definition in spec.get(group, {}).items()
-        if isinstance(definition[0], str) and definition[0] not in WIDGET_TYPES
+        if not _is_widget(definition)
     ]
 
 
@@ -68,7 +76,7 @@ def definition_widgets(spec: dict) -> list[tuple[str, str, dict]]:
          definition[1] if len(definition) > 1 else {})
         for group in ("required", "optional")
         for name, definition in spec.get(group, {}).items()
-        if not isinstance(definition[0], str) or definition[0] in WIDGET_TYPES
+        if _is_widget(definition)
     ]
 
 
@@ -739,7 +747,7 @@ class CoreVideoInputTests(unittest.TestCase):
         # group rather than sitting in required — the slot order must not move.
         spec = node_save_video.AusBossSaveVideo.INPUT_TYPES()
         sockets = [name for name, _type in definition_sockets(spec)]
-        self.assertEqual(sockets, ["frames", "audio", "video"])
+        self.assertEqual(sockets, ["frames", "audio", "video", "first_piece", "last_piece"])
         self.assertEqual(spec["optional"]["frames"][0], "IMAGE")
         self.assertEqual(spec["optional"]["video"][0], "VIDEO")
         self.assertEqual(list(spec["required"]), ["fps", "filename_prefix", "crf"])
@@ -859,7 +867,10 @@ class LegacyWorkflowTests(unittest.TestCase):
         saved = [(slot["name"], slot["type"]) for slot in self.saved_sockets]
         self.assertEqual(saved, [("frames", "IMAGE"), ("audio", "AUDIO")])
         self.assertEqual(sockets[: len(saved)], saved)
-        self.assertEqual(sockets[len(saved) :], [("video", "VIDEO")])
+        self.assertEqual(
+            sockets[len(saved) :],
+            [("video", "VIDEO"), ("first_piece", "BOOLEAN"), ("last_piece", "BOOLEAN")],
+        )
         # The old file predates the video socket entirely.
         self.assertNotIn("video", [slot["name"] for slot in self.saved["inputs"]])
 

@@ -29,6 +29,7 @@ NODE_MODULES = [
     "node_follow_video_latent",
     "node_free_memory",
     "node_h3_prompt_writer",
+    "node_h3_upscale_latent",
     "node_image_crop_rotate_pad",
     "node_image_folder",
     "node_image_resize",
