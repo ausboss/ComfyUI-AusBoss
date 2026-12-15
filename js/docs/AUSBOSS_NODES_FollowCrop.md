@@ -46,8 +46,13 @@ the rest exactly as it is.
 A tracker that loses a face in a fast camera move often never finds it
 again. Run the tracker a second time on the video played backwards and
 wire that mask, still in backwards order, into **mask_backwards**. The node
-joins the two, drops a mask that is much smaller than usual (a wrong hit
-in a blurred frame) and fills holes of up to three frames.
+joins the two and fills holes of up to three frames.
+
+When a second search is wired, a piece of the mask is ignored when it is
+under a third of the size the mask usually has in the two seconds around
+it: that is a wrong hit in a blurred frame. Something that slowly gets
+smaller, such as a person walking away, is kept. Without a second search
+your mask is used exactly as it is.
 
 ## What it does not do
 
@@ -66,5 +71,7 @@ in a blurred frame) and fills holes of up to three frames.
 - The centre is steadied as much as it can be while the mask stays well
   inside the square.
 - Specks under 2% of the biggest marked area are ignored.
+- When the square is shrunk to fit the crop, the mask is widened a little
+  first so thin parts (a finger, a strand of hair) are not lost.
 - Where the square hangs over the edge of the picture, the crop is filled
   by mirroring. Follow Paste never pastes those pixels.

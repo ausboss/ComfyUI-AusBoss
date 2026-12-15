@@ -46,6 +46,8 @@ colours.
 - The pasted area is the mask grown a little (10% of its size, or the
   Outline of Follow Crop plus 4%) with a soft edge. The soft edge reaches a
   few pixels into a `leave_alone` area at under half strength.
+- With little **Room** on Follow Crop the pasted area can reach the edge
+  of the square; it fades out there instead of ending in a line.
 - Pixels the paste does not reach are bit-identical to your clip.
 - Tone match works on lightness and colour separately and is steadied over
   time, so the correction does not flicker.

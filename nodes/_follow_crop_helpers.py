@@ -35,6 +35,8 @@ _SPECK_SHARE = 0.02  # Islands under this share of the frame's biggest island ar
 _HOLD_FRAMES = 20  # The square keeps the largest size of this many frames each way.
 _STEADY = (6, 4, 2, 1, 0)  # How hard the centre is steadied, strongest first.
 _SMEAR_STEPS = (0.01, 0.02, 0.03, 0.045, 0.06, 0.08)
+_ROUND_REACH = 24  # Round growth past this many pixels runs on a smaller copy.
+_NEAR_FRAMES = 48  # A mask's usual size is read from this many frames each way.
 
 
 @dataclass
@@ -46,6 +48,7 @@ class FollowTrack:
     centers: torch.Tensor  # (N, 2) the square's centre, x then y.
     faces: torch.Tensor  # (N,) the larger side of the mask's box.
     seen: torch.Tensor  # (N,) bool: the mask was found in this frame.
+    boxes: torch.Tensor  # (N, 4) the mask's box: centre x, centre y, width, height.
     steadiness: int  # The steadying that was used for the centre.
 
 
@@ -89,6 +92,12 @@ def _grow_round(mask: torch.Tensor, radius: int) -> torch.Tensor:
     if radius <= 2:
         return grow_shrink_mask(mask.unsqueeze(0), radius)[0]
     height, width = mask.shape
+    if radius > _ROUND_REACH:  # A large reach is grown on a smaller copy: the soft edge that follows hides the steps.
+        factor = int(math.ceil(radius / _ROUND_REACH))
+        small = functional.max_pool2d(mask[None, None], factor, ceil_mode=True)[0, 0]
+        small = _grow_round(small, int(math.ceil(radius / factor)))
+        back = functional.interpolate(small[None, None], scale_factor=factor, mode="nearest")[0, 0][:height, :width]
+        return torch.maximum(mask, back)
     rows = torch.nonzero(mask.amax(1) > 0).flatten()
     cols = torch.nonzero(mask.amax(0) > 0).flatten()
     top, bottom = max(0, int(rows[0]) - radius), min(height, int(rows[-1]) + 1 + radius)
@@ -141,9 +150,10 @@ def join_masks(forward: torch.Tensor, backward: torch.Tensor | None = None, min_
     A tracker that loses what it follows in a fast camera move never picks it
     up again, so the clip is searched a second time played backwards;
     ``backward`` is that result, still in backwards order. A frame's mask
-    counts only when it is not much smaller than usual (a wrong hit in a
-    blurred frame), and a hole of up to ``max_gap`` frames is filled from
-    the frames on both sides of it.
+    piece counts only when it is not much smaller than the mask usually is
+    in the two seconds around it (under ``min_share`` of that area: a wrong
+    hit in a blurred frame), and a hole of up to ``max_gap`` frames is filled
+    from the frames on both sides of it.
     """
     passes = [_hard(forward)]
     if backward is not None:
@@ -154,13 +164,25 @@ def join_masks(forward: torch.Tensor, backward: torch.Tensor | None = None, min_
                 f"{backward.shape[2]}x{backward.shape[1]}."
             )
         passes.append(_hard(backward).flip(0))
-    areas = [one.flatten(1).sum(1) for one in passes]
-    counted = torch.cat([area[area > 50] for area in areas])
-    usual = float(counted.float().median()) if counted.numel() else 0.0
+    count = passes[0].shape[0]
+    # Every separate piece is judged by its own size: a tracker that lost its
+    # subject marks hands and background bits, each small, that together
+    # would pass for a face.
+    sizes = []
+    for one in passes:
+        per_frame = []
+        for index in range(count):
+            raise_if_interrupted()
+            per_frame.append(_island_areas(one[index]) if bool(one[index].any()) else torch.zeros_like(one[index], dtype=torch.long))
+        sizes.append(per_frame)
+    largest = torch.tensor([[float(frame.max()) for frame in per_frame] for per_frame in sizes])
     joined = torch.zeros_like(passes[0])
-    for one, area in zip(passes, areas):
-        good = area > min_share * usual
-        joined[good] |= one[good]
+    for index in range(count):  # The usual size near this frame, so something that slowly gets smaller is kept.
+        near = largest[:, max(0, index - _NEAR_FRAMES) : index + _NEAR_FRAMES + 1]
+        near = near[near > 50]
+        usual = float(near.median()) if near.numel() else 0.0
+        for per_frame in sizes:
+            joined[index] |= per_frame[index] > min_share * usual
     have = joined.flatten(1).any(1).tolist()
     count, index = len(have), 0
     while index < count:
@@ -202,7 +224,7 @@ def mask_boxes(mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         boxes[index] = [(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0 + 1, y1 - y0 + 1]
     seen = ~np.isnan(boxes[:, 0])
     if not seen.any():
-        raise ValueError("The mask is empty in every frame: nothing to follow.")
+        raise ValueError("The mask is empty in every frame (nothing in it is at least half white): nothing to follow.")
     frames = np.arange(count)
     for column in range(4):
         boxes[:, column] = np.interp(frames, frames[seen], boxes[seen, column])
@@ -234,6 +256,7 @@ def plan_track(mask: torch.Tensor, size: int = 768, room: float = 2.2, max_up: f
         centers=torch.from_numpy(np.stack([cx, cy], 1)).float(),
         faces=torch.from_numpy(big).float(),
         seen=seen,
+        boxes=boxes,
         steadiness=int(steadiness),
     )
 
@@ -276,8 +299,12 @@ def crop_masks(mask: torch.Tensor, track: FollowTrack) -> torch.Tensor:
     out = torch.empty((mask.shape[0], track.size, track.size), dtype=torch.float32, device=mask.device)
     for index in range(mask.shape[0]):
         raise_if_interrupted()
-        xs, ys, _ = _crop_positions(track, index, mask.device)
-        out[index] = (_sample(mask[index][None].float(), xs, ys, "bilinear", "zeros")[0] > 0.5).float()
+        xs, ys, scale = _crop_positions(track, index, mask.device)
+        plane = mask[index][None].float()
+        if scale >= 1.5:  # Shrinking: widen the mask first, or a thin part (a finger, a strand) falls between samples.
+            reach = int(round(scale)) // 2
+            plane = functional.max_pool2d(plane[None], 2 * reach + 1, stride=1, padding=reach)[0]
+        out[index] = (_sample(plane, xs, ys, "bilinear", "zeros")[0] > 0.5).float()
     return out
 
 
@@ -359,6 +386,34 @@ def _detail(rgb: torch.Tensor, where: torch.Tensor) -> float:
     return float(edges[where].mean())
 
 
+def _fade_at_square_edge(weight: torch.Tensor, rect, height: int, width: int, reach: int) -> torch.Tensor:
+    """The paste weight brought to zero at the square's own edges.
+
+    With little room the grown mask can reach the square's edge, and the
+    redraw ends there: without this the paste would stop in a hard line. An
+    edge that is the picture's own edge is left alone.
+    """
+    top, left, bottom, right = rect
+    rows, cols = weight.shape
+    for at_edge, size, dim, from_start in (
+        (top > 0, rows, 0, True),
+        (bottom < height, rows, 0, False),
+        (left > 0, cols, 1, True),
+        (right < width, cols, 1, False),
+    ):
+        steps = min(reach, size)
+        if not at_edge or steps < 1:
+            continue
+        ramp = torch.ones(size, dtype=weight.dtype, device=weight.device)
+        fade = torch.arange(steps, dtype=weight.dtype, device=weight.device) / steps
+        if from_start:
+            ramp[:steps] = fade
+        else:
+            ramp[size - steps :] = fade.flip(0)
+        weight = weight * (ramp.view(-1, 1) if dim == 0 else ramp.view(1, -1))
+    return weight
+
+
 def _tone(lab: torch.Tensor, where: torch.Tensor) -> torch.Tensor:
     values = lab[where]
     return torch.cat([values.mean(0), values.std(0) + 1e-3])
@@ -391,7 +446,7 @@ def paste_back(
         raise_if_interrupted()
         if not bool(track.seen[index]):
             continue
-        patch, (top, left, bottom, right) = lay_back(redrawn[index][..., :3], track, index, height, width)
+        patch, (top, left, bottom, right) = lay_back(redrawn[index][..., :3].to(frames.device), track, index, height, width)
         if patch.numel() == 0:
             continue
         face = float(track.faces[index])
@@ -399,7 +454,9 @@ def paste_back(
         if leave_alone is not None:
             spare = leave_alone[index if leave_alone.shape[0] > 1 else 0]
             area = torch.where(spare > 0.5, torch.zeros_like(area), area)
-        weight = blur_mask(area[top:bottom, left:right][None].contiguous(), max(1.0, face * 0.035))[0]
+        soft = max(1.0, face * 0.035)
+        weight = blur_mask(area[top:bottom, left:right][None].contiguous(), soft)[0]
+        weight = _fade_at_square_edge(weight, (top, left, bottom, right), height, width, int(math.ceil(soft * 3.0)))
         if not bool((weight > 0).any()):
             continue
         strong = weight > 0.5
@@ -431,7 +488,7 @@ def paste_back(
         ])
         new_detail = np.array([_detail(work[i]["new"], work[i]["strong"]) for i in toned])
         clip_top, new_top = max(1e-9, np.percentile(clip_detail, 90)), max(1e-9, np.percentile(new_detail, 90))
-        boxes, _ = mask_boxes(mask)
+        boxes = track.boxes
         step = torch.linalg.norm(boxes[1:, :2] - boxes[:-1, :2], dim=1).numpy() if count > 1 else np.zeros(0)
         step = np.concatenate([step[:1], step]) if len(step) else np.zeros(count)
         after = np.concatenate([step[1:], step[-1:]])

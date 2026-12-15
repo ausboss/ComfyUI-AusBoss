@@ -14,6 +14,8 @@ if "nodes" in sys.modules and not hasattr(sys.modules["nodes"], "__path__"):
 
 from nodes._follow_crop_helpers import (  # noqa: E402
     TONE_WARN,
+    FollowTrack,
+    _grow_round,
     crop_masks,
     cut_crop,
     hide_area,
@@ -85,6 +87,24 @@ class JoinMasksTests(unittest.TestCase):
         forward[5, 2:5, 2:5] = 1.0
         joined = join_masks(forward)
         self.assertFalse(bool(joined[5, 2:5, 2:5].any()))
+
+    def test_join_keeps_something_that_slowly_gets_smaller(self):
+        forward = torch.zeros(120, 64, 64)
+        for index in range(120):  # A face walking away over 5 s: 48 px wide down to 12 px, a sixteenth of the area.
+            half = round(24 - 18 * index / 119)
+            forward[index, 32 - half : 32 + half, 32 - half : 32 + half] = 1.0
+        joined = join_masks(forward)
+        self.assertTrue(all(bool(joined[i].any()) for i in range(120)))
+
+    def test_join_drops_scattered_pieces_that_together_look_big_enough(self):
+        forward = torch.zeros(60, 64, 64)
+        forward[:, 20:44, 20:44] = 1.0  # 576 px
+        forward[30:34] = 0.0
+        for y, x in ((2, 2), (2, 40), (40, 2), (50, 50)):  # four pieces of 100 px: 400 together, none a face
+            forward[30:34, y : y + 10, x : x + 10] = 1.0
+        joined = join_masks(forward)
+        self.assertFalse(bool(joined[30:34].any()))
+        self.assertTrue(bool(joined[29].any()) and bool(joined[34].any()))
 
     def test_join_refuses_passes_of_different_length(self):
         with self.assertRaisesRegex(ValueError, "10.*12"):
@@ -162,6 +182,31 @@ class CropTests(unittest.TestCase):
         self.assertEqual(tuple(patch.shape[:2]), (bottom - top, right - left))
         self.assertFalse(bool(crop_masks(torch.ones_like(mask), track)[0].all()))
 
+    def test_the_square_lands_on_the_pixels_it_was_cut_from(self):
+        track = FollowTrack(
+            size=64,
+            sides=torch.tensor([46.2]),
+            centers=torch.tensor([[50.0, 40.0]]),
+            faces=torch.tensor([21.0]),
+            seen=torch.tensor([True]),
+            boxes=torch.tensor([[50.0, 40.0, 21.0, 21.0]]),
+            steadiness=0,
+        )
+        patch, rect = lay_back(torch.zeros(64, 64, 3), track, 0, 96, 128)
+        # The square covers clip positions 26.4 to 72.6 across and 16.4 to 62.6 down.
+        self.assertEqual(rect, (17, 27, 63, 73))
+        self.assertEqual(tuple(patch.shape), (46, 46, 3))
+
+    def test_a_thin_mask_survives_a_shrinking_square(self):
+        mask = torch.zeros(4, 400, 400)
+        mask[:, 100:300, 100:300] = 1.0
+        track = plan_track(mask, size=64, room=1.6)
+        self.assertGreater(float(track.sides.min()) / 64, 3.0)
+        line = torch.zeros_like(mask)
+        line[:, 80:320, 199:201] = 1.0  # 2 px wide where one crop pixel spans 5
+        columns = crop_masks(line, track)[0].amax(1)
+        self.assertGreaterEqual(int(columns.sum()), 40)
+
     def test_crop_mask_lines_up_with_the_crop(self):
         _, mask = make_clip(missing=())
         track = plan_track(mask, size=64)
@@ -176,6 +221,17 @@ class CropTests(unittest.TestCase):
         patch, (top, left, bottom, right) = lay_back(crop[10], track, 10, 96, 128)
         soft = _soft(images[10, :, :, 0], 1.0)[top:bottom, left:right]
         self.assertGreaterEqual(psnr(patch[..., 0], soft), 30.0)
+
+
+class GrowTests(unittest.TestCase):
+    def test_a_large_round_growth_is_a_disc(self):
+        mask = torch.zeros(400, 400)
+        mask[200, 200] = 1.0
+        grown = _grow_round(mask, 90)
+        ys, xs = torch.meshgrid(torch.arange(400.0), torch.arange(400.0), indexing="ij")
+        far = ((xs - 200) ** 2 + (ys - 200) ** 2).sqrt()
+        self.assertTrue(bool(grown[far <= 86].all()))  # within a few pixels of a true 90 px disc
+        self.assertFalse(bool(grown[far >= 98].any()))
 
 
 class HideTests(unittest.TestCase):
@@ -216,6 +272,18 @@ class PasteTests(unittest.TestCase):
         self.assertEqual(report["unseen"], 4)
         self.assertEqual(report["pasted"], 44)
         self.assertFalse(report["tone_warning"])
+
+    def test_a_tight_square_ends_in_a_soft_edge(self):
+        images, mask = make_clip(radius=20, start=(60.0, 48.0), end=(66.0, 48.0), missing=())
+        track = plan_track(mask, size=64, room=1.2)
+        crop = cut_crop(images, track)
+        out, alpha, _ = paste_back(images, 1.0 - crop, mask, track, grow=34.0)
+        _, (top, left, bottom, right) = lay_back(crop[5], track, 5, 96, 128)
+        self.assertGreater(float(alpha[5].max()), 0.9)
+        self.assertEqual(float(alpha[5, top, left:right].max()), 0.0)
+        self.assertEqual(float(alpha[5, bottom - 1, left:right].max()), 0.0)
+        self.assertEqual(float(alpha[5, top:bottom, left].max()), 0.0)
+        self.assertLess(float((alpha[5, top + 1 : bottom, left:right] - alpha[5, top : bottom - 1, left:right]).abs().max()), 0.5)
 
     def test_never_over_the_leave_alone_mask(self):
         images, mask, track, crop = self._setup(missing=())

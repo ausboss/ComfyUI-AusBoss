@@ -69,6 +69,8 @@ class FollowCropNodeTests(unittest.TestCase):
         plain = self.crop_node.crop(images, mask, size=64, outline=0.0)[4]
         wide = self.crop_node.crop(images, mask, size=64, outline=30.0)[4]
         self.assertEqual(plain["grow"], 10.0)
+        self.assertEqual(plain["mask"].dtype, torch.bool)
+        self.assertIs(plain["images"], images)
         self.assertEqual(wide["grow"], 34.0)
 
     def test_one_mask_frame_is_used_for_every_frame(self):
@@ -86,6 +88,16 @@ class FollowCropNodeTests(unittest.TestCase):
         _, _, _, _, _, both = self.crop_node.crop(images, forward, size=64, mask_backwards=mask.flip(0))
         self.assertIn("48 of 48 frames", both)
 
+    def test_one_search_is_used_as_it_is(self):
+        images, mask = make_clip(missing=())
+        mask[10] = 0.0
+        mask[10, 40:46, 60:66] = 1.0  # 36 px against about 317: small, but it is what the user marked
+        mask[20] = 0.0
+        _, _, _, _, follow, report = self.crop_node.crop(images, mask, size=64)
+        self.assertTrue(torch.equal(follow["mask"], mask > 0.5))
+        self.assertIn("47 of 48 frames", report)
+        self.assertIn("(21)", report)
+
     def test_wrong_mask_counts_and_sizes_are_plain_errors(self):
         images, mask = make_clip()
         with self.assertRaisesRegex(ValueError, "7.*48"):
@@ -94,6 +106,10 @@ class FollowCropNodeTests(unittest.TestCase):
             self.crop_node.crop(images, torch.ones(48, 48, 64), size=64)
         with self.assertRaisesRegex(ValueError, "empty in every frame"):
             self.crop_node.crop(images, torch.zeros_like(mask), size=64)
+        with self.assertRaisesRegex(ValueError, "nothing in it is at least half white"):
+            self.crop_node.crop(images, mask * 0.4, size=64)
+        with self.assertRaisesRegex(ValueError, "expected colour frames"):
+            self.crop_node.crop(images[..., :1], mask, size=64)
         with self.assertRaisesRegex(ValueError, "Follow Crop"):
             self.paste_node.paste(images, {"not": "a record"})
 

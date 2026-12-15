@@ -19,10 +19,12 @@ from ._mask_helpers import mask_size_mismatch
 def _frames(images, name):
     if not isinstance(images, torch.Tensor) or images.ndim != 4 or images.shape[0] == 0:
         raise ValueError(f"{name} expected the video's frames as an IMAGE batch.")
+    if images.shape[-1] < 3 or not images.dtype.is_floating_point:
+        raise ValueError(f"{name} expected colour frames (an IMAGE batch with red, green and blue).")
     return images
 
 
-def _fit_mask(mask, count, height, width, label):
+def _fit_mask(mask, count, height, width, label, expand=True):
     """A mask as one frame per video frame: a single mask is used for all of them."""
     if isinstance(mask, torch.Tensor) and mask.ndim == 2:
         mask = mask.unsqueeze(0)
@@ -30,14 +32,14 @@ def _fit_mask(mask, count, height, width, label):
         raise ValueError(f"{label} expected a MASK.")
     if tuple(mask.shape[-2:]) != (height, width):
         raise ValueError(mask_size_mismatch(mask, height, width))
-    if mask.shape[0] == 1 and count > 1:
-        mask = mask.expand(count, -1, -1)
-    if mask.shape[0] != count:
+    if mask.shape[0] not in (1, count):
         raise ValueError(
             f"{label} has {mask.shape[0]} frames and the video has {count}. "
             "Give it one frame, or one for every frame of the video."
         )
-    return mask.float().clamp(0.0, 1.0)
+    mask = mask.float().clamp(0.0, 1.0)
+    # One mask for every frame is a view, not a copy per frame.
+    return mask.expand(count, -1, -1) if expand and mask.shape[0] == 1 and count > 1 else mask
 
 
 def _ranges(flags):
@@ -150,13 +152,16 @@ class AusBossFollowCrop:
         mask = _fit_mask(mask, count, height, width, "The mask")
         if mask_backwards is not None:
             mask_backwards = _fit_mask(mask_backwards, count, height, width, "The backwards mask")
-        joined = join_masks(mask, mask_backwards)
+        # One search is used as it is. Only a second search brings the size
+        # check and the hole filling: they exist to sort out what two
+        # searches of a hard clip disagree on.
+        joined = join_masks(mask, mask_backwards) if mask_backwards is not None else (mask >= 0.5).float()
         track = plan_track(joined, size=int(size), room=float(room))
         crop = cut_crop(images, track)
         hidden, redraw, keep = hide_area(crop, crop_masks(joined, track), track, float(outline))
         follow = {
             "images": images,
-            "mask": joined,
+            "mask": joined > 0.5,  # Kept as on/off: a quarter of the memory.
             "track": track,
             "grow": max(10.0, float(outline) + 4.0),
         }
@@ -240,7 +245,7 @@ class AusBossFollowPaste:
         frames, mask, track = follow["images"], follow["mask"], follow["track"]
         count, height, width = (int(side) for side in frames.shape[:3])
         if leave_alone is not None:
-            leave_alone = _fit_mask(leave_alone, count, height, width, "The leave-alone mask")
+            leave_alone = _fit_mask(leave_alone, count, height, width, "The leave-alone mask", expand=False)
         out, paste_mask, facts = paste_back(
             frames,
             redrawn,
