@@ -8,6 +8,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
   out of a video that stays on whatever your mask marks, such as a face, so
   a model can redraw it large. Follow Paste puts the redrawn square back,
   only where the mask was, in your clip's colours.
+- **H3 Prompt Writer can swap just the face.** The new video job
+  **swap the face** is for a video cut down to one face. Every picture
+  shows the new person, and the video keeps its expressions, mouth
+  movement, hair and clothes.
 - **A red × clears the picked picture or video.** Image Crop + Rotate + Pad,
   the two video crop nodes and Load Image + Pad have a small × next to the
   file name that un-picks it.

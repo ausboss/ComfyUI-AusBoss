@@ -147,6 +147,13 @@ Connect a video, then pick what it is for:
   what they say in quotes.
   This keeps the person in the clip, so a person picture is not allowed here;
   use **swap the person** to change who is in it.
+- **swap the face**: for a video cut down to one face, such as the crop from
+  **Follow Crop 🆎**. Every connected picture is the new person: give one, or
+  up to four of the same person from different sides. Their jobs are not
+  used. The face changes and the rest stays: the expressions, the mouth
+  moving with the words, where the eyes look, and the clip's hair and
+  clothes. You can leave the box empty. With a text model on **clip**, the
+  writer describes the new face from Picture 1.
 
 If your swap keeps the video's audio, connect it to **video_sound** (it shows
 once a video is connected) and turn on
@@ -158,7 +165,7 @@ talks. Another voice in the sound, such as an interviewer off screen, stays
 in the sound, and your person's lips stay still for it.
 
 With an active video, **copy its moves**, **swap the person**, **change
-something** and **new voice** use the incoming clip to set the frame count. **Length** says **From the clip**;
+something**, **new voice** and **swap the face** use the incoming clip to set the frame count. **Length** says **From the clip**;
 set the clip's length upstream. The bar does not show a guessed duration or offer
 retiming controls for these jobs. H3 rounds the frame count to a supported length.
 Other video jobs, or turning the video off, use the editable **Length** again.
