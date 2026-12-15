@@ -243,6 +243,69 @@
       ]
     ]
   },
+  "AUSBOSS_NODES_FollowCrop": {
+    "required": [
+      "images",
+      "mask",
+      "size",
+      "room",
+      "outline"
+    ],
+    "optional": [
+      "mask_backwards"
+    ],
+    "outputs": [
+      [
+        "IMAGE",
+        "crop"
+      ],
+      [
+        "IMAGE",
+        "hidden"
+      ],
+      [
+        "MASK",
+        "redraw_mask"
+      ],
+      [
+        "MASK",
+        "keep_mask"
+      ],
+      [
+        "AUSBOSS_FOLLOW_CROP",
+        "follow"
+      ],
+      [
+        "STRING",
+        "report"
+      ]
+    ]
+  },
+  "AUSBOSS_NODES_FollowPaste": {
+    "required": [
+      "images",
+      "follow",
+      "tone_match",
+      "motion_smear"
+    ],
+    "optional": [
+      "leave_alone"
+    ],
+    "outputs": [
+      [
+        "IMAGE",
+        "images"
+      ],
+      [
+        "MASK",
+        "paste_mask"
+      ],
+      [
+        "STRING",
+        "report"
+      ]
+    ]
+  },
   "AUSBOSS_NODES_FollowVideoLatent": {
     "required": [
       "latent",

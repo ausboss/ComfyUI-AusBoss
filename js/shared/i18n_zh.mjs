@@ -16,7 +16,7 @@ export const ZH = {
   "Lock": "锁定", "Tolerance": "容差", "Feather": "羽化", "Remove tint": "去除偏色", "Strength": "强度",
   "Method": "方法", "Reference": "参考", "Invert mask": "反转遮罩", "Megapixels": "百万像素",
   "More": "更多", "MORE": "更多", "Tile size": "分块大小", "Overlap": "重叠", "Redraw limit": "重绘上限",
-  "Keep colors": "保持颜色", "Tone match": "色调匹配", "Fix edge halo": "修复边缘光晕", "Follow changes": "跟随变化", "Seamless": "无缝",
+  "Keep colors": "保持颜色", "Tone match": "色调匹配", "Motion smear": "运动模糊", "Crop size": "裁剪尺寸", "Room": "留白", "Outline": "外沿", "Fix edge halo": "修复边缘光晕", "Follow changes": "跟随变化", "Seamless": "无缝",
   "Context": "上下文", "Stay in picture": "不出画面", "Blend": "混合", "Grow": "扩大", "Blur": "模糊",
   "Target size, extend": "目标尺寸与外扩", "Extra context": "额外上下文", "Target width": "目标宽度", "Target height": "目标高度",
   "Rescale": "重新缩放", "Extend left": "向左外扩", "Extend right": "向右外扩", "Extend up": "向上外扩", "Extend down": "向下外扩",

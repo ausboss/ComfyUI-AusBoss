@@ -26,6 +26,7 @@ NODE_MODULES = [
     "node_film_grain",
     "node_flashvsr_upscale",
     "node_frame_interpolate",
+    "node_follow_crop",
     "node_follow_video_latent",
     "node_free_memory",
     "node_h3_prompt_writer",

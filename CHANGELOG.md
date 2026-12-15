@@ -4,6 +4,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **New nodes: Follow Crop 🆎 and Follow Paste 🆎.** Follow Crop cuts a square
+  out of a video that stays on whatever your mask marks, such as a face, so
+  a model can redraw it large. Follow Paste puts the redrawn square back,
+  only where the mask was, in your clip's colours.
 - **A red × clears the picked picture or video.** Image Crop + Rotate + Pad,
   the two video crop nodes and Load Image + Pad have a small × next to the
   file name that un-picks it.
