@@ -26,12 +26,12 @@ the mask was. Everything else is your clip's own pixels, untouched.
   black is your clip.
 - **report**: how many frames were pasted, and notes like the one below.
 
-## Skin tone
+## When the redraw is lighter or darker
 
-Tone match keeps the skin colour of your clip. If the redrawn face has a
-very different skin tone, the result takes the clip's tone and may stop
-looking like the picture it came from. The report says so when the two are
-far apart. A whole-person swap is the better tool for that.
+Tone match keeps the colours of your clip. When the redraw came back much
+lighter or darker than the clip, the report says so and by how much, so you
+know the paste changed it. Turn Tone match off to keep the redraw's own
+colours.
 
 ## Frames that stay as they were
 

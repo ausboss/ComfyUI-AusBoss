@@ -62,7 +62,7 @@ class FollowCropNodeTests(unittest.TestCase):
         self.assertGreaterEqual(psnr(out[paste_mask > 0.5], images[paste_mask > 0.5]), 40.0)
         self.assertTrue(torch.equal(out[20:24], images[20:24]))
         self.assertIn("Pasted 44 of 48 frames.", paste_report)
-        self.assertNotIn("skin tone", paste_report)
+        self.assertNotIn("lighter or darker", paste_report)
 
     def test_outline_sets_how_far_the_paste_reaches(self):
         images, mask = make_clip(missing=())
@@ -97,14 +97,17 @@ class FollowCropNodeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Follow Crop"):
             self.paste_node.paste(images, {"not": "a record"})
 
-    def test_paste_reports_missing_frames_and_a_far_skin_tone(self):
+    def test_paste_reports_missing_frames_and_a_redraw_that_drifted(self):
         images, mask = make_clip(missing=())
         crop, _, _, _, follow, _ = self.crop_node.crop(images, mask, size=64)
         out, _, report = self.paste_node.paste(crop[:40] * 0.45, follow)
         self.assertTrue(torch.equal(out[40:], images[40:]))
         self.assertIn("Pasted 40 of 48 frames.", report)
         self.assertIn("8 frames had no redrawn frame and stay as they are.", report)
-        self.assertIn("The new skin tone is far from the clip's", report)
+        self.assertIn("came back much lighter or darker than your clip", report)
+        self.assertIn("Tone match brought it to your clip's colours", report)
+        _, _, kept = self.paste_node.paste(crop * 0.45, follow, tone_match=False)
+        self.assertIn("Tone match is off, so it keeps the redraw's own colours.", kept)
 
     def test_leave_alone_must_fit_the_clip(self):
         images, mask = make_clip(missing=())

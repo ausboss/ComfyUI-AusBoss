@@ -229,7 +229,7 @@ class AusBossFollowPaste:
     OUTPUT_TOOLTIPS = (
         "Your video's frames with the redrawn area in place.",
         "Where the redraw went in each frame: white is new, black is your clip.",
-        "How many frames were pasted, and a note when the new skin tone is far from the clip's.",
+        "How many frames were pasted, and a note when the redraw came back much lighter or darker than your clip.",
     )
     FUNCTION = "paste"
 
@@ -255,9 +255,12 @@ class AusBossFollowPaste:
         if facts["left"] > 0:
             report += f" {facts['left']} frames had no redrawn frame and stay as they are."
         if facts["tone_warning"]:
+            gap = f"{facts['tone_gap']:.0f}"
+            report += f" The redrawn area came back much lighter or darker than your clip (difference {gap} of 100)."
             report += (
-                f" The new skin tone is far from the clip's (difference {facts['tone_gap']:.0f}). This node keeps "
-                "the clip's skin, so the face may not look like your picture; a whole-person swap fits better."
+                " Tone match brought it to your clip's colours; turn it off to keep the redraw's own."
+                if tone_match
+                else " Tone match is off, so it keeps the redraw's own colours."
             )
         return (out, paste_mask, report)
 

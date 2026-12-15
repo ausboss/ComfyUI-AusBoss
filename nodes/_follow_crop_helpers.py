@@ -24,9 +24,10 @@ from ._color_helpers import lab_to_rgb, rgb_to_lab
 from ._execution_helpers import raise_if_interrupted
 from ._mask_helpers import _island_areas, blur_mask, grow_shrink_mask
 
-# A lightness difference (CIELAB L, 0 to 100) between the clip's skin and
-# the redrawn skin above which the paste says so: the paste keeps the clip's
-# tone, and a face pushed that far stops looking like the picture it came from.
+# A lightness difference (CIELAB L, 0 to 100) between the clip and the redraw,
+# inside the pasted area, above which the paste says so. Redraws that follow
+# the clip closely measured 1 to 11 on real footage, whatever picture the new
+# face came from, so this only catches a redraw that drifted in brightness.
 TONE_WARN = 12.0
 
 _MIN_PIXELS = 16  # Fewer mask pixels than this in a frame: nothing found there.
