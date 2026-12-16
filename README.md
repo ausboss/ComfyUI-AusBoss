@@ -38,7 +38,7 @@ The **?** in a classic node's title bar opens a short card with its inputs and o
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/readme/star-dark.gif">
-  <img src="assets/readme/star-light.gif" width="420" alt="The Star button at the top right of this page, being clicked.">
+  <img src="assets/readme/star-light.gif" width="400" alt="The Star button at the top right of this page, being clicked.">
 </picture>
 
 ## Install
