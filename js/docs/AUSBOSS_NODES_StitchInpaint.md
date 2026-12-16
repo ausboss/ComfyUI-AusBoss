@@ -152,9 +152,7 @@ hidden. Fill that area in first if the edit needs it.
   detail, but its colours bend so they meet your picture right at the edge
   of the paste. Use it when the model's patch came back a little lighter,
   darker or a different colour. Pixels outside the paste stay exactly as
-  they were. It needs OpenCV (`opencv-python`), which ComfyUI itself does not
-  install, though many other packs do. Without it the paste is the same as
-  with Seamless off, and the console says so once.
+  they were. It needs nothing extra to install.
 
 ## Matching the tone
 
@@ -256,27 +254,16 @@ toward that instead of the contaminated pixel. Leave it off when the seam
 already looks clean — a clean seam has nothing to gain, and the estimate is
 not free.
 
-The fix needs the optional [`pymatting`](https://pypi.org/project/pymatting/)
-package, installed with the Python that runs ComfyUI:
-
-```bash
-python -m pip install "pymatting>=1.1"
-```
-
-Without it the node prints one console note and pastes exactly as it would
-with the toggle off — the graph keeps running either way.
+It needs nothing extra to install.
 
 ### What it costs
 
-The estimate is a CPU solve run once per frame, and it scales with the paste
-window rather than with the whole image — roughly 90 ms per megapixel of that
-window. Measured on a 16-thread desktop CPU with pymatting 1.1.15: about
-48 ms for the 768x768 window a 1024x1024 frame produces, about the same for
-the 960x544 window from 720p, and about 106 ms for the 1440x816 window from
-1080p. Expect several times that on a modest laptop CPU.
+The estimate runs once per frame, on the paste window rather than the whole
+image: about 0.1 s for a 768x1024 window on a desktop CPU. Expect a few times
+that on a modest laptop CPU.
 
-Per frame, that adds up: 300 frames of 1080p is over half a minute spent in
-the estimate alone. This is why the toggle ships off — it is meant for
+Per frame, that adds up: 300 frames is about half a minute spent in the
+estimate alone. This is why the toggle ships off — it is meant for
 finishing a take you have already chosen, not for a long exploratory batch.
 Batches of more than one frame report per-frame progress and check for a
 cancel between frames, so a run started by mistake stops at the next frame

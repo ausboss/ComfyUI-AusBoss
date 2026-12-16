@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import io
 import math
 from pathlib import Path
 import sys
 import types
 import unittest
+from unittest import mock
 
 import torch
 
@@ -30,7 +30,6 @@ from nodes._inpaint_crop_helpers import (
     stitch_blend_mask,
 )
 
-HAS_PYMATTING = importlib.util.find_spec("pymatting") is not None
 
 
 def rand_image(batch: int, height: int, width: int, seed: int = 0) -> torch.Tensor:
@@ -482,20 +481,6 @@ class EdgeHaloTests(unittest.TestCase):
         self.mask = box_mask(64, 96, 24, 40, 40, 56)
         self.cropped, _, self.stitcher = build_crop(self.image, self.mask, 1.5, 8, 8)
 
-    def disable_pymatting(self):
-        """Make the helper behave as if pymatting were not installed."""
-        original = inpaint_helpers._foreground_estimator
-        warned = set(inpaint_helpers._warned)
-        inpaint_helpers._foreground_estimator = lambda: None
-        inpaint_helpers._warned.clear()
-
-        def restore():
-            inpaint_helpers._foreground_estimator = original
-            inpaint_helpers._warned.clear()
-            inpaint_helpers._warned.update(warned)
-
-        self.addCleanup(restore)
-
     def stub_helper(self, name, replacement):
         """Swap one module-level seam for the length of a test."""
         original = getattr(inpaint_helpers, name)
@@ -517,20 +502,24 @@ class EdgeHaloTests(unittest.TestCase):
         # The identity round trip stays exact on the default path.
         self.assertTrue(torch.equal(apply_stitch(self.stitcher, self.cropped, False), self.image))
 
-    def test_toggle_on_without_pymatting_warns_once_and_pastes_unchanged(self):
-        self.disable_pymatting()
+    def test_toggle_on_needs_no_extra_package(self):
+        # The estimate is the pack's own: with pymatting blocked from import
+        # the toggle still changes the seam, and nothing is printed.
+        real_import = __import__
+
+        def no_pymatting(name, *args, **kwargs):
+            if name.startswith("pymatting"):
+                raise ImportError(name)
+            return real_import(name, *args, **kwargs)
+
         patch = shuffle_pixels(self.cropped)
         plain = apply_stitch(self.stitcher, patch)
+        _, band = blend_bands(self.stitcher)
         buffer = io.StringIO()
-        with contextlib.redirect_stdout(buffer):
-            first = apply_stitch(self.stitcher, patch, True)
-            second = apply_stitch(self.stitcher, patch, True)
-        self.assertTrue(torch.equal(first, plain))
-        self.assertTrue(torch.equal(second, plain))
-        output = buffer.getvalue()
-        self.assertEqual(output.count("[AusBoss]"), 1)
-        self.assertIn("pymatting", output)
-        output.encode("ascii")  # console output must stay ASCII
+        with mock.patch("builtins.__import__", side_effect=no_pymatting), contextlib.redirect_stdout(buffer):
+            fixed = apply_stitch(self.stitcher, patch, True)
+        self.assertFalse(torch.equal(fixed[band], plain[band]))
+        self.assertEqual(buffer.getvalue(), "")
 
     def test_a_hard_blend_has_no_feathered_band_to_spread(self):
         cropped, _, stitcher = build_crop(self.image, self.mask, 1.5, 0, 8)
@@ -545,7 +534,6 @@ class EdgeHaloTests(unittest.TestCase):
         out = apply_stitch(stitcher, shuffle_pixels(cropped), True)
         self.assertTrue(torch.equal(out, self.image))
 
-    @unittest.skipUnless(HAS_PYMATTING, "pymatting is not installed")
     def test_spread_keeps_the_untouched_region_bit_identical(self):
         patch = shuffle_pixels(self.cropped)
         untouched, band = blend_bands(self.stitcher)
@@ -557,7 +545,6 @@ class EdgeHaloTests(unittest.TestCase):
         # The pasted content really did change under the feather.
         self.assertFalse(torch.equal(out[band], apply_stitch(self.stitcher, patch)[band]))
 
-    @unittest.skipUnless(HAS_PYMATTING, "pymatting is not installed")
     def test_spread_removes_the_double_blended_seam(self):
         # Wide context against a modest feather, so the band is well inside
         # the paste window instead of running off its edge.
@@ -584,7 +571,6 @@ class EdgeHaloTests(unittest.TestCase):
         # ...and fixing it did not spill past the paste.
         self.assertTrue(torch.equal(fixed[untouched], image[untouched]))
 
-    @unittest.skipUnless(HAS_PYMATTING, "pymatting is not installed")
     def test_spread_across_a_broadcast_frame_batch(self):
         frames = torch.cat([self.cropped, shuffle_pixels(self.cropped)], dim=0)
         untouched, _ = blend_bands(self.stitcher)
@@ -668,7 +654,6 @@ class EdgeHaloTests(unittest.TestCase):
         apply_stitch(self.stitcher, self.cropped, True)
         self.assertEqual(bars, [])
 
-    @unittest.skipUnless(HAS_PYMATTING, "pymatting is not installed")
     def test_the_estimator_is_fed_float32_and_float64_would_not_change_it(self):
         from pymatting import estimate_foreground_ml
 
@@ -701,7 +686,7 @@ class EdgeHaloTests(unittest.TestCase):
         kind, options = types["optional"]["fix_edge_halo"]
         self.assertEqual(kind, "BOOLEAN")
         self.assertIs(options["default"], False)
-        self.assertIn("pymatting", options["tooltip"])
+        self.assertNotIn("pymatting", options["tooltip"])
 
         node = stitch_cls()
         patch = shuffle_pixels(self.cropped)
