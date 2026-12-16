@@ -36,6 +36,11 @@ The **?** in a classic node's title bar opens a short card with its inputs and o
 
 **If a node saves you time, a ⭐ on the repo helps other people find it.** To get my next workflows, follow me on [Civitai](https://civitai.com/user/AusBoss) and subscribe on [YouTube](https://www.youtube.com/@ausbossdev?sub_confirmation=1).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/readme/star-dark.gif">
+  <img src="assets/readme/star-light.gif" width="420" alt="The Star button at the top right of this page, being clicked.">
+</picture>
+
 ## Install
 
 In **ComfyUI-Manager**, open the Custom Nodes Manager, search for **AusBoss** and install it. From the command line, `comfy node install ausboss-nodes` does the same. To get the newest changes first, clone the repository instead:
