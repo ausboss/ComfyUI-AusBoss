@@ -22,6 +22,7 @@ from ._h3_script_helpers import (
     Moment,
     add_moments,
     add_sound,
+    named_text,
     read_script,
     script_parts,
     speakers,
@@ -338,7 +339,7 @@ def write_prompt(script, seconds=15.0, camera="", look="", sound="", language="E
             cast.carried = read_swap(typed, jobs).carried
         scene = read_script(script)
         cast.notice_people(" ".join(moment.text for moment in scene.moments))
-        problem = cast.problem(" ".join(moment.text for moment in scene.moments))
+        problem = cast.problem(named_text(scene))
         problem = problem or cast.unclear_speaker(scene.moments)
         if problem:
             raise ValueError(problem)

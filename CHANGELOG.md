@@ -40,6 +40,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
   that truly cannot be used are still listed, and the list now matches the
   prompt. "Replace the woman's face with the face of @1" now reads as the
   woman going.
+- **H3 Prompt Writer: a camera line can name a picture.** "camera: slow push
+  in on @2" now counts as naming Picture 2, so it no longer stops the run
+  with "no line names @2", and H3 gets the picture's label in place of a bare
+  @2. When an @ number is stuck to a word, like "@2s bag" or "@2woman", the
+  error now says to put a space after it.
 - **Image Compare 🆎: a new Diff mode shows only what changed.** B turns dim
   gray and every spot that differs from A lights up in teal, brighter the
   more it changed. The caption says how much of the picture changed. In the
