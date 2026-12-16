@@ -351,6 +351,17 @@ class VideoClipNodeTests(unittest.TestCase):
         self.assertEqual(snap_frame_count(0, "8n+1"), 0)
         self.assertEqual(snap_frame_count(30, "nonsense"), 30)
 
+    def test_h3_frame_snap_keeps_17n_plus_5(self):
+        from nodes.node_video_crop_rotate_pad_clip import FRAME_SNAP_RULES
+
+        self.assertIn("17n+5", FRAME_SNAP_RULES)
+        # A 10 s clip at 24 fps: H3 makes 226 frames, so the clip ends there too.
+        self.assertEqual(snap_frame_count(240, "17n+5"), 226)
+        self.assertEqual(snap_frame_count(132, "17n+5"), 124)
+        self.assertEqual(snap_frame_count(124, "17n+5"), 124)
+        self.assertEqual(snap_frame_count(21, "17n+5"), 5)
+        self.assertEqual(snap_frame_count(4, "17n+5"), 4)
+
     def test_frame_snap_changes_the_fingerprint(self):
         common = dict(video="", source_mode="local path", local_path=self.server_file, start_seconds=0.0, end_seconds=0.0)
         values = transform_defaults()

@@ -106,7 +106,8 @@ count wins over them.
 - **Every nth** (`every_nth`): Thin the batch. The `fps` output divides to match
   every_nth, so the clip keeps real-time downstream; a Duration counts the frames kept.
 - **Frames for** (`frame_snap`): Keep a frame count a video model takes:
-  **LTX (8n+1)** (49, 97, 121) or **Wan (4n+1)**. **any** keeps every frame in the window.
+  **LTX (8n+1)** (49, 97, 121), **Wan (4n+1)** or **H3 (17n+5)** (124, 226) for MiniMax H3.
+  **any** keeps every frame in the window.
   Dragging the end and typing a Duration step through those counts.
   With it on, `frame_count`, `duration`, the audio window and the stitcher all match the
   clip the sampler hands back, so wiring `frame_count` into the empty latent's length
