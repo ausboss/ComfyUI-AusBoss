@@ -1034,6 +1034,28 @@ def people_in(text, cast):
     return [cast.subjects[picture.slot] for picture in cast.people]
 
 
+# "wearing @2", "in @3": an outfit or a place picture the prompt already puts in its own sentence.
+ALREADY_SAID = re.compile(r"^(?:@[1-4]\s+)?(?:is\s+)?(?:wearing|wears|dressed\s+in|in|at|inside)\s+@([1-4])$", re.I)
+
+
+def placed_elsewhere(carried, cast, wearers):
+    """A swap's left-over words without the parts the prompt already says in its own words: "@1 is wearing @2" is
+    dropped when <Subject 3> is already worn by <Subject 2>. A stretch with nothing else left is dropped whole."""
+    said = set(wearers) | {picture.slot for picture in cast.of(PLACE)}
+    out = []
+    for words in carried:
+        clauses = re.split(r",\s*and\s+|\s+and\s+|,\s*", words)
+        keep = [not ((match := ALREADY_SAID.match(clause.strip())) and int(match.group(1)) in said) for clause in clauses]
+        if not any(keep):
+            continue
+        if all(keep):
+            out.append(words)
+            continue
+        kept = [clause for clause, flag in zip(clauses, keep) if flag]
+        out.append(", ".join(clause.strip() for clause in kept))
+    return out
+
+
 def before_the_action(number, text, cast, wearers):
     """What H3 needs to hear about a shot before anything happens in it."""
     notes = []
@@ -1061,6 +1083,8 @@ def before_the_action(number, text, cast, wearers):
                 )
             else:
                 notes.append(TAKES_OVER.format(main=new, who=who))
+        # Sentences the swap could not place are said as typed, the way another job says its lines.
+        notes += [capital(with_labels(words, cast)) for words in placed_elsewhere(cast.carried, cast, wearers) if number == 1]
         notes.append(ONE_PERSON if cast.whos == [ONE_GOES] else OTHERS_STAY)
         for _, who, new in cast.swaps if cast.clip_sound else []:
             if cast.speaks_as_video:

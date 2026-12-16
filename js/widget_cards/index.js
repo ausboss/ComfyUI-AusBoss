@@ -724,6 +724,23 @@ const CARDS = {
       { widget: "strength", label: "Strength", step: 0.001, decimals: 3, when: (v) => v.follow === "custom" },
     ],
   },
+  // Follow Crop: the square that stays on a mask through a video, and the
+  // paste that puts the redraw back.
+  AUSBOSS_NODES_FollowCrop: {
+    minWidth: 300, first: true,
+    rows: [
+      { widget: "size", label: "Crop size", suffix: "px" },
+      { widget: "room", label: "Room", suffix: "×", decimals: 1 },
+      { widget: "outline", label: "Outline", suffix: "%", decimals: 0 },
+    ],
+  },
+  AUSBOSS_NODES_FollowPaste: {
+    minWidth: 300, first: true,
+    rows: [
+      { widget: "tone_match", label: "Tone match" },
+      { widget: "motion_smear", label: "Motion smear" },
+    ],
+  },
   AUSBOSS_NODES_KeepDetail: {
     minWidth: 300, first: true,
     rows: [

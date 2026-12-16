@@ -1,7 +1,7 @@
 import { api } from "../../../scripts/api.js";
 import { app } from "../../../scripts/app.js";
 import { linkedNodeInfo, timingUnits as clipUnits } from "./timing_links.mjs";
-import { PANEL_LABELS } from "./panel_controls.mjs";
+import { PANEL_LABELS, clearAction } from "./panel_controls.mjs";
 import { hideInputsInDef, hideWidget } from "./widget_visibility.mjs";
 import { mountTransformTrim } from "./transform_trim.mjs";
 import { mountClipWindow } from "./clip_window.mjs";
@@ -24,6 +24,7 @@ import {
   INPUT_FOLDER_MODE,
   LOCAL_PATH_MODE,
   normalizeVideoOptions,
+  clearSourceWidget,
   mediaSourceState,
   pickedOutput,
   videoSourceState,
@@ -157,8 +158,9 @@ function installStyles() {
   const style = document.createElement("style");
   style.id = "ausboss-transform-styles";
   style.textContent = `
-    .ausboss-transform-panel{display:flex;flex-direction:column;gap:8px;padding:8px;color:#ddd;font:12px system-ui;box-sizing:border-box;width:100%;height:100%;overflow:hidden}
+    .ausboss-transform-panel{position:relative;display:flex;flex-direction:column;gap:8px;padding:8px;color:#ddd;font:12px system-ui;box-sizing:border-box;width:100%;height:100%;overflow:hidden}
     .ausboss-transform-panel>:not(.ausboss-transform-preview){width:100%;align-self:stretch;box-sizing:border-box}
+    .ausboss-transform-panel>.ausboss-clear-action{position:absolute;z-index:2;width:22px}
     .ausboss-transform-preview{width:100%;flex:1 1 180px;min-height:0;border:1px solid #50555b;border-radius:8px;background:#111;display:block;touch-action:none}
     .ausboss-transform-source{display:flex;flex-direction:column;gap:7px;flex:0 0 auto;padding:8px;border:1px solid rgba(0,184,174,.28);border-radius:8px;background:rgba(0,0,0,.24)}
     .ausboss-transform-source-image{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
@@ -495,7 +497,19 @@ function buildMediaSourceCard(state) {
   fileInput.setAttribute("aria-label", `Load ${kind}`);
   upload.append(fileInput);
   const hint = createElement("div", "ausboss-transform-source-hint");
+  // Lets go of the picked file: the widget goes back to the blank state
+  // example workflows are saved in. Shown only while one is picked.
+  const clear = clearAction(`Clear: un-pick the ${kind}; the node goes back to its empty state.`);
+  clear.addEventListener("click", () => {
+    const name = clearSourceWidget(kind, value(node, "source_mode", INPUT_FOLDER_MODE), value(node, kind, ""), value(node, "local_path", ""));
+    if (!name) return;
+    setValue(node, name, "");
+    sync();
+    notifyAusbossChange();
+  });
   field.append(picker.element, upload);
+  state.clearButton = clear;
+  clear.addEventListener("pointerdown", (event) => event.stopPropagation());
   if (kind === "image") {
     root.classList.add("ausboss-transform-source-image");
     root.append(modes, field, sourceSettingsButton(), hint);
@@ -534,6 +548,7 @@ function buildMediaSourceCard(state) {
     field.replaceChildren();
     if (fromOutput) field.append(outputPicker.element);
     else field.append(picker.element, upload);
+    clear.style.display = clearSourceWidget(kind, value(node, "source_mode", INPUT_FOLDER_MODE), value(node, kind, ""), value(node, "local_path", "")) ? "" : "none";
     hint.textContent = source.hint;
     hint.title = source.hint;
     // "Choose a video" has done its job once one is chosen; its line goes
@@ -860,6 +875,15 @@ export function installTransformNode(node, kind, mountPanel = null) {
   // Its Pad to keep shape button is a click, not a node drag.
   readout.addEventListener("pointerdown", (event) => { if (event.target.closest("button")) event.stopPropagation(); });
   panel.append(preview, readout);
+  panel.append(state.clearButton);
+  // The red × sits on the picture's top-left corner, wherever the picture
+  // lands as the panel grows or shrinks.
+  const placeClear = () => {
+    state.clearButton.style.top = `${preview.offsetTop + 8}px`;
+    state.clearButton.style.left = `${preview.offsetLeft + 8}px`;
+  };
+  if (typeof ResizeObserver === "function") new ResizeObserver(placeClear).observe(panel);
+  placeClear();
   // Both video nodes put the timeline right under the preview and size line:
   // the clip node trims with it, the frame picker scrubs.
   if (kind === "video") panel.append(buildTrim(state));

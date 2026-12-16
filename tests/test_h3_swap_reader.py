@@ -62,6 +62,8 @@ ROWS = [
      {1: "the man in front"}, {1: "a 3D animated game character with a blue body suit, brown hair tied in buns"}, []),
     ("replace the singer with @1. keep the clip's clothes", ONE, {1: "the singer"}, {}, []),
     ("the man in the hat", ONE, {1: "the man in the hat"}, {}, []),
+    ("Replace the woman's face with the face of @1", ONE, {1: "the woman"}, {}, []),
+    ("swap the man's head for the head of @1", ONE, {1: "the man"}, {}, []),
     # Two or three people.
     ("@1 replaces the man on the left, @2 replaces the woman on the right", TWO, {1: "the man on the left", 2: "the woman on the right"}, {}, []),
     ("@1 the man on the left. @2 the woman in red.", TWO, {1: "the man on the left", 2: "the woman in red"}, {}, []),
@@ -168,9 +170,13 @@ class ReportTests(unittest.TestCase):
         self.assertEqual([person["named"] for person in read["people"]], [False, False])
         self.assertEqual(read["people"][0]["looks"], "")
 
-    def test_the_report_lists_words_a_swap_does_not_use(self):
+    def test_the_report_lists_only_words_the_prompt_leaves_out(self):
+        # "make her smile" is written into the prompt, so the report no longer calls it unused.
         read = self.report("replace the man with @1 and make her smile", ONE)
-        self.assertEqual(read["unused"], ["make her smile"])
+        self.assertEqual(read["unused"], [])
+        # A second description of a picture that has a looks like line cannot be used, and stays listed.
+        read = self.report("replace the man with @1\n@1 looks like a tall woman\n@1 is a man in a hat", ONE)
+        self.assertEqual(read["unused"], ["a man in a hat"])
 
     def test_a_line_the_writer_would_refuse_shows_its_reason(self):
         read = self.report("@3 looks like a man in red.", ONE)
@@ -213,14 +219,142 @@ class ReportTests(unittest.TestCase):
         cast = self.report("Replace the man with @1. @1 wears @2.", {1: "person", 2: "outfit"})["cast"]
         self.assertIn("<Subject 3> = the outfit in <Picture 2>, worn by <Subject 2>", cast)
 
-    def test_a_line_the_prompt_uses_is_never_called_unused(self):
+    def test_a_line_the_prompt_carries_is_never_called_unused(self):
         read = self.report("Replace the man with @1.\n@1 wears @3.\n@1 holds @4.", {1: "person", 2: "place", 3: "outfit", 4: "thing"})
-        self.assertEqual(read["unused"], ["@1 holds"])
+        self.assertEqual(read["unused"], [])
 
     def test_the_reading_names_the_other_pictures_and_who_speaks(self):
         read = self.report('Replace the man with @1. @1 wears @3. @1 says "Hello there."', {1: "person", 2: "place", 3: "outfit"})
         self.assertEqual(read["pictures"], [{"slot": 2, "job": "place", "worn_by": None}, {"slot": 3, "job": "outfit", "worn_by": 1}])
         self.assertEqual(read["says"], [{"slot": 1, "words": "Hello there."}])
+
+
+class NothingTypedIsLostTests(unittest.TestCase):
+    """A swap's typed sentences reach the written prompt, or the node says it could not use them. The sentence that
+    went on describing the new person and the sentence about what stays were both dropped without a word."""
+
+    REPRO = (
+        "Replace the woman's face with the face of @1. Her hair, her hands and everything else stay as they are.\n"
+        "@1 looks like a young woman with grey-blue eyes and a soft rounded face. "
+        "Her skin is smooth, even and youthful, with soft light on it."
+    )
+
+    def prompt(self, text, jobs=ONE):
+        from nodes._h3_prompt_helpers import split_sections, write_prompt
+        return split_sections(write_prompt(text, jobs=jobs, video="swap the person"))
+
+    def report(self, text, jobs=ONE):
+        from nodes._h3_script_helpers import script_report
+        return script_report(text, 6.0, jobs, "swap the person")["read"]
+
+    def test_the_sentence_that_goes_on_describing_the_new_person_joins_their_look(self):
+        parts = self.prompt(self.REPRO)
+        self.assertIn("a young woman with grey-blue eyes and a soft rounded face. Her skin is smooth, even and youthful, "
+                      "with soft light on it.", parts["subject_definitions"])
+        self.assertIn("Her skin is smooth, even and youthful, with soft light on it.", parts["detailed_description"])
+
+    def test_a_sentence_about_what_stays_is_written_into_the_shot(self):
+        parts = self.prompt(self.REPRO)
+        shot = parts["detailed_description"]
+        self.assertIn("Her hair, her hands and everything else stay as they are.", shot)
+        # The firm swap wording is still there, and who goes is the woman, not "the face of".
+        self.assertIn("<Subject 2> occupies the starting position of the woman", shot)
+        self.assertIn("Do not show the woman in that role at any time", shot)
+
+    def test_the_report_and_the_prompt_agree(self):
+        read = self.report(self.REPRO)
+        self.assertEqual(read["unused"], [])
+        self.assertEqual(read["people"][0]["goes"], "the woman")
+        self.assertIn("Her skin is smooth", read["people"][0]["looks"])
+
+    def test_the_looks_run_is_only_traits_of_the_person_right_after_a_looks_sentence(self):
+        read = read_swap(
+            "Replace the man with @1. @1 looks like a tall man with a beard. His eyes are green. His jacket is leather. "
+            "Keep the lighting soft. His hat is red.", ONE)
+        looks = read.descriptions[1]
+        self.assertIn("His eyes are green", looks)
+        self.assertIn("His jacket is leather", looks)
+        self.assertNotIn("hat", looks)  # a sentence that is not about them ended the run
+        self.assertEqual(read.carried, ["Keep the lighting soft", "His hat is red"])
+
+    def test_an_action_or_an_instruction_is_not_taken_for_a_look(self):
+        read = read_swap("Replace the man with @1. @1 looks like a tall man. His hands wave. Her hair, her hands and everything else stay.", ONE)
+        self.assertEqual(read.descriptions[1], "a tall man")
+        self.assertEqual(read.carried, ["His hands wave", "Her hair, her hands and everything else stay"])
+
+    def test_two_people_each_keep_their_own_run(self):
+        script = (
+            "Replace the man on the left with @1 and the woman on the right with @2.\n"
+            "@1 looks like a bearded man. His jacket is leather.\n"
+            "@2 looks like a girl with pigtails. Her eyes are green.\n"
+            "Keep the lighting soft."
+        )
+        parts = self.prompt(script, TWO)
+        self.assertIn("a bearded man. His jacket is leather", parts["subject_definitions"])
+        self.assertIn("a girl with pigtails. Her eyes are green", parts["subject_definitions"])
+        self.assertIn("Keep the lighting soft.", parts["detailed_description"])
+        self.assertEqual(self.report(script, TWO)["unused"], [])
+
+    def test_a_spoken_line_and_a_sentence_that_names_the_picture_both_go_on(self):
+        script = 'Replace the man with @1. @1 looks like a tall woman. Her skin is smooth. The sign behind @1 stays the same. @1 says "Hello there."'
+        parts = self.prompt(script)
+        shot = parts["detailed_description"]
+        self.assertIn("The sign behind <Subject 2> stays the same.", shot)
+        self.assertIn("Hello there.", shot)
+        self.assertIn("Her skin is smooth", parts["subject_definitions"])
+        self.assertEqual(self.report(script)["unused"], [])
+
+    def test_keeping_the_clips_clothes_still_works_beside_a_carried_sentence(self):
+        script = "Replace the man with @1. Keep the clip's clothes. The camera stays low."
+        parts = self.prompt(script)
+        self.assertIn("wearing the clothes of the man in <Video 1>", parts["subject_definitions"])
+        self.assertIn("The camera stays low.", parts["detailed_description"])
+        self.assertNotIn("Keep the clip", parts["detailed_description"])
+        with self.assertRaisesRegex(ValueError, "Remove"):
+            self.prompt("Replace the man with @1. @1 looks like a tall woman. Keep the clip's clothes.")
+
+    def test_a_swap_that_was_read_is_never_repeated_as_typed(self):
+        # The outfit is already worn in its own sentence, so nothing of the line is said again.
+        shot = self.prompt("Replace the woman with @1 wearing @2", {1: "person", 2: "outfit"})["detailed_description"]
+        self.assertNotIn("Replace the woman", shot)
+        self.assertNotIn("is wearing", shot)
+        self.assertEqual(shot.count("<Subject 2> wears <Subject 3>."), 1)
+        # Only the words the reading left over go on, with the new person as their subject.
+        script = ("Replace the young man in the Burger King uniform with @1, wearing @3 on his shirt and holding @4.\n"
+                  "@1 looks like a man with short curly dark hair and dark-rimmed glasses.")
+        shot = self.prompt(script, {1: "person", 2: "place", 3: "outfit", 4: "thing"})["detailed_description"]
+        self.assertNotIn("Replace the young man", shot)
+        self.assertIn("<Subject 2> is wearing <Subject 4> on his shirt and holding <Subject 5>.", shot)
+        # An ask after the swap goes on without the swap words.
+        shot = self.prompt("swap the guy on the left for @1, make it cinematic and high quality")["detailed_description"]
+        self.assertNotIn("swap the guy", shot.lower())
+        self.assertIn(" Make it cinematic and high quality.", shot)
+
+    def test_what_follows_an_at_gets_it_as_the_subject(self):
+        self.assertEqual(read_swap("@1 replaces the man and then dances wildly", ONE).carried, ["@1 dances wildly"])
+        self.assertEqual(read_swap("replace the man with @1 and she dances", ONE).carried, ["she dances"])
+        self.assertEqual(read_swap("@1 replaces the man, and the camera zooms in", ONE).carried, ["the camera zooms in"])
+        self.assertEqual(read_swap("The sign behind @1 stays the same", ONE).carried, ["The sign behind @1 stays the same"])
+
+    def test_words_that_cannot_be_used_are_still_listed(self):
+        script = "Replace the man with @1\n@1 looks like a tall woman\n@1 is a man in a hat"
+        parts = self.prompt(script)
+        self.assertNotIn("man in a hat", " ".join(parts.values()))
+        self.assertEqual(self.report(script)["unused"], ["a man in a hat"])
+
+    def test_every_carried_sentence_is_in_the_prompt(self):
+        scripts = [
+            self.REPRO,
+            "Replace the man with @1 and make her smile.",
+            "Replace the man with @1. Make the background a beach. Add a hat.",
+            "@1 replaces the man. At 2s the camera zooms in.",
+        ]
+        for script in scripts:
+            with self.subTest(script=script):
+                shot = self.prompt(script)["detailed_description"]
+                for words in read_swap(script, ONE).carried:
+                    self.assertIn(words.lower().replace("@1", "<subject 2>"), shot.lower())
+                self.assertEqual(self.report(script)["unused"], [])
 
 
 if __name__ == "__main__":

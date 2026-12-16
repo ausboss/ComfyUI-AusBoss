@@ -4,6 +4,42 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **New nodes: Follow Crop 🆎 and Follow Paste 🆎.** Follow Crop cuts a square
+  out of a video that stays on whatever your mask marks, such as a face, so
+  a model can redraw it large. Follow Paste puts the redrawn square back,
+  only where the mask was, in your clip's colours.
+- **H3 Prompt Writer can swap just the face.** The new video job
+  **swap the face** is for a video cut down to one face. Every picture
+  shows the new person, and the video keeps its expressions, mouth
+  movement, hair and clothes.
+- **LoRA Loader 🆎 colours the model and CLIP strengths.** With separate
+  model and CLIP strengths, the model box is purple with an M and the CLIP
+  box yellow with a C, the colours of their wires. With no CLIP plugged in,
+  the CLIP box is hidden, since that number is not used.
+- **A red × clears the picked picture or video.** Image Crop + Rotate + Pad,
+  the two video crop nodes and Load Image + Pad have a small × next to the
+  file name that un-picks it.
+- **Save Video shows where it saves.** Before a run it shows the path the
+  file will get; after a run, the name of the file it saved.
+- **The video Timing card shows its boxes before a video is chosen.** They
+  are empty and greyed out until there is a clip to time.
+- **"Replace with AusBoss nodes" shows only when it can swap something.**
+  The right-click entry stays out of the menu on a workflow with nothing to
+  replace.
+- **The Upscale Compare example now starts on Kandinsky SR.** In a round of
+  real photos it gave the most detail; SeedVR2 came close and is faster, and
+  4x-UltraSharpV2 was the softest. Both stay ticked under **Compare**, and
+  the note now lists Kandinsky SR and `ae.safetensors` as the files to get.
+- **H3 Prompt Writer 🆎 no longer leaves typed sentences out of a swap.** With
+  **swap the person**, a sentence that only goes on describing the new person
+  ("Her skin is smooth, even and youthful.") now joins their look, and any
+  other sentence the writer could not place ("Her hair and hands stay as they
+  are.") is written into the prompt as typed. In a sentence it did read,
+  only the words left over go on, so the swap is never said twice. Before,
+  both were dropped and only the not-used list on the node showed it. Words
+  that truly cannot be used are still listed, and the list now matches the
+  prompt. "Replace the woman's face with the face of @1" now reads as the
+  woman going.
 - **H3 Prompt Writer: a camera line can name a picture.** "camera: slow push
   in on @2" now counts as naming Picture 2, so it no longer stops the run
   with "no line names @2", and H3 gets the picture's label in place of a bare

@@ -260,6 +260,14 @@ Makes a MiniMax H3 video copy the body moves of a clip you already have, through
 
 Makes a MiniMax H3 video follow the moves and timing of a clip you already have, so a person swap on a dance stays on the beat. Put it between the empty video latent and the sampler and wire in the clip's frames: at every step a little of the clip is mixed back in. **Follow** picks how closely, from light to close, **custom** lets you set the strength yourself, and **off** passes the latent through unchanged. **hold_frames** keeps the start of the video as given, so the pieces of a long video join cleanly. The [help page](js/docs/AUSBOSS_NODES_FollowVideoLatent.md) says what each level does.
 
+### Follow Crop
+
+Cuts a square out of a video that stays on whatever your mask marks, such as a face, so a model can redraw it large. Wire in the video's frames and a mask of the thing in every frame. The square moves and resizes with the thing, so a small face far from the camera fills the crop like a close one. **Crop size** is the crop's width and height, **Room** is how much bigger the square is than the thing it follows, and **Outline** is how far past the mask the redraw reaches. The `hidden` output is the same crop with the marked area blurred away, for models that must not see what was there. For clips with fast camera moves, `mask_backwards` takes a second search made on the video played backwards and joins the two.
+
+### Follow Paste
+
+Puts the redrawn square from Follow Crop back into the video, only where the mask was. Everything else is your clip's own pixels. **Tone match** gives the new area your clip's colours, and **Motion smear** blurs it as much as the clip where a move is fast. Wire a mask of anything that must stay yours, such as hair, into `leave_alone`. Frames the redraw has no frame for, and frames where the mask is empty, come back as they were.
+
 ### FlashVSR Upscale
 
 Makes a video larger and sharper with the FlashVSR model. Set **Scale** from 1 to 4 and it returns every frame at the new size, with fine detail drawn back in. It reads the clip a few frames at a time, so a long clip needs no more graphics memory than a short one, and a result too large for the free memory is made in tiles.
@@ -526,7 +534,7 @@ The workflows open with their image and video loaders empty, so you load your ow
 | [Mask by Name](example_workflows/Mask%20by%20Name%20%28AusBoss%29.json) | Type what to find in a picture, and get its mask and a cut-out with a see-through background | ComfyUI's own SAM 3.1 (ComfyUI 0.20 or newer) |
 | [Mask by Touch](example_workflows/Mask%20by%20Touch%20%28AusBoss%29.json) | Click a thing in a picture, or its whole subject, and get its mask and a cut-out with hair-fine edges | ComfyUI's own SAM 3.1 and its background-removal model (ComfyUI 0.21 or newer) |
 | [Simple Video Watermark Remover](example_workflows/Simple%20Video%20Watermark%20Remover%20%28AusBoss%29.json) | Find an overlay in a clip and remove it, with a one-frame comparison branch | ComfyUI's own SAM 3.1 (ComfyUI 0.20 or newer), plus `big-lama.pt` |
-| [Upscale Compare](example_workflows/Upscale%20Compare%20%28AusBoss%29.json) | Make a picture larger with an upscale model, and compare it with SeedVR2 and Kandinsky SR in one run | `4x-UltraSharpV2.safetensors`; SeedVR2 3B and Kandinsky ImageSR 2.0 are optional |
+| [Upscale Compare](example_workflows/Upscale%20Compare%20%28AusBoss%29.json) | Make a picture larger with Kandinsky SR, and compare it with SeedVR2 and an upscale model in one run | Kandinsky ImageSR 2.0 and `ae.safetensors`; SeedVR2 3B and `4x-UltraSharpV2.safetensors` are optional |
 | [Upscale Video](example_workflows/Upscale%20Video%20%28AusBoss%29.json) | Make a video larger and sharper with SeedVR2, with its sound | `seedvr2_3b_int8_convrot.safetensors`, `seedvr2_ema_vae_fp16.safetensors` |
 | [FlashVSR Video Upscale](example_workflows/FlashVSR%20Video%20Upscale%20%28AusBoss%29.json) | Make a clip larger and sharper with one node | `flashvsr_v1.1_fp16.safetensors` |
 

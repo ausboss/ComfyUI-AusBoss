@@ -56,3 +56,14 @@ export function mediaSourceState(kind, mode, selection, localPath) {
     hint: "Choose an uploaded image or drop one onto this node.",
   };
 }
+
+// The widget that holds the picked picture or clip, when there is one to
+// let go of: the Clear action on the source card shows only then, and
+// blanks exactly this widget (the blank state example workflows are saved
+// in). A typed path from an older workflow counts as nothing picked.
+export function clearSourceWidget(kind, mode, selection, localPath) {
+  const source = mediaSourceState(kind, mode, selection, localPath);
+  if (!source.selection) return null;
+  if (kind === "image") return "image";
+  return source.mode === LOCAL_PATH_MODE ? "local_path" : "video";
+}
