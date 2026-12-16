@@ -4,6 +4,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **LoRA Loader 🆎 colours the model and CLIP strengths.** With separate
+  model and CLIP strengths, the model box is purple with an M and the CLIP
+  box yellow with a C, the colours of their wires. With no CLIP plugged in,
+  the CLIP box is hidden, since that number is not used.
 - **A red × clears the picked picture or video.** Image Crop + Rotate + Pad,
   the two video crop nodes and Load Image + Pad have a small × next to the
   file name that un-picks it.
