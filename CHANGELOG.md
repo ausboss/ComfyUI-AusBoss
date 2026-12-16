@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.33.0 - 2026-12-15
 
 - **Stitch Inpaint's Seamless edges and Fix edge halo need nothing extra to
   install.** Both used to need a package many ComfyUI installs do not have
