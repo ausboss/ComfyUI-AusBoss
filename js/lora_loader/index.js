@@ -405,7 +405,6 @@ function installStyles() {
   .ausboss-lora-strengthbox.kind-model .ausboss-lora-kind { color: ${TYPE_COLOR.MODEL}; }
   .ausboss-lora-strengthbox.kind-clip { border-color: ${TYPE_COLOR.CLIP}59; }
   .ausboss-lora-strengthbox.kind-clip .ausboss-lora-kind { color: ${TYPE_COLOR.CLIP}; }
-  .ausboss-lora-strengthbox.kind-clip.unused { opacity: .4; }
   .ausboss-lora-step { flex: none; width: 14px; display: flex; flex-direction: column;
     border-left: 1px solid #3a4047; }
   .ausboss-lora-step button { flex: 1 1 0; border: none; background: transparent; color: #9ba2aa;
@@ -967,7 +966,8 @@ function applyRangeTint(input, row, key) {
 // ---------- strength boxes ----------
 
 // Without a CLIP plugged into the loader itself its CLIP strengths do nothing
-// (the backend skips them), so the CLIP box says so instead of looking live.
+// (the backend skips them), so the row hides its CLIP box. The number stays
+// saved and the box comes back when a CLIP is plugged in.
 function clipUnplugged(state) {
   if (state.box) return false;
   const clip = state.node.inputs?.find((input) => input.name === "clip");
@@ -983,13 +983,9 @@ function strengthBox(state, index, key) {
     const isModel = key === "strength";
     box.classList.add(isModel ? "kind-model" : "kind-clip");
     box.append(el("span", "ausboss-lora-kind", isModel ? "M" : "C"));
-    if (!isModel && clipUnplugged(state)) {
-      box.classList.add("unused");
-      input.dataset.unusedNote = "No CLIP is plugged into this loader, so this number is not used. ";
-    }
   }
   input.value = state.rows[index][key].toFixed(2);
-  input.dataset.baseTitle = (input.dataset.unusedNote ?? "") + (key === "strength"
+  input.dataset.baseTitle = (key === "strength"
     ? "Model strength. Drag left/right to scrub, click to type, arrows to step. Shift = fine."
     : "CLIP strength. Drag left/right to scrub, click to type, arrows to step. Shift = fine.");
   input.readOnly = true;
@@ -3254,7 +3250,7 @@ function renderRows(state) {
       rowElement.append(mark);
     }
     rowElement.append(strengthBox(state, index, "strength"));
-    if (!linked(state)) rowElement.append(strengthBox(state, index, "strength_clip"));
+    if (!linked(state) && !clipUnplugged(state)) rowElement.append(strengthBox(state, index, "strength_clip"));
 
     const info = el("button", "ausboss-lora-info", "i");
     info.type = "button";
