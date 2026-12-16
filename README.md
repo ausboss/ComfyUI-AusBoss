@@ -260,6 +260,14 @@ Makes a MiniMax H3 video copy the body moves of a clip you already have, through
 
 Makes a MiniMax H3 video follow the moves and timing of a clip you already have, so a person swap on a dance stays on the beat. Put it between the empty video latent and the sampler and wire in the clip's frames: at every step a little of the clip is mixed back in. **Follow** picks how closely, from light to close, **custom** lets you set the strength yourself, and **off** passes the latent through unchanged. **hold_frames** keeps the start of the video as given, so the pieces of a long video join cleanly. The [help page](js/docs/AUSBOSS_NODES_FollowVideoLatent.md) says what each level does.
 
+### Follow Crop
+
+Cuts a square out of a video that stays on whatever your mask marks, such as a face, so a model can redraw it large. Wire in the video's frames and a mask of the thing in every frame. The square moves and resizes with the thing, so a small face far from the camera fills the crop like a close one. **Crop size** is the crop's width and height, **Room** is how much bigger the square is than the thing it follows, and **Outline** is how far past the mask the redraw reaches. The `hidden` output is the same crop with the marked area blurred away, for models that must not see what was there. For clips with fast camera moves, `mask_backwards` takes a second search made on the video played backwards and joins the two.
+
+### Follow Paste
+
+Puts the redrawn square from Follow Crop back into the video, only where the mask was. Everything else is your clip's own pixels. **Tone match** gives the new area your clip's colours, and **Motion smear** blurs it as much as the clip where a move is fast. Wire a mask of anything that must stay yours, such as hair, into `leave_alone`. Frames the redraw has no frame for, and frames where the mask is empty, come back as they were.
+
 ### FlashVSR Upscale
 
 Makes a video larger and sharper with the FlashVSR model. Set **Scale** from 1 to 4 and it returns every frame at the new size, with fine detail drawn back in. It reads the clip a few frames at a time, so a long clip needs no more graphics memory than a short one, and a result too large for the free memory is made in tiles.

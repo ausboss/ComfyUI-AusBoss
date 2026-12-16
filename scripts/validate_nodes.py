@@ -65,6 +65,8 @@ PUBLIC_NODE_IDS = {
     "AUSBOSS_NODES_PhotoCamera",
     "AUSBOSS_NODES_FlashVSRUpscale",
     "AUSBOSS_NODES_Float",
+    "AUSBOSS_NODES_FollowCrop",
+    "AUSBOSS_NODES_FollowPaste",
     "AUSBOSS_NODES_FollowVideoLatent",
     "AUSBOSS_NODES_FrameInterpolate",
     "AUSBOSS_NODES_FreeMemory",

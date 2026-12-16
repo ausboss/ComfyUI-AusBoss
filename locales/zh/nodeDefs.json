@@ -2431,6 +2431,82 @@
       }
     }
   },
+  "AUSBOSS_NODES_FollowCrop": {
+    "display_name": "跟随裁剪 🆎",
+    "description": "从视频里裁出一个方块，方块始终跟着遮罩标出的东西（比如一张脸），这样模型可以把它放大重画。接入视频的帧，以及每一帧里标出这个东西的遮罩。方块会跟着它移动和缩放，所以它在裁剪的每一帧里都一样大。重画之后，把结果和 follow 输出接到跟随贴回 🆎。hidden 输出是同一段裁剪，但标出的区域已被模糊掉，给不该看到原内容的模型用。遮罩为空的帧保持原样。",
+    "inputs": {
+      "images": {
+        "name": "图像"
+      },
+      "mask": {
+        "name": "遮罩"
+      },
+      "size": {
+        "name": "裁剪尺寸"
+      },
+      "room": {
+        "name": "留白"
+      },
+      "outline": {
+        "name": "外沿"
+      },
+      "mask_backwards": {
+        "name": "倒放遮罩"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "裁剪"
+      },
+      "1": {
+        "name": "隐藏"
+      },
+      "2": {
+        "name": "重画遮罩"
+      },
+      "3": {
+        "name": "保留遮罩"
+      },
+      "4": {
+        "name": "follow"
+      },
+      "5": {
+        "name": "报告"
+      }
+    }
+  },
+  "AUSBOSS_NODES_FollowPaste": {
+    "display_name": "跟随贴回 🆎",
+    "description": "把跟随裁剪 🆎 的方块在重画后贴回视频，只贴在遮罩所在的地方，其余都是原视频自己的像素。新区域会采用原视频的颜色，快速运动时也会带上和原视频一样的模糊。把必须保持原样的部分（比如头发）的遮罩接到 leave_alone。重画结果没有对应帧的那些帧保持原样。",
+    "inputs": {
+      "images": {
+        "name": "图像"
+      },
+      "follow": {
+        "name": "follow"
+      },
+      "tone_match": {
+        "name": "色调匹配"
+      },
+      "motion_smear": {
+        "name": "运动模糊"
+      },
+      "leave_alone": {
+        "name": "保持不动"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "图像"
+      },
+      "1": {
+        "name": "贴回遮罩"
+      },
+      "2": {
+        "name": "报告"
+      }
+    }
+  },
   "AUSBOSS_NODES_FollowVideoLatent": {
     "display_name": "跟随视频 Latent 🆎",
     "description": "让 MiniMax H3 视频跟随一段已有视频的动作和节奏。把它放在空视频 latent 和采样器之间，并接入视频的帧。每一步都会把一点原视频混回去，所以换人时动作能踩准节拍。大多数视频选正常；紧跟得更紧，但原来的人可能会回来；自定义可以自己设定强度。关闭时 latent 原样通过，适合不该照搬原视频动作的编辑。",

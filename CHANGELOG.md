@@ -4,6 +4,14 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **New nodes: Follow Crop 🆎 and Follow Paste 🆎.** Follow Crop cuts a square
+  out of a video that stays on whatever your mask marks, such as a face, so
+  a model can redraw it large. Follow Paste puts the redrawn square back,
+  only where the mask was, in your clip's colours.
+- **H3 Prompt Writer can swap just the face.** The new video job
+  **swap the face** is for a video cut down to one face. Every picture
+  shows the new person, and the video keeps its expressions, mouth
+  movement, hair and clothes.
 - **LoRA Loader 🆎 colours the model and CLIP strengths.** With separate
   model and CLIP strengths, the model box is purple with an M and the CLIP
   box yellow with a C, the colours of their wires. With no CLIP plugged in,
