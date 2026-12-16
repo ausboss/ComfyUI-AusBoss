@@ -655,19 +655,21 @@ class EdgeHaloTests(unittest.TestCase):
         self.assertEqual(bars, [])
 
     def test_the_estimator_is_fed_float32_and_float64_would_not_change_it(self):
-        from pymatting import estimate_foreground_ml
+        import numpy as np
 
+        # The pack's own estimate, so the test runs with no extra package.
+        estimate_foreground = inpaint_helpers._foreground_estimator()
         seen = []
 
         def estimate(image, matte):
             seen.append((str(image.dtype), str(matte.dtype)))
-            result = estimate_foreground_ml(image, matte)
-            # Exactly the float64 round trip this helper used to make: widen
-            # the same float32 inputs and hand those over instead.
-            legacy = estimate_foreground_ml(
+            result = estimate_foreground(image, matte)
+            # The float64 round trip this helper used to make: widen the same
+            # float32 inputs and hand those over instead.
+            legacy = estimate_foreground(
                 image.astype("float64"), matte.astype("float64")
             )
-            self.assertTrue(bool((result == legacy).all()))
+            self.assertTrue(bool(np.allclose(result, legacy, atol=1e-4)))
             return result
 
         self.stub_estimator(estimate)

@@ -2,6 +2,12 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## 2.33.1 - 2026-12-16
+
+- **The pack's tests no longer need pymatting.** One Stitch Inpaint test
+  still loaded it after 2.33.0 moved the edge fix onto the pack's own code,
+  so the test run failed on installs without it. The nodes are unchanged.
+
 ## 2.33.0 - 2026-12-15
 
 - **Stitch Inpaint's Seamless edges and Fix edge halo need nothing extra to
