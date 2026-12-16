@@ -421,6 +421,21 @@ app.registerExtension({
       icon: "pi pi-github",
     },
     {
+      label: "Star on GitHub",
+      url: "https://github.com/ausboss/ComfyUI-AusBoss",
+      icon: "pi pi-star",
+    },
+    {
+      label: "Workflows on Civitai",
+      url: "https://civitai.com/user/AusBoss",
+      icon: "pi pi-images",
+    },
+    {
+      label: "Videos on YouTube",
+      url: "https://www.youtube.com/@ausbossdev?sub_confirmation=1",
+      icon: "pi pi-youtube",
+    },
+    {
       label: "Report an issue",
       url: "https://github.com/ausboss/ComfyUI-AusBoss/issues",
       icon: "pi pi-flag",
