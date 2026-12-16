@@ -701,9 +701,16 @@ def add_sound(script, ask, jobs=None, wording=None):
         script.sound = answer
 
 
+def named_text(script):
+    """Every typed line that can name a picture: the moments, and the camera:
+    lines, which get H3's labels too ("camera: slow push in on @2")."""
+    cameras = [script.camera, *(moment.camera for moment in script.moments)]
+    return " ".join([*(moment.text for moment in script.moments), *filter(None, cameras)])
+
+
 def script_warning(script, seconds, cast=None):
     """What to tell someone before they spend a run on this."""
-    problem = cast.problem(" ".join(moment.text for moment in script.moments)) if cast else ""
+    problem = cast.problem(named_text(script)) if cast else ""
     if problem:
         return problem
     count = len(script.moments)
@@ -1140,7 +1147,7 @@ def shot_lines(script, seconds, say, cast, wearers, move="", hold=""):
     lines = []
     for number, shot in enumerate(shots_of(script), 1):
         shot_camera = script.moments[shot[0]].camera
-        shot_camera = CAMERAS.get(shot_camera.lower().strip(), shot_camera and sentence(shot_camera)).replace("<Subject 1>", cast.main)
+        shot_camera = cast.labelled(CAMERAS.get(shot_camera.lower().strip(), shot_camera and sentence(shot_camera)).replace("<Subject 1>", cast.main))
         moving = MOVING.search(shot_camera or move)
         said = []
         for index in shot:
@@ -1265,7 +1272,7 @@ def script_parts(script, seconds, camera="", look="", sound="", say=None, cast=N
         style, redraw, hold = f"The target video uses the visual style of {subject}.", "", f"Still in the visual style of {subject}."
     typed = script.camera.lower().strip()
     move = CAMERAS.get(typed, script.camera and sentence(script.camera)) or CAMERAS.get(camera, "")
-    move = move.replace("<Subject 1>", cast.main)
+    move = cast.labelled(move.replace("<Subject 1>", cast.main))
     wearers = cast.wearers(script.moments)
     lines = shot_lines(script, seconds, say, cast, wearers, move, hold)
     last = len(lines)
