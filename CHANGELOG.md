@@ -26,6 +26,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **"Replace with AusBoss nodes" shows only when it can swap something.**
   The right-click entry stays out of the menu on a workflow with nothing to
   replace.
+- **The Upscale Compare example now starts on Kandinsky SR.** In a round of
+  real photos it gave the most detail; SeedVR2 came close and is faster, and
+  4x-UltraSharpV2 was the softest. Both stay ticked under **Compare**, and
+  the note now lists Kandinsky SR and `ae.safetensors` as the files to get.
 - **H3 Prompt Writer 🆎 no longer leaves typed sentences out of a swap.** With
   **swap the person**, a sentence that only goes on describing the new person
   ("Her skin is smooth, even and youthful.") now joins their look, and any
