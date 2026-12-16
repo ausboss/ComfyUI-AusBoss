@@ -27,12 +27,22 @@ export const COMMON_FOLDERS = [
 ];
 
 const ROW_LIMIT = 60;
-const TEXT_LIMIT = 20000;
+// The how-to text. Room for a whole user manual (a 28-page Word file is about
+// 39,000 characters); the cap only bounds what a downloaded card can hold.
+export const NOTE_TEXT_LIMIT = 200000;
+const TEXT_LIMIT = NOTE_TEXT_LIMIT;
 
 function str(value, limit = 400) {
   if (value === undefined || value === null) return "";
   const text = typeof value === "string" ? value : String(value);
   return text.slice(0, limit);
+}
+
+// How many characters a text runs past the limit, 0 when it fits. The editor
+// asks before Save, because normalizeNote cuts anything past the limit off.
+export function noteTextOverflow(text) {
+  const length = typeof text === "string" ? text.length : String(text ?? "").length;
+  return Math.max(0, length - NOTE_TEXT_LIMIT);
 }
 
 // http(s) only. A javascript: or data: URL in a downloaded workflow must

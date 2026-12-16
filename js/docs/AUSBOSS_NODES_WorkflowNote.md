@@ -98,6 +98,12 @@ the person who downloaded the workflow to find.
 
 ## Notes and limitations
 
+- The how-to text holds up to 200,000 characters, room for a manual of about
+  140 pages. Past that, the editor says how many characters are over and
+  will not save until you shorten the text or split it across two notes.
+  Your text stays in the editor meanwhile. For a long manual, pick
+  **Layout → Info tile**: the graph shows one small button, and a click
+  opens the whole text.
 - The card grows to show all of its text, and the node can't be dragged
   shorter than that. It never shrinks by itself, so a note you made taller
   keeps its space.

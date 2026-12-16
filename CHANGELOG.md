@@ -4,6 +4,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **Workflow Note 🆎 holds a whole user manual.** The how-to text now takes
+  up to 200,000 characters instead of 20,000. Saving a longer text used to
+  cut off everything past the limit without a word; the editor now says how
+  far over it is and keeps your text.
 - **Video Crop + Rotate + Pad (Clip) 🆎: Frames for has an H3 (17n+5)
   choice.** MiniMax H3 only makes clips of 124, 141 ... 226 frames, so a clip
   of any other length came back with its last frames untouched; in a face
