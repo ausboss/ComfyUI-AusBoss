@@ -77,7 +77,8 @@ class SeamlessEdgesTests(unittest.TestCase):
         dot = lambda image: (image[0, row, mid_x + 12] - image[0, row, mid_x]).mean().item()
         self.assertGreater(dot(seamless), 0.2, "the dark dot the model drew is still there")
 
-    def test_without_opencv_the_paste_is_unchanged(self):
+    def test_without_opencv_it_still_blends(self):
+        # The blend is the pack's own: blocking OpenCV changes nothing.
         real_import = __import__
 
         def no_cv2(name, *args, **kwargs):
@@ -86,9 +87,11 @@ class SeamlessEdgesTests(unittest.TestCase):
             return real_import(name, *args, **kwargs)
 
         with patch("builtins.__import__", side_effect=no_cv2):
-            seamless, _ = self.stitch(True)
+            blocked, _ = self.stitch(True)
+        seamless, _ = self.stitch(True)
         plain, _ = self.stitch(False)
-        self.assertTrue(torch.equal(seamless, plain))
+        self.assertTrue(torch.equal(blocked, seamless))
+        self.assertFalse(torch.equal(seamless, plain))
 
 
 if __name__ == "__main__":

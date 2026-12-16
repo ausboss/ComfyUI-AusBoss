@@ -415,9 +415,7 @@ class AusBossStitchInpaint:
                             "Recover the true color under the feathered seam "
                             "before pasting, so half-transparent edge pixels "
                             "stop blending their background in twice and "
-                            "leaving a dark or light rim. Needs the optional "
-                            "pymatting package; without it the paste is "
-                            "unchanged and the console notes it once."
+                            "leaving a dark or light rim."
                         ),
                     },
                 ),

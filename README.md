@@ -587,7 +587,7 @@ Three features need an extra Python package. Install it with the Python that run
 
 ```bash
 python -m pip install opencv-contrib-python   # Mask Refine: guided filter
-python -m pip install "pymatting>=1.1"        # Mask Refine: matting; Stitch Inpaint: edge halo
+python -m pip install "pymatting>=1.1"        # Mask Refine: matting
 python -m pip install pillow-jxl-plugin       # Save Image: lossless JPEG XL
 ```
 

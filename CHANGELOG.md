@@ -4,6 +4,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **Stitch Inpaint's Seamless edges and Fix edge halo need nothing extra to
+  install.** Both used to need a package many ComfyUI installs do not have
+  (OpenCV, pymatting), and without it they quietly pasted as if the switch
+  were off. They now run on the pack's own code, give about the same result
+  as before, and take about 0.1 s a frame.
 - **New nodes: Follow Crop 🆎 and Follow Paste 🆎.** Follow Crop cuts a square
   out of a video that stays on whatever your mask marks, such as a face, so
   a model can redraw it large. Follow Paste puts the redrawn square back,

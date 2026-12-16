@@ -35,14 +35,13 @@ classifiers = ["Operating System :: OS Independent"]
 dependencies = []
 
 # Optional extras. The pack loads and runs fully without them. When one is
-# absent: Stitch Inpaint's fix_edge_halo warns once and pastes unchanged,
-# while Refine Mask's edge_refine modes stop with an error naming the package
-# to install - the user asked for that mode by name, so a silently different
-# mask would be worse than the message.
+# absent, Refine Mask's edge_refine modes stop with an error naming the
+# package to install - the user asked for that mode by name, so a silently
+# different mask would be worse than the message.
 [project.optional-dependencies]
 # Refine Mask edge_refine = "guided filter"
 guided-filter = ["opencv-contrib-python"]
-# Refine Mask edge_refine = "matting", and Stitch Inpaint's fix_edge_halo
+# Refine Mask edge_refine = "matting"
 matting = ["pymatting>=1.1"]
 # Save Image's "jxl lossless" format
 jxl = ["pillow-jxl-plugin"]
