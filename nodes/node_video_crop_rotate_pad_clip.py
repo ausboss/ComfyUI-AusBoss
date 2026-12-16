@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
 from ._execution_helpers import ignore_extra_inputs
 from ._inpaint_crop_helpers import build_transform_stitcher as clip_stitcher
@@ -22,28 +23,26 @@ from ._video_load_helpers import (
 )
 
 
-FRAME_SNAP_RULES = ("free", "8n+1", "4n+1")
+FRAME_SNAP_RULES = ("free", "8n+1", "4n+1", "17n+5")
 
 
 def snap_frame_count(count: int, rule: str) -> int:
-    """The largest ``step*n + 1`` count not above ``count`` for a rule like
-    ``"8n+1"``; ``"free"`` (or anything unparseable) keeps ``count``.
+    """The largest ``step*n + offset`` count not above ``count`` for a rule
+    like ``"8n+1"``; ``"free"`` (or anything unparseable) keeps ``count``.
 
-    Video models keep only such counts - LTX 8n+1, Wan 4n+1 - and drop the
-    tail, so trimming here keeps frames, audio, and duration honest and the
-    stitcher the same length as the clip that comes back.
+    Video models keep only such counts - LTX 8n+1, Wan 4n+1, MiniMax H3
+    17n+5 - and drop the tail, so trimming here keeps frames, audio, and
+    duration honest and the stitcher the same length as the clip that comes
+    back. A clip shorter than the smallest count is kept as it is.
     """
     count = max(0, int(count))
-    text = str(rule or "free").strip().lower()
-    if not text.endswith("n+1"):
+    match = re.fullmatch(r"(\d+)n\+(\d+)", str(rule or "free").strip().lower())
+    if not match:
         return count
-    try:
-        step = int(text[: -len("n+1")])
-    except ValueError:
+    step, offset = int(match.group(1)), int(match.group(2))
+    if step <= 0 or offset <= 0 or count <= offset:
         return count
-    if step <= 0 or count <= 1:
-        return count
-    return ((count - 1) // step) * step + 1
+    return ((count - offset) // step) * step + offset
 
 
 def clip_window_settings(path, video, source_mode, local_path, start_seconds, end_seconds, start_frame, end_frame,
@@ -215,8 +214,8 @@ class AusBossVideoCropRotatePadClip:
                     "default": "free",
                     "tooltip": (
                         "Drop trailing frames so the count is one a video model "
-                        "keeps: 8n+1 for LTX (49, 97, 121), 4n+1 for Wan. Free keeps "
-                        "every frame in the window."
+                        "keeps: 8n+1 for LTX (49, 97, 121), 4n+1 for Wan, 17n+5 for "
+                        "MiniMax H3 (124, 226). Free keeps every frame in the window."
                     ),
                 },
             ),

@@ -201,6 +201,11 @@ test("snap counts step from one valid count to the next", () => {
   assert.equal(snapToValid(97, "8n+1", 1), 97);
   assert.equal(snapToValid(0, "4n+1"), 1);
   assert.equal(snapToValid(50, "free"), 50);
+  assert.equal(snapStep("17n+5"), 17);
+  assert.equal(snapToValid(240, "17n+5"), 243);
+  assert.equal(snapToValid(240, "17n+5", -1), 226);
+  assert.equal(snapToValid(124, "17n+5", 1), 124);
+  assert.equal(snapToValid(1, "17n+5"), 5);
 });
 
 test("OUT lands on a frame the run keeps", () => {

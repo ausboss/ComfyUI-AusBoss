@@ -109,15 +109,17 @@ export function formatFps(value) {
 // instead, mirroring the backend's own arithmetic (decode_video_range):
 // ceil(window x fps) frames in the trim, one kept in every_nth, capped by
 // max_frames; single-frame mode always loads exactly one.
-// Mirror of the clip node's snap_frame_count: the largest step*n + 1 not
-// above count for a rule like "8n+1"; "free" keeps count.
+// Mirror of the clip node's snap_frame_count: the largest step*n + offset
+// not above count for a rule like "8n+1" or "17n+5"; "free" keeps count, and
+// so does a clip shorter than the smallest count.
 export function snapFrameCount(count, rule = "free") {
   const frames = Math.max(0, Math.floor(finiteNumber(count, 0)));
-  const text = String(rule ?? "free").trim().toLowerCase();
-  if (!text.endsWith("n+1")) return frames;
-  const step = Number(text.slice(0, -"n+1".length));
-  if (!Number.isInteger(step) || step <= 0 || frames <= 1) return frames;
-  return Math.floor((frames - 1) / step) * step + 1;
+  const match = /^(\d+)n\+(\d+)$/.exec(String(rule ?? "free").trim().toLowerCase());
+  if (!match) return frames;
+  const step = Number(match[1]);
+  const offset = Number(match[2]);
+  if (step <= 0 || offset <= 0 || frames <= offset) return frames;
+  return Math.floor((frames - offset) / step) * step + offset;
 }
 
 export function loadSummary(

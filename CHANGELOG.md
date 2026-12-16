@@ -2,6 +2,14 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Video Crop + Rotate + Pad (Clip) 🆎: Frames for has an H3 (17n+5)
+  choice.** MiniMax H3 only makes clips of 124, 141 ... 226 frames, so a clip
+  of any other length came back with its last frames untouched; in a face
+  swap those frames kept the old face. With H3 picked, the clip is trimmed
+  to the length H3 makes (at most 0.7 s off the end), along with its sound.
+
 ## 2.33.1 - 2026-12-16
 
 - **The pack's tests no longer need pymatting.** One Stitch Inpaint test

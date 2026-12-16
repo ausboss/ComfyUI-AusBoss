@@ -63,7 +63,7 @@ export const ZH = {
   "shaky": "抖动", "push in": "推近", "pull back": "拉远", "orbit": "环绕", "walking pov": "步行视角", "anime": "动漫", "comic book": "漫画",
   "pencil sketch": "铅笔素描", "watercolor": "水彩", "split sheet at gaps": "按空隙拆分拼图", "cut a piece": "裁出一块", "Move right": "右移", "Move down": "下移", "Position": "位置", "Pad": "扩边", "Crop": "裁剪",
   "Resize": "缩放", "Center": "居中", "Soft": "柔和", "Simple": "简易", "Full prompt": "完整提示词", "Text": "文字", "Fixed": "固定",
-  "LTX (8n+1)": "LTX (8n+1)", "Wan (4n+1)": "Wan (4n+1)", "Every group": "每个分组", "Numbered groups": "编号分组",
+  "LTX (8n+1)": "LTX (8n+1)", "Wan (4n+1)": "Wan (4n+1)", "H3 (17n+5)": "H3 (17n+5)", "Every group": "每个分组", "Numbered groups": "编号分组",
   "Titles matching…": "按标题匹配…", "No groups": "没有分组", "All": "全部", "Background": "背景", "Subject": "主体",
   // ---- buttons, bars, captions
   "Add": "添加", "Browse": "浏览", "Clear": "清除", "Done": "完成", "Erase": "擦除", "Paint": "绘制", "Pick": "选取", "Load": "加载",
@@ -153,7 +153,7 @@ export const ZH = {
   "How long the sound is. Clear it, or type 0, to run to the end of the file.": "声音有多长。清空或输入 0 表示播到文件末尾。",
   "Clean up": "清理", "For a voice recording. On cuts the quiet bits at the start and end, takes out hum and hiss, and evens out the volume. Off hands on the sound as it is.": "用于人声录音。开启后会剪掉开头和结尾的安静部分，去掉嗡嗡声和嘶嘶声，并让音量保持均匀。关闭则按原样输出声音。",
   "Where the sound starts in the file, of 0:00.": "声音在文件中的起点，从 0:00 起算。", "Where the sound stops in the file. Typing it changes the Duration.": "声音在文件中的终点。输入它会改变时长。",
-  "Keep a frame count the video model takes: LTX wants 8n+1 (49, 97, 121), Wan 4n+1. The Duration steps to those counts. Any keeps every frame.": "保留视频模型能接受的帧数：LTX 需要 8n+1（49、97、121），Wan 需要 4n+1。时长会按这些帧数步进。选“任意”则保留每一帧。",
+  "Keep a frame count the video model takes: LTX wants 8n+1 (49, 97, 121), Wan 4n+1, MiniMax H3 17n+5 (124, 226). The Duration steps to those counts. Any keeps every frame.": "保留视频模型能接受的帧数：LTX 需要 8n+1（49、97、121），Wan 需要 4n+1，MiniMax H3 需要 17n+5（124、226）。时长会按这些帧数步进。选“任意”则保留每一帧。",
   "Keep one frame in this many. Output fps is adjusted to keep real-time playback; the Duration counts the frames kept.": "每隔这么多帧保留一帧。输出帧率会随之调整以保持实时播放；时长按保留的帧数计算。",
   "Use the whole video: start at 0 with no Duration limit. Keeps Every nth and Frames for.": "使用整段视频：从 0 开始，不限制时长。“每隔几帧”和“帧数用于”仍然有效。",
   "Play it again and again": "循环播放", "Play the clip from its start": "从头播放片段", "Play the part that comes out": "播放最终输出的部分",

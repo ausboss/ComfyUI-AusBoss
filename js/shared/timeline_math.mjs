@@ -175,21 +175,30 @@ export function lengthMode({ maxFrames = 0, fixedFrames = 0, wired = null } = {}
   return "free";
 }
 
-// The n in a "<n>n+1" snap rule (8 for LTX, 4 for Wan); 1 for free.
-export function snapStep(rule) {
-  const match = /^\s*(\d+)\s*n\s*\+\s*1\s*$/i.exec(String(rule ?? ""));
+// The step and offset of a "<step>n+<offset>" snap rule: 8n+1 for LTX, 4n+1
+// for Wan, 17n+5 for MiniMax H3; free is a step of 1 from 1.
+function snapRuleParts(rule) {
+  const match = /^\s*(\d+)\s*n\s*\+\s*(\d+)\s*$/i.exec(String(rule ?? ""));
   const step = match ? Number(match[1]) : 1;
-  return step > 0 ? step : 1;
+  const offset = match ? Number(match[2]) : 1;
+  return step > 0 && offset > 0 ? { step, offset } : { step: 1, offset: 1 };
 }
 
-// A count the snap rule keeps (step * n + 1, at least 1). Direction 0 takes
-// the nearest, 1 the next at or above, -1 the next at or below - so a stepper
-// arrow always moves to a new valid count instead of rounding back.
+// The n in a snap rule (8 for LTX, 4 for Wan, 17 for H3); 1 for free.
+export function snapStep(rule) {
+  return snapRuleParts(rule).step;
+}
+
+// A count the snap rule keeps (step * n + offset, at least the offset).
+// Direction 0 takes the nearest, 1 the next at or above, -1 the next at or
+// below - so a stepper arrow always moves to a new valid count instead of
+// rounding back.
 export function snapToValid(count, rule, direction = 0) {
-  const step = snapStep(rule);
+  const { step, offset } = snapRuleParts(rule);
   const value = Math.max(1, Math.round(finite(count, 1)));
   if (step <= 1) return value;
-  const below = Math.floor((value - 1) / step) * step + 1;
+  if (value <= offset) return offset;
+  const below = Math.floor((value - offset) / step) * step + offset;
   const above = below === value ? value : below + step;
   if (direction > 0) return above;
   if (direction < 0) return below;

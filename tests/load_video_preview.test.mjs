@@ -202,6 +202,9 @@ test("snapFrameCount keeps the largest video-model count and free keeps everythi
   assert.equal(snapFrameCount(5, "8n+1"), 1);
   assert.equal(snapFrameCount(0, "8n+1"), 0);
   assert.equal(snapFrameCount(30, "nonsense"), 30);
+  assert.equal(snapFrameCount(240, "17n+5"), 226);
+  assert.equal(snapFrameCount(124, "17n+5"), 124);
+  assert.equal(snapFrameCount(4, "17n+5"), 4);
 });
 
 test("loadSummary reports the snapped count", () => {

@@ -495,7 +495,7 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
       controls.frame_snap.value = snapRule();
       const exact = current.mode === "fixed" || (current.mode === "wired" && wired === "fixed_frames");
       controls.frame_snap.disabled = exact || driven("frame_snap");
-      controls.frame_snap.title = exact ? "An exact fixed_frames count is used as it is; this does not apply." : "Keep a frame count the video model takes: LTX wants 8n+1 (49, 97, 121), Wan 4n+1. The Duration steps to those counts. Any keeps every frame.";
+      controls.frame_snap.title = exact ? "An exact fixed_frames count is used as it is; this does not apply." : "Keep a frame count the video model takes: LTX wants 8n+1 (49, 97, 121), Wan 4n+1, MiniMax H3 17n+5 (124, 226). The Duration steps to those counts. Any keeps every frame.";
     }
     syncSummary(clip);
   };
@@ -881,14 +881,14 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
     nthLabel.append(controls.every_nth.root);
     sampling.append(nthLabel, el("span", "spacer"));
     if (has("frame_snap")) {
-      // Video models keep 8n+1 (LTX) or 4n+1 (Wan) frames and drop the
+      // Video models keep 8n+1 (LTX), 4n+1 (Wan) or 17n+5 (H3) frames and drop the
       // rest; snapping here keeps the clip, its audio, and its stitcher the
       // same length as what comes back from the sampler.
       const label = el("label", "", "Frames for");
       label.style.marginLeft = "auto";
       const select = el("select");
-      // The stored values stay free / 8n+1 / 4n+1; only the words change.
-      for (const [rule, words] of [["free", "any"], ["8n+1", "LTX (8n+1)"], ["4n+1", "Wan (4n+1)"]]) {
+      // The stored values stay free / 8n+1 / 4n+1 / 17n+5; only the words change.
+      for (const [rule, words] of [["free", "any"], ["8n+1", "LTX (8n+1)"], ["4n+1", "Wan (4n+1)"], ["17n+5", "H3 (17n+5)"]]) {
         const option = el("option", "", words); option.value = rule; select.append(option);
       }
       select.addEventListener("change", () => {
