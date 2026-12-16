@@ -20,6 +20,8 @@ import {
   noteIsEmpty,
   noteShowsTileFace,
   normalizeNote,
+  NOTE_TEXT_LIMIT,
+  noteTextOverflow,
   packsFromGraph,
   parseInline,
   parseMarkdown,
@@ -67,6 +69,23 @@ test("rows drop empties, coerce types, and keep only http(s) urls", () => {
 test("serializeNote round-trips through normalizeNote", () => {
   const note = normalizeNote({ title: "T", body: "b", models: [{ name: "m", dir: "vae" }] });
   assert.deepEqual(normalizeNote(serializeNote(note)), note);
+});
+
+test("a 40-page manual fits in a note and survives save and load", () => {
+  // A 28-page Word manual is about 39,000 characters. The old 20,000 cap cut
+  // the second half off on Save, without a word.
+  const manual = "## Chapter\n\nSome words about one setting.\n".repeat(1100);
+  assert.ok(manual.length > 40000);
+  const note = normalizeNote(serializeNote({ title: "Manual", body: manual }));
+  assert.equal(note.body, manual);
+  assert.equal(noteTextOverflow(manual), 0);
+});
+
+test("noteTextOverflow says how far past the limit a text runs", () => {
+  assert.equal(noteTextOverflow(""), 0);
+  assert.equal(noteTextOverflow(undefined), 0);
+  assert.equal(noteTextOverflow("x".repeat(NOTE_TEXT_LIMIT)), 0);
+  assert.equal(noteTextOverflow("x".repeat(NOTE_TEXT_LIMIT + 25)), 25);
 });
 
 test("the editor's model table has a column for every field a model row keeps", () => {

@@ -40,6 +40,8 @@ import {
   noteIsEmpty,
   noteShowsTileFace,
   normalizeNote,
+  NOTE_TEXT_LIMIT,
+  noteTextOverflow,
   onlyCopy,
   OWN_PACK,
   isOwnPackRow,
@@ -914,6 +916,16 @@ function graphLoraLoaders() {
 
 let openDialog = null;
 
+// The note keeps NOTE_TEXT_LIMIT characters of how-to text and cuts the rest,
+// so the editor refuses to Save past it instead of losing the end unseen.
+const TOO_LONG_START = "The how-to is";
+
+function tooLongText(text) {
+  const over = noteTextOverflow(text);
+  if (!over) return "";
+  return `${TOO_LONG_START} ${over.toLocaleString("en-US")} characters over the ${NOTE_TEXT_LIMIT.toLocaleString("en-US")} a note holds. Shorten it or split it across two notes, then Save.`;
+}
+
 function closeEditor() {
   if (!openDialog) return;
   openDialog.abort.abort();
@@ -1005,6 +1017,11 @@ async function openEditor(state) {
   const save = el("button", "ausboss-note-btn primary", "Save");
   save.type = "button";
   foot.append(error, el("span", "spacer"), cancel, save);
+  const refuseTooLong = (text) => {
+    const message = tooLongText(text);
+    if (message) error.textContent = message;
+    return Boolean(message);
+  };
   dialog.append(head, body, foot);
   overlay.append(dialog);
 
@@ -1043,6 +1060,11 @@ async function openEditor(state) {
   bodyBox.placeholder = "## How it works\n\n1. Load your image\n2. Drag the padding edges\n3. Queue\n\nMarkdown: # headings, **bold**, `code`, [links](https://...), - lists";
   form.append(field("How-to (Markdown)", bodyBox,
     "Use pipe tables and [teal]text[/teal], [green], [amber], or [glow] with a matching closing tag."));
+  // Save would cut a text past the limit, so say so while it is typed.
+  bodyBox.addEventListener("input", () => {
+    const message = tooLongText(bodyBox.value);
+    if (message || error.textContent.startsWith(TOO_LONG_START)) error.textContent = message;
+  });
   const formatTools = el("div", "ausboss-note-mdtools");
   formatTools.setAttribute("role", "group");
   formatTools.setAttribute("aria-label", "Format selected text or insert a table");
@@ -1150,6 +1172,7 @@ async function openEditor(state) {
   body.append(form);
   jsonToggle.addEventListener("click", () => {
     if (!showingJson) {
+      if (refuseTooLong(bodyBox.value)) return;
       jsonBox.value = JSON.stringify(readForm(), null, 2);
       body.textContent = "";
       body.append(field("Card JSON", jsonBox, "The exact text stored in the workflow. Save applies it."));
@@ -1157,7 +1180,9 @@ async function openEditor(state) {
     } else {
       // Going back to the form discards JSON edits that did not parse.
       try {
-        const parsed = normalizeNote(JSON.parse(jsonBox.value));
+        const raw = JSON.parse(jsonBox.value);
+        if (refuseTooLong(raw?.body)) return;
+        const parsed = normalizeNote(raw);
         Object.assign(draft, parsed);
         closeEditor();
         state.note = parsed;
@@ -1174,13 +1199,19 @@ async function openEditor(state) {
   const commit = () => {
     let next;
     if (showingJson) {
+      let raw;
       try {
-        next = normalizeNote(JSON.parse(jsonBox.value));
+        raw = JSON.parse(jsonBox.value);
       } catch {
         error.textContent = "That JSON does not parse - fix it or Cancel.";
         return;
       }
-    } else next = readForm();
+      if (refuseTooLong(raw?.body)) return;
+      next = normalizeNote(raw);
+    } else {
+      if (refuseTooLong(bodyBox.value)) return;
+      next = readForm();
+    }
     const enteringTile = next.layout === "tile" && state.note.layout !== "tile";
     state.note = next;
     state.valueWidget.value = serializeNote(next);
