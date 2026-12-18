@@ -30,6 +30,7 @@ Most of them are for image and video work. ComfyUI's core nodes already cover th
 - **[Layout Boxes](#layout-boxes):** draw boxes where things and words go in the picture, for MOSS-Image.
 - **[Image Compare A/B](#image-compare-ab):** a before-and-after slider, and a brush to mix the two.
 - **[LoRA Loader](#lora-loader):** a whole LoRA stack in one node, each row with its own switch and strength.
+- **[Workflow Bookmark](#workflow-bookmark):** mark spots in a workflow and jump to them with a shortcut key or fit a whole Group on screen.
 - **[Workflow Switches](#workflow-switches):** turn parts of a workflow off and on from one small card.
 
 The **?** in a classic node's title bar opens a short card with its inputs and outputs. In Nodes 2.0, right-click the node and choose **About this node**. Every node also has a longer help page in ComfyUI's node help panel. I post the workflows I make with them on [Civitai](https://civitai.com/user/AusBoss) and [X @Zanzibased](https://x.com/Zanzibased), and videos of them on [YouTube @ausbossdev](https://www.youtube.com/@ausbossdev). Can't open Civitai? All my workflows are on [my Discord](https://discord.gg/RwVxY9Fuaj) too.
@@ -514,6 +515,10 @@ A stopwatch for the whole run, with no wires. It starts when the queue starts ru
 ### Step Preview
 
 Shows the picture while it is being made, one step at a time, so you can stop a run that is going wrong after the first few steps. It has no wires: put it anywhere and it shows whichever sampler is working. **STOP** stops this run; **STOP ALL** also empties the queue. When the picture is saved, the finished picture replaces the last step. It turns on ComfyUI's step pictures for its own runs, unless you chose a preview method yourself. The [help page](js/docs/AUSBOSS_NODES_StepPreview.md) covers sharper step pictures.
+
+### Workflow Bookmark
+
+Marks spots in a large workflow so you can jump straight to them with a shortcut key. Drop one beside a section or inside a Group, click the **Key** badge to record a key (top-row numbers, number pad, letters, or combos like `Shift + 1`), and choose **Here** (clear of the top bar and sidebar at your chosen **Zoom**, with a one-click button to grab your current view zoom) or **Group** (auto-fits the whole Group on any screen). Press the same key again to bounce back to where you were working. Bookmarks stay strictly inside the open workflow tab across multiple tabs, work inside subgraphs, and appear sorted by key in the top bar and right-click menu. The node never runs and has no wires.
 
 ### Workflow Switches
 

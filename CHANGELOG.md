@@ -4,6 +4,14 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **New node: Workflow Bookmark 🆎.** Mark spots in a workflow and jump to them
+  with a shortcut key, without leaving the open workflow tab. Click the key
+  badge to record a key (top row, number pad or combo), pick **Here** for a
+  zoom level clear of the top bar and sidebar or **Group** to fit the whole
+  group on screen, and press the same key again to bounce back to your previous
+  view. Bookmarks also appear sorted by key in the top bar and on the
+  right-click menu, work in both Classic and Nodes 2.0, and stay inside the
+  active tab across multiple open workflows.
 - **Workflow Note 🆎 holds a whole user manual.** The how-to text now takes
   up to 200,000 characters instead of 20,000. Saving a longer text used to
   cut off everything past the limit without a word; the editor now says how

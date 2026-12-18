@@ -115,6 +115,7 @@ PUBLIC_NODE_IDS = {
     "AUSBOSS_NODES_VideoCropRotatePad",
     "AUSBOSS_NODES_VideoCropRotatePadClip",
     "AUSBOSS_NODES_VideoPieces",
+    "AUSBOSS_NODES_WorkflowBookmark",
     "AUSBOSS_NODES_WorkflowNote",
     "AUSBOSS_NODES_WorkflowNoteTile",
     "AUSBOSS_NODES_WorkflowSwitches",
