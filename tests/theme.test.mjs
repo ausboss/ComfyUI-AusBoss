@@ -9,7 +9,7 @@ import { THEME } from "../js/shared/theme.mjs";
 const ON_THEME = [
   "js/shared/widget_card.mjs", "js/shared/scrub_input.mjs", "js/shared/slide_switch.mjs",
   "js/input_preview/index.js", "js/shared/panel_controls.mjs", "js/shared/picture_stepper.mjs",
-  "js/shared/step_preview.mjs",
+  "js/shared/step_preview.mjs", "js/workflow_bookmark/index.js",
 ];
 
 test("the card, number box, switch and picture bar carry no colour of their own", () => {
