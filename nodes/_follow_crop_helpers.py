@@ -245,11 +245,18 @@ def plan_track(mask: torch.Tensor, size: int = 768, room: float = 2.2, max_up: f
     big = np.maximum(box[:, 2], box[:, 3])
     held = np.array([big[max(0, i - _HOLD_FRAMES) : i + _HOLD_FRAMES + 1].max() for i in range(count)])
     sides = np.maximum(size / max_up, np.maximum(_time_gauss(held, 8), big / 1.5) * room)
+    height, width = int(mask.shape[1]), int(mask.shape[2])
     slack = (sides - big) / 2
     for steadiness in _STEADY:
         cx, cy = _time_gauss(box[:, 0], steadiness), _time_gauss(box[:, 1], steadiness)
         if (np.abs(cx - box[:, 0]) <= slack * 0.6).all() and (np.abs(cy - box[:, 1]) <= slack * 0.6).all():
             break
+    # Inside the picture wherever the square fits: the thing is in the picture, so a square pushed back in
+    # still holds it, and nothing past the edge has to be made up.
+    if (sides <= width).all():
+        cx = np.clip(cx, sides / 2, width - sides / 2)
+    if (sides <= height).all():
+        cy = np.clip(cy, sides / 2, height - sides / 2)
     return FollowTrack(
         size=int(size),
         sides=torch.from_numpy(sides).float(),
@@ -272,7 +279,11 @@ def _crop_positions(track: FollowTrack, index: int, device) -> tuple[torch.Tenso
 
 
 def cut_crop(images: torch.Tensor, track: FollowTrack) -> torch.Tensor:
-    """The square of every frame at ``track.size`` pixels. Past the picture's edge the picture is mirrored."""
+    """The square of every frame at ``track.size`` pixels. Past the picture's edge its last pixels repeat.
+
+    Never a mirror: a mirrored copy of a face sits unhidden beside the hidden one, and a model that is
+    shown it draws the old person again.
+    """
     out = torch.empty((images.shape[0], track.size, track.size, images.shape[-1]), dtype=images.dtype, device=images.device)
     height, width = images.shape[1:3]
     for index in range(images.shape[0]):
@@ -289,7 +300,7 @@ def cut_crop(images: torch.Tensor, track: FollowTrack) -> torch.Tensor:
             if right - left >= 2 and bottom - top >= 2:
                 planes = _blur_planes(planes[:, top:bottom, left:right], sigma)
                 xs, ys = xs - left, ys - top
-        cut = _sample(planes, xs, ys, "bicubic", "reflection")
+        cut = _sample(planes, xs, ys, "bicubic", "border")
         out[index] = cut.clamp(0.0, 1.0).movedim(0, -1).to(images.dtype)
     return out
 
@@ -339,6 +350,9 @@ def lay_back(crop: torch.Tensor, track: FollowTrack, index: int, height: int, wi
 # -------------------------------------------------------------------- hiding
 
 
+_HIDE_BLOCKS = 7.0  # blur blocks across the hidden thing
+
+
 def hide_area(crop: torch.Tensor, crop_mask: torch.Tensor, track: FollowTrack, outline: float):
     """The crop with the marked area blurred away, for a model that must not see what was there.
 
@@ -365,10 +379,15 @@ def hide_area(crop: torch.Tensor, crop_mask: torch.Tensor, track: FollowTrack, o
             continue
         weight = blur_mask(grow_shrink_mask(area[None], rim), 0.012 * side)[0].unsqueeze(-1)
         planes = crop[index].movedim(-1, 0).float()[None]
-        cells = max(1, side // 24)
+        # How coarse the blur is goes by the size of the thing, not of the crop: about seven blocks across
+        # it. A fixed block hid a small face well and left a big one (a close-up) easy to recognise, and a
+        # model that can recognise the old face keeps it.
+        thing = float(track.faces[index]) / float(track.sides[index]) * side
+        block = max(side / 32.0, thing / _HIDE_BLOCKS)
+        cells = max(1, round(side / block))
         flat = functional.interpolate(planes, size=(cells, cells), mode="area")
         flat = functional.interpolate(flat, size=(side, side), mode="bilinear", align_corners=False)[0]
-        flat = _blur_planes(flat, 0.03 * side).movedim(0, -1).to(crop.dtype)
+        flat = _blur_planes(flat, max(0.03 * side, 0.9 * block)).movedim(0, -1).to(crop.dtype)
         mixed = crop[index] * (1.0 - weight) + flat * weight
         hidden[index] = torch.where(weight > 0, mixed, crop[index])
     keep = 1.0 - grow_shrink_mask(union[None], max(1, round(0.03 * side)))

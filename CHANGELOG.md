@@ -8,6 +8,19 @@ All notable changes to ComfyUI-AusBoss are documented here.
   **swap the face and hair** also brings the hair from your picture: its
   colour, length and style. **swap the face** still keeps the clip's hair.
   Mask the hair as well as the face, or the old hair stays.
+- **Follow Crop 🆎 no longer shows a model a second copy of the face.**
+  On a close-up the square reached past the picture's edge and was filled
+  with a mirror of the clip, so a face swap saw the old face again there
+  and drew the old person. The square is now pushed back inside the
+  picture where it fits, and filled with the edge's own colour where it
+  does not.
+- **Follow Crop 🆎 hides a big face as well as a small one.** The blur
+  that hides the old face now grows with the face, so a close-up no longer
+  stays recognisable through it.
+- **Follow Crop 🆎 can redraw more than it follows.** The new
+  **also_redraw** input takes a second mask, such as the hair around a
+  face. The square keeps following the first mask, so long hair does not
+  blow it up.
 - **Workflow Note 🆎 holds a whole user manual.** The how-to text now takes
   up to 200,000 characters instead of 20,000. Saving a longer text used to
   cut off everything past the limit without a word; the editor now says how

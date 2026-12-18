@@ -158,7 +158,17 @@ class TrackTests(unittest.TestCase):
 
     def test_a_tiny_face_is_not_blown_up_more_than_six_times(self):
         _, mask = make_clip(radius=3, missing=())
-        self.assertTrue(bool((plan_track(mask, size=768).sides >= 768 / 6 - 1e-3).all()))
+        # 768 / 6 = 128 px, but the test clip is 96 px tall and the square never leaves the picture.
+        self.assertTrue(bool((plan_track(mask, size=768).sides >= min(768 / 6, 96) - 1e-3).all()))
+
+    def test_a_square_taller_than_the_picture_stays_on_the_thing(self):
+        # Long hair down the whole frame: the square is taller than the picture, so it cannot be pushed inside.
+        # It stays centred on the thing up and down, and is still pushed inside left to right where it fits.
+        mask = torch.zeros(12, 96, 400); mask[:, 2:94, 4:32] = 1.0
+        track = plan_track(mask, size=64, room=2.6)
+        self.assertTrue(bool((track.sides > 96).all()))
+        self.assertTrue(bool(((track.centers[:, 1] - 48).abs() < 2).all()))
+        self.assertTrue(bool((track.centers[:, 0] - track.sides / 2 >= -1e-3).all()))
 
 
 class CropTests(unittest.TestCase):
@@ -172,15 +182,21 @@ class CropTests(unittest.TestCase):
             inside = mask[index, top:bottom, left:right] > 0.5
             self.assertGreaterEqual(psnr(patch[inside], images[index, top:bottom, left:right][inside]), 40.0)
 
-    def test_square_over_the_edge_is_mirrored_and_never_comes_back(self):
+    def test_a_thing_in_the_corner_gets_a_square_inside_the_picture(self):
+        # A square past the edge used to be filled with a mirror of the clip: a second, unhidden copy of the
+        # face that the model then drew again. The square is pushed back in, so nothing has to be made up.
         images, mask = make_clip(start=(6.0, 6.0), end=(6.0, 6.0), missing=())
         track = plan_track(mask, size=64)
+        half = track.sides / 2
+        self.assertTrue(bool((track.centers[:, 0] - half >= -1e-3).all() and (track.centers[:, 1] - half >= -1e-3).all()))
+        self.assertTrue(bool((track.centers[:, 0] + half <= 128 + 1e-3).all() and (track.centers[:, 1] + half <= 96 + 1e-3).all()))
         crop = cut_crop(images, track)
         self.assertTrue(bool(torch.isfinite(crop).all()))
         patch, (top, left, bottom, right) = lay_back(crop[0], track, 0, 96, 128)
         self.assertEqual((top, left), (0, 0))
         self.assertEqual(tuple(patch.shape[:2]), (bottom - top, right - left))
-        self.assertFalse(bool(crop_masks(torch.ones_like(mask), track)[0].all()))
+        self.assertTrue(bool(crop_masks(torch.ones_like(mask), track)[0].all()))  # every crop pixel is the clip's own
+        self.assertTrue(bool((crop_masks(mask, track)[0] > 0.5).any()))  # and the thing is still in it
 
     def test_the_square_lands_on_the_pixels_it_was_cut_from(self):
         track = FollowTrack(

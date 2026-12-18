@@ -131,6 +131,13 @@ class AusBossFollowCrop:
                         "made from the video played backwards, still in backwards order. The two are joined."
                     },
                 ),
+                "also_redraw": (
+                    "MASK",
+                    {
+                        "tooltip": "Optional: more to redraw around the thing, such as the hair around a face. "
+                        "The square still follows the first mask, so long hair does not blow it up."
+                    },
+                ),
             },
         }
 
@@ -146,7 +153,7 @@ class AusBossFollowCrop:
     )
     FUNCTION = "crop"
 
-    def crop(self, images, mask, size=768, room=2.2, outline=30.0, mask_backwards=None):
+    def crop(self, images, mask, size=768, room=2.2, outline=30.0, mask_backwards=None, also_redraw=None):
         images = _frames(images, "Follow Crop")
         count, height, width = (int(side) for side in images.shape[:3])
         mask = _fit_mask(mask, count, height, width, "The mask")
@@ -158,10 +165,15 @@ class AusBossFollowCrop:
         joined = join_masks(mask, mask_backwards) if mask_backwards is not None else (mask >= 0.5).float()
         track = plan_track(joined, size=int(size), room=float(room))
         crop = cut_crop(images, track)
-        hidden, redraw, keep = hide_area(crop, crop_masks(joined, track), track, float(outline))
+        area = joined
+        if also_redraw is not None:
+            more = (_fit_mask(also_redraw, count, height, width, "The also_redraw mask") >= 0.5).float()
+            # Only in frames where the thing itself was found: the rest stay as they are.
+            area = torch.maximum(joined, more * track.seen.to(more)[:, None, None])
+        hidden, redraw, keep = hide_area(crop, crop_masks(area, track), track, float(outline))
         follow = {
             "images": images,
-            "mask": joined > 0.5,  # Kept as on/off: a quarter of the memory.
+            "mask": area > 0.5,  # Kept as on/off: a quarter of the memory.
             "track": track,
             "grow": max(10.0, float(outline) + 4.0),
         }
