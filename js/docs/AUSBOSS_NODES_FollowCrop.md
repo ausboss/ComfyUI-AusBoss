@@ -49,6 +49,16 @@ first mask alone, so long hair does not make it huge; the extra area is
 hidden, redrawn and pasted back with the rest. Hair that hangs past the
 square stays the clip's.
 
+## Keep the movement: lips and eyes
+
+A hidden face has no mouth or eyes, so the model makes up how they move:
+someone eating in your clip may just stare in the result. Wire a mask of
+the lips and eyes into **show_shapes** (Mask by Name 🆎 with
+"the lips, the eyes, the eyebrows" and **all of them**). They are drawn as
+plain white shapes on the hidden output, so the model sees when the mouth
+opens and where the eyes are, and nothing else of the old face. The crop
+output and the redraw area do not change.
+
 ## Fast camera moves
 
 A tracker that loses a face in a fast camera move often never finds it

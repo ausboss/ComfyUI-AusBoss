@@ -253,7 +253,8 @@
     ],
     "optional": [
       "mask_backwards",
-      "also_redraw"
+      "also_redraw",
+      "show_shapes"
     ],
     "outputs": [
       [

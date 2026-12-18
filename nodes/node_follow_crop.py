@@ -8,6 +8,7 @@ from ._follow_crop_helpers import (
     FollowTrack,
     crop_masks,
     cut_crop,
+    draw_shapes,
     hide_area,
     join_masks,
     paste_back,
@@ -138,6 +139,13 @@ class AusBossFollowCrop:
                         "The square still follows the first mask, so long hair does not blow it up."
                     },
                 ),
+                "show_shapes": (
+                    "MASK",
+                    {
+                        "tooltip": "Optional: shapes drawn in white on the hidden output, such as the lips and "
+                        "eyes of a face. The model then sees how they move and nothing else of the old face."
+                    },
+                ),
             },
         }
 
@@ -153,7 +161,9 @@ class AusBossFollowCrop:
     )
     FUNCTION = "crop"
 
-    def crop(self, images, mask, size=768, room=2.2, outline=30.0, mask_backwards=None, also_redraw=None):
+    def crop(
+        self, images, mask, size=768, room=2.2, outline=30.0, mask_backwards=None, also_redraw=None, show_shapes=None
+    ):
         images = _frames(images, "Follow Crop")
         count, height, width = (int(side) for side in images.shape[:3])
         mask = _fit_mask(mask, count, height, width, "The mask")
@@ -171,6 +181,10 @@ class AusBossFollowCrop:
             # Only in frames where the thing itself was found: the rest stay as they are.
             area = torch.maximum(joined, more * track.seen.to(more)[:, None, None])
         hidden, redraw, keep = hide_area(crop, crop_masks(area, track), track, float(outline))
+        if show_shapes is not None:
+            shapes = (_fit_mask(show_shapes, count, height, width, "The show_shapes mask") >= 0.5).float()
+            # Only where something is hidden: a shape on a frame left alone would be a white mark on it.
+            hidden = draw_shapes(hidden, crop_masks(shapes * track.seen.to(shapes)[:, None, None], track) * (redraw >= 0.5))
         follow = {
             "images": images,
             "mask": area > 0.5,  # Kept as on/off: a quarter of the memory.

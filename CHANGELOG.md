@@ -17,6 +17,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **Follow Crop 🆎 hides a big face as well as a small one.** The blur
   that hides the old face now grows with the face, so a close-up no longer
   stays recognisable through it.
+- **Follow Crop 🆎 can show a model how the mouth and eyes move.** The new
+  **show_shapes** input takes a mask of the lips and eyes and draws them
+  as plain white shapes on the hidden output. A face swap then follows the
+  clip's eating, talking and blinking, and still sees nothing else of the
+  old face.
 - **Follow Crop 🆎 can redraw more than it follows.** The new
   **also_redraw** input takes a second mask, such as the hair around a
   face. The square keeps following the first mask, so long hair does not

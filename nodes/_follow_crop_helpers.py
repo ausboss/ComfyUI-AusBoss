@@ -394,6 +394,26 @@ def hide_area(crop: torch.Tensor, crop_mask: torch.Tensor, track: FollowTrack, o
     return hidden, redraw, keep
 
 
+def draw_shapes(hidden: torch.Tensor, shapes: torch.Tensor) -> torch.Tensor:
+    """The hidden crop with ``shapes`` drawn on it as plain white, with a dark edge.
+
+    A hidden face has no mouth or eyes, so a model that redraws it makes up how they move. The bare
+    shapes of the lips and eyes tell it where they are and how open, and nothing about whose they were.
+    """
+    side = hidden.shape[1]
+    edge = max(1, round(side / 300.0))
+    out = hidden.clone()
+    for index in range(hidden.shape[0]):
+        raise_if_interrupted()
+        shape = shapes[index] >= 0.5
+        if not bool(shape.any()):
+            continue
+        around = grow_shrink_mask(shape[None].float(), edge)[0] >= 0.5
+        out[index][around] = 0.0
+        out[index][shape] = 1.0
+    return out
+
+
 # ------------------------------------------------------------------- pasting
 
 

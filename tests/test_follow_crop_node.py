@@ -27,7 +27,7 @@ class FollowCropNodeTests(unittest.TestCase):
     def test_inputs_and_outputs_are_the_agreed_ones(self):
         crop = AusBossFollowCrop.INPUT_TYPES()
         self.assertEqual(list(crop["required"]), ["images", "mask", "size", "room", "outline"])
-        self.assertEqual(list(crop["optional"]), ["mask_backwards", "also_redraw"])
+        self.assertEqual(list(crop["optional"]), ["mask_backwards", "also_redraw", "show_shapes"])
         self.assertEqual(AusBossFollowCrop.RETURN_TYPES, ("IMAGE", "IMAGE", "MASK", "MASK", "AUSBOSS_FOLLOW_CROP", "STRING"))
         self.assertEqual(AusBossFollowCrop.RETURN_NAMES, ("crop", "hidden", "redraw_mask", "keep_mask", "follow", "report"))
         paste = AusBossFollowPaste.INPUT_TYPES()
@@ -98,6 +98,20 @@ class FollowCropNodeTests(unittest.TestCase):
         self.assertTrue(torch.equal(follow["track"].centers, follow_more["track"].centers))
         self.assertGreater(float(redraw_more.sum()), float(redraw.sum()) * 1.2)
         self.assertGreater(int(follow_more["mask"].sum()), int(follow["mask"].sum()))
+
+    def test_show_shapes_draws_white_on_the_hidden_crop_only(self):
+        # A mouth inside a hidden face: white on the hidden output, the real crop and the redraw untouched.
+        images, mask = make_clip(start=(60.0, 48.0), end=(60.0, 48.0), missing=())
+        mouth = torch.zeros_like(mask); mouth[:, 50:53, 56:64] = 1.0
+        away = torch.zeros_like(mask); away[:, 2:5, 2:5] = 1.0  # outside the hidden area: not drawn
+        crop, hidden, redraw, _, _, _ = self.crop_node.crop(images, mask, size=64)
+        crop_s, hidden_s, redraw_s, _, _, _ = self.crop_node.crop(images, mask, size=64, show_shapes=torch.maximum(mouth, away))
+        self.assertTrue(torch.equal(crop, crop_s))
+        self.assertTrue(torch.equal(redraw, redraw_s))
+        changed = (hidden_s != hidden).any(dim=-1)
+        self.assertTrue(bool(changed.any()))
+        self.assertFalse(bool((changed & (redraw < 0.5)).any()))
+        self.assertGreater(int((hidden_s == 1.0).all(dim=-1).sum()), 0)
 
     def test_one_search_is_used_as_it_is(self):
         images, mask = make_clip(missing=())
