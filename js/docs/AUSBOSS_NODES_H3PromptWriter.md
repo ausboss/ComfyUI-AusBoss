@@ -154,6 +154,11 @@ Connect a video, then pick what it is for:
   moving with the words, where the eyes look, and the clip's hair and
   clothes. You can leave the box empty. With a text model on **clip**, the
   writer describes the new face from Picture 1.
+- **swap the face and hair**: the same as **swap the face**, and the hair
+  comes from the picture too: its colour, length and style. The clip keeps
+  its clothes. The mask has to cover the hair as well as the face, or the
+  old hair stays: in **Mask by Name 🆎** type `the face, the hair` and set
+  **Several** to **all of them**.
 
 If your swap keeps the video's audio, connect it to **video_sound** (it shows
 once a video is connected) and turn on
@@ -165,7 +170,7 @@ talks. Another voice in the sound, such as an interviewer off screen, stays
 in the sound, and your person's lips stay still for it.
 
 With an active video, **copy its moves**, **swap the person**, **change
-something**, **new voice** and **swap the face** use the incoming clip to set the frame count. **Length** says **From the clip**;
+something**, **new voice**, **swap the face** and **swap the face and hair** use the incoming clip to set the frame count. **Length** says **From the clip**;
 set the clip's length upstream. The bar does not show a guessed duration or offer
 retiming controls for these jobs. H3 rounds the frame count to a supported length.
 Other video jobs, or turning the video off, use the editable **Length** again.

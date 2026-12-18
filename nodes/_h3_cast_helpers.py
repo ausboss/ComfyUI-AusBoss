@@ -32,9 +32,10 @@ KEEP = "keep going"
 REVOICE = "new voice"
 EDIT = "change something"
 FACE = "swap the face"  # A person swap for a clip cut down to a face: _h3_face_job.py.
-VIDEO_JOBS = (MOVES, SWAP, KEEP, REVOICE, EDIT, FACE)
-KEEPS_ITS_LENGTH = (MOVES, SWAP, REVOICE, EDIT, FACE)  # These follow a clip, so the new one runs as long as the old one.
-NEEDS_NO_WORDS = (SWAP, KEEP, FACE)
+FACE_HAIR = "swap the face and hair"  # The face job, with the new person's hair as well.
+VIDEO_JOBS = (MOVES, SWAP, KEEP, REVOICE, EDIT, FACE, FACE_HAIR)
+KEEPS_ITS_LENGTH = (MOVES, SWAP, REVOICE, EDIT, FACE, FACE_HAIR)  # These follow a clip, so the new one runs as long as the old one.
+NEEDS_NO_WORDS = (SWAP, KEEP, FACE, FACE_HAIR)
 
 TOKEN = re.compile(r"@(\d)\b")
 ANY_NUMBER = re.compile(r"@(\d+)\b")  # @10 too, which is no picture.

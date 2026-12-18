@@ -4,6 +4,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **H3 Prompt Writer can swap the face and the hair.** The new video job
+  **swap the face and hair** also brings the hair from your picture: its
+  colour, length and style. **swap the face** still keeps the clip's hair.
+  Mask the hair as well as the face, or the old hair stays.
 - **Workflow Note 🆎 holds a whole user manual.** The how-to text now takes
   up to 200,000 characters instead of 20,000. Saving a longer text used to
   cut off everything past the limit without a word; the editor now says how

@@ -9,7 +9,7 @@ from ._h3_cast_helpers import CLIP_CLOTHES, DESCRIBE_PERSON, DESCRIBE_PERSON_ALL
 from ._h3_prompt_helpers import find_beats, find_speech, split_sections, write_prompt
 from ._h3_script_helpers import CAMERAS, LOOKS, script_report
 from ._h3_swap_reader import read_swap
-from ._h3_face_job import DESCRIBE_FACE, FACE, face_jobs, face_wording
+from ._h3_face_job import DESCRIBE_FACE, DESCRIBE_FACE_HAIR, FACE, FACE_HAIR, face_jobs, face_wording
 from ._h3_model_asks import BUILT_IN as BUILT_IN_ASKS, parse_asks
 from ._h3_tidy_helpers import TIDY_SYSTEM, tidy_script
 from ._route_errors import safe_route_error
@@ -292,7 +292,8 @@ class AusBossH3PromptWriter:
                             "What the video is for: copy its moves, swap the person in it, keep it going, give it "
                             "a new voice, or change something in it and keep the person (a hat, a shirt). Swap the "
                             "face is for a video cut down to one face: every picture shows the new face, and the "
-                            "video keeps its expressions, hair and clothes. All but keep going ignore Seconds and "
+                            "video keeps its expressions, hair and clothes. Swap the face and hair also brings the "
+                            "picture's hair; mask the hair too. All but keep going ignore Seconds and "
                             "keep the video's length."
                         ),
                     },
@@ -423,7 +424,8 @@ class AusBossH3PromptWriter:
         asks = asks or {}
         # A clip that keeps its own sound has no room for a score: the finished clip plays the video's sound.
         # A face swap is written as a person swap with one new person, then reworded for a face (_h3_face_job.py).
-        face = video is not None and video_job == FACE
+        face = video is not None and video_job in (FACE, FACE_HAIR)
+        with_hair = video_job == FACE_HAIR
         if face:
             video_job = SWAP
         if video is not None and (video_job == EDIT or (video_job == SWAP and clip_sound)):
@@ -449,7 +451,7 @@ class AusBossH3PromptWriter:
             # person's clothes, not the new ones, so with hair and face only each piece after a cut picked its own
             # outfit (58 s party clip, 2026-12-04).
             if face:
-                look, longest = DESCRIBE_FACE, 60
+                look, longest = (DESCRIBE_FACE_HAIR, 80) if with_hair else (DESCRIBE_FACE, 60)
             elif not CLIP_CLOTHES.search(typed or ""):
                 look, longest = asks.get("full", DESCRIBE_PERSON_ALL), 90
             else:
@@ -493,7 +495,7 @@ class AusBossH3PromptWriter:
             asks=asks,
         )
         if face:
-            text = face_wording(text, len(given))
+            text = face_wording(text, len(given), hair=with_hair)
         ordered = [*given.values(), None, None, None, None][: len(PICTURES)]
         return (text, *ordered, video, video_sound, voice, song, song_under, frames, *clip_shape(video, ordered[0]), keeps_clip_sound,
                 who_goes)
@@ -532,7 +534,7 @@ def _register_routes():
             seconds = min(max(int(body.get("seconds", 8)), 4), LONGEST_SECONDS)
             jobs = {int(slot): job for slot, job in dict(body.get("jobs") or {}).items() if job in JOBS and int(slot) in PICTURES}
             video = body.get("video") if body.get("video") in VIDEO_JOBS else ""
-            if video == FACE:  # Read as the person swap it is written as.
+            if video in (FACE, FACE_HAIR):  # Read as the person swap it is written as.
                 video, jobs = SWAP, face_jobs(jobs)
             return web.json_response(script_report(str(body.get("script", ""))[:LONGEST_SCRIPT], seconds, jobs, video))
         except (TypeError, ValueError) as error:
