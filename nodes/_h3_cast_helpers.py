@@ -193,16 +193,42 @@ _SEP = r"(?:\s*,\s*|\s+and\s+|\s+with\s+)"
 _MOOD = r"(?:neutral|serious|blank|stern|calm|relaxed|pensive|thoughtful|focused|happy|sad|surprised|angry)"
 _UNTIL_AND = r"(?:(?!\s+(?:and|with)\b)[^,.;])*"  # the rest of that phrase, up to the next "and" or "with"
 _MOMENT = [
+    # Real answers (Qwen3-VL 8B on 20 photos, 2026-12-18): the photo's pose and moment, said in more ways.
+    _SEP + r"(?:(?:her|his|their)\s+)?(?:both\s+)?(?:hands?|fingers?|arms?)\s+(?:\w+ly\s+)?(?:resting|touching|supporting|"
+    r"cupping|framing|holding|raised|crossed|folded|propping|covering|on|under|near|by)\b[^,.;]*",
+    _SEP + r"(?:(?:her|his|their)\s+)?eyes?\s+(?:\w+ly\s+)?(?:looking|gazing|staring|glancing|open|opened|closed|shut|"
+    r"narrowed|squinting|wide|half)\b[^,.;]*",
+    _SEP + r"(?:(?:her|his|their)\s+)?gaze\b[^,.;]*",
+    _SEP + r"(?:(?:soft|calm|relaxed),?\s+)?neutral\s+(?:facial\s+)?features\b[^,.;]*",
+    _SEP + r"(?:(?:her|his|their)\s+)?face\s+(?:still|straight|forward|in\s+(?:an?\s+)?" + _MOOD + r"\s+expression)\b[^,.;]*",
+    r"(?:\s*,\s*|\s+and\s+|\s+)(?:all\s+)?in\s+an?\s+(?:[\w-]+,?\s+){0,3}pose\b[^,.;]*",
+    r"(?<=lips)\s+(?:slightly\s+|gently\s+|softly\s+)?(?:parted|apart|pursed)\b",
     _SEP + r"(?:(?:her|his|their)\s+)?(?:eyes?\s+(?:closed|shut|open|half[- ]closed)|(?:closed|shut|half[- ]closed)\s+eyes?)\b",
-    _SEP + r"(?:a\s+|an\s+)?(?:slight\s+|soft\s+|gentle\s+|warm\s+|big\s+|wide\s+|faint\s+|broad\s+)?"
+    _SEP + r"(?:a\s+|an\s+)?(?:slight\s+|soft\s+|gentle\s+|warm\s+|big\s+|wide\s+|faint\s+|broad\s+|small\s+|little\s+|subtle\s+)?"
     r"(?:smile|smiling|grin|grinning|frown|frowning|smirk|smirking|laughing)\b[^,.;]*",
     r"(?:\s*,\s*|\s+and\s+|\s+)(?:looking|gazing|staring|glancing)\b[^,.;]*",
     _SEP + r"(?:(?:her|his|their)\s+)?(?:(?:slightly\s+)?open\s+mouth|mouth\s+(?:slightly\s+)?(?:open|closed|agape))\b[^,.;]*",
-    _SEP + r"(?:(?:her|his|their)\s+)?head\s+(?:tilted|turned|bowed|lowered|raised)\b[^,.;]*",
+    _SEP + r"(?:(?:her|his|their)\s+)?head\s+(?:tilted|turned|bowed|lowered|raised|straight|forward|level|still|up|down)\b[^,.;]*",
     # "a neutral expression", "face neutral": a face held still for the whole video
     _SEP + r"(?:(?:her|his|their)\s+)?(?:an?\s+)?" + _MOOD + r"\s+(?:facial\s+)?(?:expression|face)\b" + _UNTIL_AND,
     _SEP + r"(?:(?:her|his|their)\s+)?(?:facial\s+)?(?:expression|face)\s+(?:is\s+)?" + _MOOD + r"\b" + _UNTIL_AND,
 ]
+
+
+# What a picture-reading model says is not there ("and no visible beard", "wearing no makeup"): naming it can put it in
+# the picture, so it goes, with the verb in front of it ("wearing", "has").
+_ABSENT = (r",?\s*(?:and\s+|with\s+)*(?:(?:is\s+|are\s+)?(?:wearing|wears|has|have|having|showing|shows)\s+)?"
+           r"(?:no|without)\s+(?:visible\s+)?[^,.;]*")
+# A word left with nothing after it, by a cut above or by an answer that ran out of length: "... eyebrows, wearing."
+_HANGING = re.compile(r"(?:\s*,)?\s+(?:and|with|wearing|wears|has|have|in|of|or)\s*$", re.I)
+
+
+def no_hanging_word(words):
+    """The words without a joining word left dangling at the end."""
+    words = words.strip(" .,;:")
+    while _HANGING.search(words):
+        words = _HANGING.sub("", words).strip(" .,;:")
+    return words
 
 
 def drop_moments(words):
@@ -210,13 +236,31 @@ def drop_moments(words):
     kept = re.sub(r"^(an?)\s+(?:smiling|grinning|laughing|frowning|smirking)\s+", r"\1 ", words, flags=re.I)
     for pattern in _MOMENT:
         kept = re.sub(pattern, "", kept, flags=re.I)
+    kept = re.sub(r"\s*,(?:\s*,)+", ",", kept)
     if kept != words:
         # "a woman, long black hair" or "a man and short grey hair" after a cut reads "a woman with ..."
         kept = re.sub(r"^(an?\s+(?:man|woman|person|boy|girl))(?:\s*,\s*|\s+and\s+)(?:with\s+)?", r"\1 with ", kept,
                       flags=re.I)
     return kept.strip(" .,;:")
 
-def add_looks(text, jobs, describe):
+# The photo's hair, for a swap that keeps the clip's own hair: named in the looks line, it pulls the clip's hair toward
+# the photo's. A colour or style word before a comma ("dark, tousled hair") goes with it.
+_HAIR_WORD = r"(?:hair|bangs|fringe|ponytails?|pigtails|braids?|buns?|updo|curls|locks|hairstyle)"
+_HAIR_ADJ = (r"(?:dark|light|long|short|straight|wavy|curly|tousled|messy|thick|thin|fine|sleek|shiny|glossy|black|"
+             r"brown|blonde|blond|red|auburn|grey|gray|white|silver|loose|flowing|voluminous|[\w]+-length)")
+_HAIR_PART = re.compile(r"(?:\s*,\s*|\s+and\s+|\s+with\s+)(?:" + _HAIR_ADJ + r"\s*,\s*)*(?:(?!\s+(?:and|with)\s)[^,.;])*?\b"
+                        + _HAIR_WORD + r"\b[^,.;]*", re.I)
+
+
+def drop_hair(words):
+    """A looks line without the photo's hair: "a woman with bright red hair, pointed ears" -> "a woman with pointed
+    ears"."""
+    kept = _HAIR_PART.sub("", words)
+    kept = re.sub(r"^(an?\s+(?:man|woman|person|boy|girl))(?:\s*,\s*|\s+and\s+)(?:with\s+)?", r"\1 with ", kept, flags=re.I)
+    return kept.strip(" .,;:")
+
+
+def add_looks(text, jobs, describe, hair=True):
     """A swap's script with an @N looks like line for each new person who has none, written by describe(slot), a
     small picture-reading model shown that person's picture. Without such a line H3 kept the original person for the
     first seconds (2026-11-07), so a connected model writes it when the user didn't."""
@@ -229,8 +273,11 @@ def add_looks(text, jobs, describe):
         words = re.sub(r'["\u201c\u201d]', "", words).strip(" .,;:")
         words = re.sub(r"^(?:the\s+)?(?:person|subject)\s+(?:in\s+the\s+picture\s+)?(?:is|looks\s+like)\s+", "", words, flags=re.I)
         # "and no visible beard": naming what isn't there can put it in the picture.
-        words = re.sub(r",?\s*(?:and\s+|with\s+)*(?:no|without)\s+(?:visible\s+)?[^,.;]*", "", words, flags=re.I).strip(" .,;:")
+        words = re.sub(_ABSENT, "", words, flags=re.I).strip(" .,;:")
         words = drop_moments(words)
+        if not hair:
+            words = drop_hair(words)
+        words = no_hanging_word(words)
         if words:
             text = f"{text.rstrip()}\n@{slot} looks like {words[:1].lower() + words[1:]}"
     return text
@@ -284,8 +331,8 @@ def add_who_goes(text, jobs, describe):
         raise ValueError(NAME_WHO_GOES)
     if not words or _NOBODY.match(words):
         return text
-    words = re.sub(r",?\s*(?:and\s+|with\s+)*(?:no|without)\s+(?:visible\s+)?[^,.;]*", "", words, flags=re.I).strip(" .,;:")
-    words = drop_head_items(words)
+    words = re.sub(_ABSENT, "", words, flags=re.I).strip(" .,;:")
+    words = no_hanging_word(drop_head_items(words))
     words = re.sub(r"^(?:a|an|one)\s+", "the ", words, flags=re.I)
     if not words.lower().startswith("the "):
         words = f"the {words[:1].lower() + words[1:]}"

@@ -456,7 +456,8 @@ class AusBossH3PromptWriter:
                 look, longest = asks.get("full", DESCRIBE_PERSON_ALL), 90
             else:
                 look, longest = asks.get("describe", DESCRIBE_PERSON), 60
-            script = add_looks(script, jobs, lambda slot: model_asker(clip, given[slot])(look, longest))
+            script = add_looks(script, jobs, lambda slot: model_asker(clip, given[slot])(look, longest),
+                               hair=not (face and not with_hair))
         frames = clip_frames(seconds)
         if video_job in KEEPS_ITS_LENGTH:
             frames = video_frames(video.shape[0])

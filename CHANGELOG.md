@@ -4,6 +4,16 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **H3 Prompt Writer's picture description no longer copies the photo's
+  pose.** When the small picture model describes the new person, what the
+  photo caught in the moment (hands on the cheeks, a smile, parted lips,
+  where the eyes look) is left out, so the new person does not copy it.
+  With **swap the face**, the description also leaves out the hair, so
+  the clip keeps its own. A description no longer ends on a loose word
+  such as "wearing".
+- **A switch row now updates a node's preview switch.** When a Workflow
+  Switches row turns a node's preview on or off, the switch on that node
+  follows it and shows the picture.
 - **H3 Prompt Writer can swap the face and the hair.** The new video job
   **swap the face and hair** also brings the hair from your picture: its
   colour, length and style. **swap the face** still keeps the clip's hair.

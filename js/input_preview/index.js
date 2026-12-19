@@ -352,6 +352,14 @@ function installPreviewSwitch(state, signal) {
   if (!widget) return;
   hideWidget(widget);
   state.bar.append(makePreviewToggle(state, signal));
+  // A value set from outside the bar (a Workflow Switches row, a script) is
+  // written the way a hand edit is, through the widget's callback: follow it,
+  // or the bar shows the old state and hides the picture the run saved.
+  chainCallback(widget, "callback", () => {
+    if (!state.alive) return;
+    const on = previewEnabled(state);
+    if (state.root.classList.contains("preview-off") === on) syncPreviewMode(state, true);
+  });
   chainCallback(state.node, "onConfigure", () => queueMicrotask(() => {
     if (!state.alive) return;
     hideWidget(widget);
