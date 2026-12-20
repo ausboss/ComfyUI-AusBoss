@@ -1800,6 +1800,11 @@
       ]
     ]
   },
+  "AUSBOSS_NODES_WorkflowBookmark": {
+    "required": [],
+    "optional": [],
+    "outputs": []
+  },
   "AUSBOSS_NODES_WorkflowNote": {
     "required": [
       "note"

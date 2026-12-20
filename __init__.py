@@ -72,6 +72,7 @@ NODE_MODULES = [
     "node_video_crop_rotate_pad",
     "node_video_crop_rotate_pad_clip",
     "node_video_pieces",
+    "node_workflow_bookmark",
     "node_workflow_note",
     "node_workflow_switches",
 ]
