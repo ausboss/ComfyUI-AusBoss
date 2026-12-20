@@ -51,7 +51,7 @@ export function clipLengthWords(timing) {
 // These video jobs keep the clip's own camera (Python MOVES_ARE and
 // SWAP_VIDEO say so; a new voice or a change keeps the clip as it was shot).
 // "keep going" makes new footage, so its camera is still the user's words.
-const CAMERA_FROM_CLIP = ["copy its moves", "swap the person", "new voice", "change something", "swap the face"];
+const CAMERA_FROM_CLIP = ["copy its moves", "swap the person", "new voice", "change something", "swap the face", "swap the face and hair"];
 
 // The Camera list's first choice adds no camera words. With a clip wired for
 // one of those jobs that means the clip's own camera, so it reads that way.
@@ -63,6 +63,6 @@ export function cameraChoiceLabel(value, values, node) {
 
 // Keep in step with Python KEEPS_ITS_LENGTH. Other jobs use seconds normally.
 export function clipSetsDuration(node, values) {
-  return ["copy its moves", "swap the person", "new voice", "change something", "swap the face"].includes(values.video_job)
+  return ["copy its moves", "swap the person", "new voice", "change something", "swap the face", "swap the face and hair"].includes(values.video_job)
     && linkSource(node, "video") !== null;
 }

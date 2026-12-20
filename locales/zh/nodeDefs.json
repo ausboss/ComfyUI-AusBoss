@@ -2452,6 +2452,12 @@
       },
       "mask_backwards": {
         "name": "倒放遮罩"
+      },
+      "also_redraw": {
+        "name": "额外重绘"
+      },
+      "show_shapes": {
+        "name": "显示形状"
       }
     },
     "outputs": {

@@ -41,6 +41,24 @@ the rest exactly as it is.
 - **report**: how many frames the mask was found in, and which frames were
   left alone.
 
+## More to redraw: hair around a face
+
+Wire a second mask into **also_redraw** when more than the followed thing
+should change, such as the hair around a face. The square still follows the
+first mask alone, so long hair does not make it huge; the extra area is
+hidden, redrawn and pasted back with the rest. Hair that hangs past the
+square stays the clip's.
+
+## Keep the movement: lips and eyes
+
+A hidden face has no mouth or eyes, so the model makes up how they move:
+someone eating in your clip may just stare in the result. Wire a mask of
+the lips and eyes into **show_shapes** (Mask by Name 🆎 with
+"the lips, the eyes, the eyebrows" and **all of them**). They are drawn as
+plain white shapes on the hidden output, so the model sees when the mouth
+opens and where the eyes are, and nothing else of the old face. The crop
+output and the redraw area do not change.
+
 ## Fast camera moves
 
 A tracker that loses a face in a fast camera move often never finds it
@@ -73,5 +91,8 @@ your mask is used exactly as it is.
 - Specks under 2% of the biggest marked area are ignored.
 - When the square is shrunk to fit the crop, the mask is widened a little
   first so thin parts (a finger, a strand of hair) are not lost.
-- Where the square hangs over the edge of the picture, the crop is filled
-  by mirroring. Follow Paste never pastes those pixels.
+- Near an edge of the picture the square is pushed back inside. A square
+  bigger than the picture is filled past the edge with the edge's own
+  colour, never a mirror of the picture: a model that saw that second copy
+  of a face drew the old person again. Follow Paste never pastes those
+  pixels.
