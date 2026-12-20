@@ -46,12 +46,23 @@ class FaceJobTests(unittest.TestCase):
     def setUp(self):
         self.node = AusBossH3PromptWriter()
 
+    def test_the_face_and_hair_job_brings_the_hair(self):
+        from nodes._h3_face_job import face_wording
+        swap = ("@1 is the person in <Picture 1>, with the same face, hair and clothes. change only the person. "
+                "@1 has the face, hair and clothes of the person in <Picture 1>")
+        face, hair = face_wording(swap, 1), face_wording(swap, 1, hair=True)
+        self.assertIn("The hair and clothes of the original person stay.", face)
+        self.assertIn("with the same face and hair. The clothes of the original person stay.", hair)
+        self.assertIn("has the face and hair of the person in <Picture 1>", hair)
+        self.assertIn("change only whose face and hair it is.", hair)
+        self.assertNotIn("hair and clothes of the original", hair)
+
     def test_the_job_is_added_at_the_end(self):
         # Saved workflows keep the video job by name; the older choices keep their places.
         self.assertEqual(VIDEO_JOBS[:5], ("copy its moves", "swap the person", "keep going", "new voice", "change something"))
-        self.assertEqual(VIDEO_JOBS[-1], FACE)
+        self.assertEqual(VIDEO_JOBS[5:], (FACE, "swap the face and hair"))
         listed = AusBossH3PromptWriter.INPUT_TYPES()["optional"]["video_job"][0]
-        self.assertEqual(listed[-1], FACE)
+        self.assertEqual(listed[-2:], [FACE, "swap the face and hair"])
 
     def test_one_picture_writes_the_expression_lines(self):
         answers = {DESCRIBE_WHO_GOES: "The man in the grey hoodie.", DESCRIBE_FACE: "A man with round dark-rimmed glasses."}

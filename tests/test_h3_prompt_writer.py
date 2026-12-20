@@ -1087,6 +1087,82 @@ class VideoJobTests(unittest.TestCase):
         self.assertEqual(add_looks("Swap him for @1.", {1: "person"}, lambda slot: said),
                          "Swap him for @1.\n@1 looks like a man with curly brown hair, wearing dark-framed glasses")
 
+    def test_the_looks_line_from_real_answers(self):
+        # Qwen3-VL 8B's answers to the face and face-and-hair questions on 20 photos (2026-12-18). A pose of the
+        # photo ("hands resting on her cheeks") or a moment ("lips slightly parted", "gaze forward") would be drawn
+        # on the new person, so neither reaches the prompt.
+        from nodes._h3_cast_helpers import add_looks
+        cases = {
+            "a woman with freckles, light brown hair framing her face, and hands resting on her cheeks, eyes looking straight ahead":
+                "a woman with freckles, light brown hair framing her face",
+            "a woman with long, wavy, light brown hair framing her face, freckles across her nose and cheeks, and defined eyebrows, hands gently supporting her chin.":
+                "a woman with long, wavy, light brown hair framing her face, freckles across her nose and cheeks, and defined eyebrows",
+            "a woman with dark straight bangs framing her face, light brown eyes, freckles across her nose and cheeks, and full lips slightly parted, hands gently touching her cheeks":
+                "a woman with dark straight bangs framing her face, light brown eyes, freckles across her nose and cheeks, and full lips",
+            "a woman with dark, tousled hair partially covering her forehead, defined eyebrows, freckles across her nose and cheeks, and glossy orange lips, all in a neutral, still pose":
+                "a woman with dark, tousled hair partially covering her forehead, defined eyebrows, freckles across her nose and cheeks, and glossy orange lips",
+            "a woman with dark, arched eyebrows, freckles across her nose and cheeks, and a neutral expression with her eyes slightly narrowed":
+                "a woman with dark, arched eyebrows, freckles across her nose and cheeks",
+            "a woman with long, wavy blonde hair and soft, natural-looking eyebrows, no glasses, no beard, face in neutral expression":
+                "a woman with long, wavy blonde hair and soft, natural-looking eyebrows",
+            "a woman with straight dark eyebrows, light-colored eyes, and full lips, no glasses, no beard, face still":
+                "a woman with straight dark eyebrows, light-colored eyes, and full lips",
+            "a woman with dark eyebrows, no glasses, no beard, neutral facial expression, eyes slightly open, gaze forward, head straight":
+                "a woman with dark eyebrows",
+            "a woman with closed eyes, defined eyebrows, and a small smile": "a woman with defined eyebrows",
+            "a woman with shoulder-length dark brown wavy hair, thin arched eyebrows, and neutral facial features":
+                "a woman with shoulder-length dark brown wavy hair, thin arched eyebrows",
+            "a woman with natural eyebrows, and soft, neutral facial features": "a woman with natural eyebrows",
+            "a woman with bright red hair, pointed ears, thick dark eyebrows, and large blue eyes, no glasses, no beard, neutral expression, eyes open and looking forward, head straight":
+                "a woman with bright red hair, pointed ears, thick dark eyebrows, and large blue eyes",
+            "a woman with short black-and-blonde bob hair, straight bangs, and defined eyebrows, looking directly forward without expression or smile":
+                "a woman with short black-and-blonde bob hair, straight bangs, and defined eyebrows",
+            "a woman with long, dark brown hair flowing behind her, no glasses, no beard, with defined eyebrows and a neutral facial expression":
+                "a woman with long, dark brown hair flowing behind her, with defined eyebrows",
+        }
+        for said, kept in cases.items():
+            with self.subTest(said=said):
+                self.assertEqual(add_looks("Swap him for @1.", {1: "person"}, lambda slot, said=said: said),
+                                 f"Swap him for @1.\n@1 looks like {kept}")
+
+    def test_a_face_only_looks_line_names_no_hair(self):
+        # With the hair left as the clip's, a looks line that names the photo's hair pulls the clip's hair toward it.
+        from nodes._h3_cast_helpers import add_looks
+        cases = {
+            "a woman with dark straight bangs framing her face, light brown eyes, freckles across her nose and cheeks, and full lips":
+                "a woman with light brown eyes, freckles across her nose and cheeks, and full lips",
+            "a woman with freckles, light brown hair framing her face, and hands resting on her cheeks": "a woman with freckles",
+            "a woman with bright red hair, pointed ears, thick dark eyebrows, and large blue eyes":
+                "a woman with pointed ears, thick dark eyebrows, and large blue eyes",
+            "a woman with dark hair, no glasses, no beard, thin eyebrows, and a neutral facial expression": "a woman with thin eyebrows",
+            "a woman with dark, tousled hair partially covering her forehead, defined eyebrows, and glossy orange lips":
+                "a woman with defined eyebrows, and glossy orange lips",
+            "a man with a short beard and round glasses": "a man with a short beard and round glasses",
+        }
+        for said, kept in cases.items():
+            with self.subTest(said=said):
+                self.assertEqual(add_looks("Swap him for @1.", {1: "person"}, lambda slot, said=said: said, hair=False),
+                                 f"Swap him for @1.\n@1 looks like {kept}")
+
+    def test_the_looks_line_leaves_no_word_hanging(self):
+        # A face swap's looks line ended "... dark eyebrows, wearing." (2026-12-18): the model said what the person
+        # was not wearing, the "no ..." part was dropped and its verb stayed. Neither that nor an answer cut off
+        # mid-phrase leaves a word with nothing after it.
+        from nodes._h3_cast_helpers import add_looks
+        cases = {
+            "a woman with short dark wavy hair, freckles and defined dark eyebrows, wearing no makeup":
+                "a woman with short dark wavy hair, freckles and defined dark eyebrows",
+            "a man with short grey hair, has no beard": "a man with short grey hair",
+            "a woman with long red hair, wearing no glasses, with freckles": "a woman with long red hair, with freckles",
+            "a woman with black hair in a bob and dark eyebrows, wearing": "a woman with black hair in a bob and dark eyebrows",
+            "a man with a short beard and": "a man with a short beard",
+            "a man wearing round glasses": "a man wearing round glasses",
+        }
+        for said, kept in cases.items():
+            with self.subTest(said=said):
+                self.assertEqual(add_looks("Swap him for @1.", {1: "person"}, lambda slot, said=said: said),
+                                 f"Swap him for @1.\n@1 looks like {kept}")
+
     def test_the_looks_line_drops_what_changes_from_moment_to_moment(self):
         # "closed eyes" from a photo's looks line kept the swapped woman's eyes shut (2026-12-02): a looks line keeps
         # what lasts (hair, face, clothes) and drops expression, eyes open or shut, gaze, mouth and head turn.

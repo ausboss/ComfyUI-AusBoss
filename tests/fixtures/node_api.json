@@ -252,7 +252,9 @@
       "outline"
     ],
     "optional": [
-      "mask_backwards"
+      "mask_backwards",
+      "also_redraw",
+      "show_shapes"
     ],
     "outputs": [
       [
