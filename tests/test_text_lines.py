@@ -92,8 +92,48 @@ class TextLinesNodeTests(unittest.TestCase):
 
     def test_inputs_and_their_order(self):
         inputs = AusBossTextLines.INPUT_TYPES()
-        self.assertEqual(list(inputs), ["required"])
+        self.assertEqual(list(inputs), ["required", "optional"])
         self.assertEqual(list(inputs["required"]), ["text", "split", "remove_numbering", "limit"])
+        self.assertEqual(list(inputs["optional"]), ["file"])
+
+class FileTests(unittest.TestCase):
+    """The file choice reads a .txt below the input folder and nothing else."""
+
+    def setUp(self):
+        import tempfile
+        import types
+        from nodes import _text_files
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = Path(self.dir.name) / "input"
+        (self.root / "lists").mkdir(parents=True)
+        (self.root / "lists" / "shots.txt").write_text("1. a red car\n---\n2. a blue boat\nat dawn\n", encoding="utf-8")
+        (Path(self.dir.name) / "secret.txt").write_text("outside", encoding="utf-8")
+        self.module = _text_files
+        self.saved = _text_files.folder_paths
+        _text_files.folder_paths = types.SimpleNamespace(get_input_directory=lambda: str(self.root))
+
+    def tearDown(self):
+        self.module.folder_paths = self.saved
+        self.dir.cleanup()
+
+    def test_lists_the_text_files_below_the_input_folder(self):
+        self.assertEqual(self.module.text_files(), ["lists/shots.txt"])
+
+    def test_the_file_replaces_the_text_box(self):
+        lines, numbers, count = AusBossTextLines().split("typed", "--- line", True, 0, file="lists/shots.txt")
+        self.assertEqual(lines, ["a red car", "a blue boat\nat dawn"])
+        self.assertEqual((numbers, count), ([1, 2], 2))
+        self.assertEqual(AusBossTextLines().split("typed", file="none")[0], ["typed"])
+
+    def test_a_path_outside_the_input_folder_is_refused(self):
+        for name in ("../secret.txt", str(Path(self.dir.name) / "secret.txt"), "lists/../../secret.txt", "lists"):
+            with self.assertRaises(FileNotFoundError):
+                AusBossTextLines().split("typed", file=name)
+
+    def test_a_changed_file_runs_again(self):
+        before = AusBossTextLines.IS_CHANGED("typed", file="lists/shots.txt")
+        (self.root / "lists" / "shots.txt").write_text("changed", encoding="utf-8")
+        self.assertNotEqual(before, AusBossTextLines.IS_CHANGED("typed", file="lists/shots.txt"))
 
 
 if __name__ == "__main__":

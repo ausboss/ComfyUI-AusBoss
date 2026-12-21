@@ -1643,6 +1643,9 @@
       },
       "limit": {
         "name": "上限"
+      },
+      "file": {
+        "name": "文件"
       }
     },
     "outputs": {

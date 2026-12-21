@@ -109,11 +109,11 @@ def _own_prompt_only(prompt, extra_pnginfo, unique_id, number):
     """The run's own prompt out of a prompt list, for this file's metadata. Never costs a picture."""
     from ._prompt_sets_helpers import own_prompt
     from ._text_lines_helpers import split_items
-    from .node_cast_prompt_sets import _read_file
+    from ._text_files import read_text_file
 
     workflow = extra_pnginfo.get("workflow") if isinstance(extra_pnginfo, dict) else None
     try:
-        prompt, workflow = own_prompt(prompt, workflow, unique_id, number, split_items, _read_file)
+        prompt, workflow = own_prompt(prompt, workflow, unique_id, number, split_items, lambda name: read_text_file(name, "Save Image"))
     except Exception as exc:  # noqa: BLE001 - keep the whole metadata rather than lose the file
         detail = str(exc).encode("ascii", "replace").decode("ascii")
         print(f"[AusBoss] Save Image: kept the whole prompt list in the file ({detail}).")

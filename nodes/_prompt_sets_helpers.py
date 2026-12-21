@@ -45,8 +45,13 @@ def join_set(parts):
 
 # -- trimming a saved file's metadata to one run
 
-def _one_text_lines(inputs, number, split_items):
+def _one_text_lines(inputs, number, split_items, read_file=None):
     text = inputs.get("text")
+    chosen = inputs.get("file")
+    if isinstance(chosen, str) and chosen and chosen != "none":
+        if read_file is None:
+            return None
+        text = read_file(chosen)
     if not isinstance(text, str):
         return None
     items = split_items(text, inputs.get("split", "each line"), inputs.get("remove_numbering", True), inputs.get("limit", 0))
@@ -74,6 +79,9 @@ def _one_set(inputs, number, read_file=None):
 
 
 # class type -> (the text input, the widget values to write once trimmed)
+# Where the file choice sits in a list node's saved widget values.
+FILE_POSITION = {"AUSBOSS_NODES_CastPromptSets": 1, "AUSBOSS_NODES_TextLines": 4}
+
 TRIMMABLE = {
     "AUSBOSS_NODES_TextLines": "text",
     "AUSBOSS_NODES_CastPromptSets": "text",
@@ -179,15 +187,15 @@ def _trim(prompt, workflow, source_id, number, split_items, read_file):
     inputs = source.get("inputs") or {}
     if field is None or not isinstance(inputs.get(field), str):
         return
+    from_file = isinstance(inputs.get("file"), str) and inputs.get("file") not in ("", "none")
     if source["class_type"] == "AUSBOSS_NODES_CastPromptSets":
-        from_file = isinstance(inputs.get("file"), str) and inputs.get("file") not in ("", "none")
         text = _one_set(inputs, number, read_file)
-        if text is not None and from_file:
-            inputs["file"] = "none"
     else:
-        text = _one_text_lines(inputs, number, split_items)
+        text = _one_text_lines(inputs, number, split_items, read_file)
     if text is None:
         return
+    if from_file:
+        inputs["file"] = "none"
     inputs[field] = text
     if source["class_type"] == "AUSBOSS_NODES_TextLines":
         inputs["limit"] = 0
@@ -196,6 +204,6 @@ def _trim(prompt, workflow, source_id, number, split_items, read_file):
         if chain:
             _write_widget(chain[-1][0], field, text)
             _write_promoted(chain, field, text)
-            if inputs.get("file") == "none" and source["class_type"] == "AUSBOSS_NODES_CastPromptSets":
-                _write_widget(chain[-1][0], "file", "none", position=1)
+            if from_file:
+                _write_widget(chain[-1][0], "file", "none", position=FILE_POSITION[source["class_type"]])
                 _write_promoted(chain, "file", "none", position=None)

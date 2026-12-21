@@ -226,6 +226,19 @@ class OwnPromptTests(unittest.TestCase):
         untouched, _ = own_prompt(prompt, workflow, "9", 2, split_items)
         self.assertEqual(untouched["3"]["inputs"]["text"], "typed")
 
+    def test_text_lines_from_a_file_write_the_line_and_clear_the_file(self):
+        prompt, workflow = self.graph("AUSBOSS_NODES_TextLines", "typed",
+                                      {"split": "--- line", "remove_numbering": True, "limit": 0, "file": "list.txt"})
+        workflow["nodes"][0]["widgets_values"] = ["typed", "--- line", True, 0, "list.txt"]
+        workflow["nodes"][0]["widgets_values_named"] = {"text": "typed", "split": "--- line", "remove_numbering": True,
+                                                        "limit": 0, "file": "list.txt"}
+        read = {"list.txt": "first\n---\nsecond, two lines\nlong\n---\nthird"}.get
+        new_prompt, new_workflow = own_prompt(prompt, workflow, "9", 2, split_items, read)
+        self.assertEqual(new_prompt["3"]["inputs"]["text"], "second, two lines\nlong")
+        self.assertEqual(new_prompt["3"]["inputs"]["file"], "none")
+        self.assertEqual(new_workflow["nodes"][0]["widgets_values"], ["second, two lines\nlong", "--- line", True, 0, "none"])
+        self.assertEqual(new_workflow["nodes"][0]["widgets_values_named"]["file"], "none")
+
     def test_text_lines(self):
         prompt, workflow = self.graph("AUSBOSS_NODES_TextLines", "a\nb\nc", {"split": "each line", "limit": 2})
         new_prompt, _ = own_prompt(prompt, workflow, "9", 2, split_items)

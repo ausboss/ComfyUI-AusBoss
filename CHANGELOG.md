@@ -19,6 +19,9 @@ All notable changes to ComfyUI-AusBoss are documented here.
   whole list.
 - **Text Lines can split at `---` lines.** The new **--- line** choice keeps
   a prompt with empty lines in it together.
+- **Text Lines can read its lines from a text file.** Put a `.txt` file in
+  ComfyUI's `input` folder and pick it in the new **File** choice; it is
+  read again whenever it changes.
 - **Mask by Name is about three times faster on a clip.** A clip is
   searched without SAM 3's edge passes, which read the area around every
   match again in every frame. On a 4.5 s clip the lips, eyes and eyebrows

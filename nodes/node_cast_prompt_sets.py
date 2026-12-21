@@ -3,16 +3,8 @@
 from __future__ import annotations
 
 import hashlib
-import os
-
-try:
-    import folder_paths
-except ImportError:  # offline tests
-    folder_paths = None
-
 from ._prompt_sets_helpers import SET_PARTS, split_sets
-
-NO_FILE = "none"
+from ._text_files import NO_FILE, read_text_file, text_files
 _EXAMPLE = (
     "Photo of two friends at a cafe table on a sunny terrace.\n---\n"
     "A man with short dark hair in a grey linen shirt, holding a coffee cup.\n---\n"
@@ -23,27 +15,8 @@ _EXAMPLE = (
 )
 
 
-def _text_files():
-    """The .txt files in ComfyUI's input folder and its subfolders, as names below it."""
-    if folder_paths is None:
-        return []
-    root = folder_paths.get_input_directory()
-    found = []
-    for folder, _dirs, files in os.walk(root):
-        for name in files:
-            if name.lower().endswith(".txt"):
-                found.append(os.path.relpath(os.path.join(folder, name), root).replace("\\", "/"))
-    return sorted(found)
-
-
 def _read_file(name):
-    """Reads a file picked from the list; anything that is not below the input folder is refused."""
-    root = os.path.realpath(folder_paths.get_input_directory())
-    path = os.path.realpath(os.path.join(root, name))
-    if os.path.commonpath([root, path]) != root or not name.lower().endswith(".txt") or not os.path.isfile(path):
-        raise FileNotFoundError("Cast Prompt Sets: pick a .txt file from the list. '{}' is not one.".format(name))
-    with open(path, "r", encoding="utf-8-sig") as handle:
-        return handle.read()
+    return read_text_file(name, "Cast Prompt Sets")
 
 
 class AusBossCastPromptSets:
@@ -68,7 +41,7 @@ class AusBossCastPromptSets:
                 }),
             },
             "optional": {
-                "file": ([NO_FILE] + _text_files(), {
+                "file": ([NO_FILE] + text_files(), {
                     "default": NO_FILE,
                     "tooltip": "A .txt file from ComfyUI's input folder, in the same format. It replaces the text box.",
                 }),

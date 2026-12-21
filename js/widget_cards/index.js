@@ -498,6 +498,7 @@ const CARDS = {
       { widget: "split", label: "Split at", kind: "segment" },
       { widget: "remove_numbering", label: "Numbering", onText: "remove", offText: "keep" },
       { widget: "limit", label: "Limit" },
+      { widget: "file", label: "File", kind: "select" },
     ],
   },
   // Many Cast Canvas pictures in one text: --- between the parts of a
@@ -506,7 +507,7 @@ const CARDS = {
     minWidth: 320,
     rows: [
       { widget: "text", kind: "textarea", placeholder: "Scene\n---\nBox 1\n---\nBox 2\n===\nNext picture", height: 140, grow: true },
-      { widget: "file", label: "File" },
+      { widget: "file", label: "File", kind: "select" },
     ],
   },
   // The seed arrives on a socket (forceInput), so the card is the prompt

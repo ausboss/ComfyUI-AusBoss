@@ -30,6 +30,10 @@ are loaded once, not once for each line.
   as written.
 - **Limit** (`limit`): The most lines to run. 0 runs them all. Set it when
   a text model might write more lines than you asked for.
+- **File** (`file`): A `.txt` file to read instead of the text box. Put it
+  in ComfyUI's `input` folder (a subfolder is fine) and pick it from the
+  list. **none** uses the text box. A changed file is read again on the next
+  run.
 
 ## Outputs
 
