@@ -23,7 +23,7 @@ import { app } from "../../../scripts/app.js";
 import { chainCallback, chainHandler, keepDomWidgetWidthAuto, notifyAusbossChange, showToast } from "../shared/index.mjs";
 import { isAppShortcut, keepKeyInField } from "../shared/canvas_passthrough.mjs";
 import { executionIdOf } from "../shared/graph_ids.mjs";
-import { HANDLES, HANDLE_PX, copiedRect, drawnRect, fromPixels, inputLink, movedRect, nudgedRect, resizedRect, textOn, wholePixels, wiredNumber } from "../shared/layout_boxes.mjs";
+import { HANDLES, HANDLE_PX, copiedRect, drawnRect, fromPixels, inputLink, movedRect, nudgedRect, resizedRect, textOn, wholePixels, wiredNumber, wiredSource } from "../shared/layout_boxes.mjs";
 import { CAPTION_TYPE, HINT_TYPE, compactAction, panelSwitch } from "../shared/panel_controls.mjs";
 import { WIDGET_FRAME, fillNodeHeight } from "../shared/panel_layout.mjs";
 import { isForeignRun } from "../shared/prompt_scope.mjs";
@@ -32,7 +32,7 @@ import { CONTROL_HEIGHT, FONT_UI, RADIUS_CARD, RADIUS_CONTROL, RADIUS_XS, SELECT
 import { commitWidgetValue } from "../shared/widget_card_math.mjs";
 import {
   GRID, KINDS, KIND_LABELS, STRENGTH_MAX, STRENGTH_MIN, STRENGTH_STEP,
-  bigEnough, createHistory, downstreamIds, holdsGround, loraLabel, newId, nextColor, parseCanvas, pickerGroups,
+  addedBoxRect, bigEnough, createHistory, downstreamIds, loraChipText, loraLabel, newId, nextColor, parseCanvas, pickerGroups, starterBoxes,
   allOverlaps, record, redo, seal, serializeCanvas, setOwner, shapeMenu, shownOverlaps, sizeForMegapixels, sizeForPicture,
   sizeForShape, sizeMenu, snapBoxes, snapOptions, undo,
 } from "../shared/cast_canvas_math.mjs";
@@ -52,13 +52,17 @@ const INPUT_SIDE = 1; // LiteGraph.INPUT
 const MIN_WIDTH = 420;
 const OPENING_WIDTH = 480;
 const BAR_HEIGHT = CONTROL_HEIGHT;
-const CHIPS_HEIGHT = 24;
 const GAP = 6;
 const STAGE_MIN = 150;
 const STAGE_MARGIN = 6;
 const STAGE_MAX = 900;
-// Until the box editor is measured: its height with nothing chosen.
-const EDITOR_GUESS = 56;
+// Until the list under the stage is measured: its height with no boxes.
+const LIST_GUESS = 90;
+// A caption field is one line, and grows to two as it fills.
+const CAPTION_ONE_LINE = 22;
+const CAPTION_TWO_LINES = 38;
+// How often each canvas looks again at its size (a wired size changes upstream).
+const WIRED_SIZE_MS = 400;
 const MOVE_START = 3;
 const DRAW_START = 5;
 const ZOOM_SETTLE_MS = 160;
@@ -111,6 +115,8 @@ function ensureCss() {
 .ausboss-cc-select:focus-visible{outline:2px solid ${T.brand};outline-offset:1px}
 .ausboss-cc-size{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${HINT_TYPE}font-variant-numeric:tabular-nums}
 .ausboss-cc-size b{color:${T.label};font-weight:600}
+.ausboss-cc-size.linked{flex:1 1 auto;font-size:11px;color:${T.label}}
+.ausboss-cc-size.linked b{color:${T.ink}}
 @container ausboss-cc (max-width:440px){.ausboss-cc-bar.pic .ausboss-cc-size{visibility:hidden}}
 .ausboss-cc-bar .ausboss-panel-switch{align-self:center;margin-left:0}
 .ausboss-cc-icon{width:24px;padding:0;font-size:13px}
@@ -124,20 +130,23 @@ function ensureCss() {
 .ausboss-cc-lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:3}
 .ausboss-cc-lines polygon{stroke-width:calc(2px*var(--cc-u));vector-effect:non-scaling-stroke;stroke-linejoin:round}
 .ausboss-cc-box{position:absolute;container-type:size;box-shadow:inset 0 0 0 calc(1.5px*var(--cc-u)) var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);cursor:move}
-.ausboss-cc-box.lora{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 30%,transparent) 0 calc(6px*var(--cc-u)),color-mix(in srgb,var(--c) 8%,transparent) calc(6px*var(--cc-u)) calc(12px*var(--cc-u)))}
 .ausboss-cc-box.sel{z-index:2;box-shadow:inset 0 0 0 calc(2.5px*var(--cc-u)) var(--c),0 0 0 calc(1px*var(--cc-u)) rgba(0,0,0,.6)}
 .ausboss-cc-box.off{opacity:.38;box-shadow:inset 0 0 0 calc(1.5px*var(--cc-u)) var(--c);background:transparent;border:calc(1px*var(--cc-u)) dashed var(--c)}
-.ausboss-cc-frame.pic .ausboss-cc-box:not(.lora){background:color-mix(in srgb,var(--c) 6%,transparent)}
-.ausboss-cc-frame.pic .ausboss-cc-box.lora{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 16%,transparent) 0 calc(3px*var(--cc-u)),transparent calc(3px*var(--cc-u)) calc(14px*var(--cc-u)))}
-.ausboss-cc-frame.pic .ausboss-cc-caption{display:none}
+.ausboss-cc-frame.pic .ausboss-cc-box{background:color-mix(in srgb,var(--c) 6%,transparent)}
 .ausboss-cc-tag{position:absolute;left:0;top:0;max-width:100%;height:calc(16px*var(--cc-u));padding:0 calc(5px*var(--cc-u));border-radius:0 0 calc(4px*var(--cc-u)) 0;background:var(--c);color:var(--t);font:600 calc(10px*var(--cc-u))/calc(16px*var(--cc-u)) ${FONT_UI};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+.ausboss-cc-box.moving>.ausboss-cc-tag{max-width:calc(100% - 70px*var(--cc-u))}
 .ausboss-cc-tag b{font-weight:800;margin-right:calc(4px*var(--cc-u))}
-.ausboss-cc-loras{position:absolute;left:calc(3px*var(--cc-u));bottom:calc(3px*var(--cc-u));max-width:calc(100% - 6px*var(--cc-u));height:calc(16px*var(--cc-u));padding:0 calc(6px*var(--cc-u));border-radius:999px;background:rgba(0,0,0,.72);color:${T.ink};font:600 calc(10px*var(--cc-u))/calc(16px*var(--cc-u)) ${FONT_UI};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
-.ausboss-cc-caption{position:absolute;left:0;right:0;top:calc(18px*var(--cc-u));bottom:calc(20px*var(--cc-u));padding:0 calc(5px*var(--cc-u));overflow:hidden;color:${T.ink};font:calc(11px*var(--cc-u))/1.3 ${FONT_UI};text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9);white-space:pre-line;word-break:break-word;pointer-events:none}
-.ausboss-cc-px{position:absolute;right:calc(3px*var(--cc-u));bottom:calc(3px*var(--cc-u));height:calc(16px*var(--cc-u));padding:0 calc(5px*var(--cc-u));border-radius:calc(4px*var(--cc-u));background:rgba(0,0,0,.72);color:${T.ink};font:600 calc(10px*var(--cc-u))/calc(16px*var(--cc-u)) ${FONT_UI};font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;display:none}
-.ausboss-cc-box.sel>.ausboss-cc-px{display:block}
-@container (max-width:110px){.ausboss-cc-box>.ausboss-cc-caption,.ausboss-cc-box.sel>.ausboss-cc-px{display:none}}
-@container (max-height:56px){.ausboss-cc-box>.ausboss-cc-caption{display:none}}
+.ausboss-cc-loras{position:absolute;left:calc(3px*var(--cc-u));bottom:calc(3px*var(--cc-u));max-width:calc(100% - 6px*var(--cc-u));height:calc(17px*var(--cc-u));padding:0 calc(7px*var(--cc-u));border-radius:999px;background:var(--c);color:var(--t);font:700 calc(10px*var(--cc-u))/calc(17px*var(--cc-u)) ${FONT_UI};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;box-shadow:0 1px 3px rgba(0,0,0,.5)}
+.ausboss-cc-caption{position:absolute;left:0;right:0;top:calc(19px*var(--cc-u));bottom:calc(22px*var(--cc-u));padding:0 calc(5px*var(--cc-u));overflow:hidden;color:${T.ink};font:calc(11px*var(--cc-u))/1.3 ${FONT_UI};text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 2px rgba(0,0,0,.9);white-space:pre-line;word-break:break-word;pointer-events:none}
+.ausboss-cc-box:not(.chip)>.ausboss-cc-caption{bottom:calc(3px*var(--cc-u))}
+.ausboss-cc-caption.empty{color:${T.faint};font-style:italic}
+.ausboss-cc-frame.pic .ausboss-cc-caption{bottom:auto;max-height:calc(2.6em + 1px)}
+.ausboss-cc-frame.pic .ausboss-cc-caption.empty{display:none}
+.ausboss-cc-px{position:absolute;right:calc(3px*var(--cc-u));top:calc(3px*var(--cc-u));height:calc(16px*var(--cc-u));padding:0 calc(5px*var(--cc-u));border-radius:calc(4px*var(--cc-u));background:rgba(0,0,0,.72);color:${T.ink};font:600 calc(10px*var(--cc-u))/calc(16px*var(--cc-u)) ${FONT_UI};font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;display:none}
+.ausboss-cc-box.moving>.ausboss-cc-px{display:block}
+@container (max-width:110px){.ausboss-cc-box.moving>.ausboss-cc-px{display:none}.ausboss-cc-box.moving>.ausboss-cc-tag{max-width:100%}}
+@container (max-width:60px){.ausboss-cc-box>.ausboss-cc-caption{display:none}}
+@container (max-height:40px){.ausboss-cc-box>.ausboss-cc-caption{display:none}}
 .ausboss-cc-handle{position:absolute;width:calc(${HANDLE_PX}px*var(--cc-u));height:calc(${HANDLE_PX}px*var(--cc-u));margin:calc(${-HANDLE_PX / 2}px*var(--cc-u)) 0 0 calc(${-HANDLE_PX / 2}px*var(--cc-u));display:none;z-index:6;touch-action:none}
 .ausboss-cc-handle::after{content:"";position:absolute;inset:calc(3px*var(--cc-u));border-radius:calc(2px*var(--cc-u));background:${T.ink};box-shadow:0 0 0 calc(1px*var(--cc-u)) rgba(0,0,0,.8)}
 .ausboss-cc-box.sel>.ausboss-cc-handle{display:block}
@@ -154,37 +163,47 @@ function ensureCss() {
 .ausboss-cc-owner:hover{filter:brightness(1.15)}
 .ausboss-cc-ghost{position:absolute;z-index:7;border:calc(1.5px*var(--cc-u)) dashed ${T.brand};background:${T.brandSoft};pointer-events:none}
 .ausboss-cc-empty{position:absolute;inset:0;display:grid;place-items:center;padding:14px;text-align:center;color:${T.faint};font:12px/1.4 ${FONT_UI};pointer-events:none}
-.ausboss-cc-chips{flex:none;height:${CHIPS_HEIGHT}px;display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden}
-.ausboss-cc-chip{flex:0 1 auto;min-width:30px;height:22px;display:inline-flex;align-items:center;gap:5px;padding:0 8px;border:1px solid transparent;border-radius:999px;background:${T.fill};color:${T.label};font:600 11px/1 ${FONT_UI};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.ausboss-cc-chip:hover{background:${T.fillHover};color:${T.inkHover}}
-.ausboss-cc-chip.on{background:${T.brandSoft};color:${T.brandInk};border-color:${T.brand}}
-.ausboss-cc-chip i{flex:none;width:9px;height:9px;border-radius:2px;background:var(--c)}
-.ausboss-cc-chip.off i{opacity:.35}
-.ausboss-cc-chip span{overflow:hidden;text-overflow:ellipsis}
-.ausboss-cc-editor{flex:none;display:flex;flex-direction:column;gap:5px;padding:7px 8px;overflow:hidden;border-radius:${RADIUS_CARD}px;background:${T.card}}
-.ausboss-cc-row{flex:none;min-height:${BAR_HEIGHT}px;display:flex;align-items:center;gap:5px;min-width:0}
-.ausboss-cc-row>b{flex:none;${CAPTION_TYPE}white-space:nowrap}
-.ausboss-cc-spacer{flex:1 1 auto;min-width:0}
-.ausboss-cc-hint{${HINT_TYPE}font-size:11px;line-height:1.4;padding:2px 0}
-.ausboss-cc-hint:empty{display:none}
-.ausboss-cc-note{padding:4px 8px;border-radius:${RADIUS_XS}px;background:${T.warnSoft};color:${T.warnInk};font:11px/1.35 ${FONT_UI}}
-.ausboss-cc-note:empty{display:none}
-.ausboss-cc-seg{flex:1 1 auto;min-width:0;height:22px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:2px;border-radius:${RADIUS_XS}px;background:${T.fill}}
+.ausboss-cc-rows{flex:none;display:flex;flex-direction:column;gap:4px;padding:6px 8px 7px;overflow:hidden;border-radius:${RADIUS_CARD}px;background:${T.card}}
+.ausboss-cc-head{flex:none;height:24px;display:flex;align-items:center;gap:6px;min-width:0}
+.ausboss-cc-head>b{flex:none;color:${T.faint};font:600 10px/1 ${FONT_UI};letter-spacing:.1em;text-transform:uppercase;white-space:nowrap}
+.ausboss-cc-head>em{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${HINT_TYPE}font-style:normal}
+.ausboss-cc-head>i{flex:1 1 8px;min-width:8px;height:1px;background:${T.rule}}
+.ausboss-cc-head+.ausboss-cc-head{margin-top:3px}
+.ausboss-cc-item{display:flex;flex-direction:column;gap:3px;margin:0 -4px;padding:3px 4px;border-radius:${RADIUS_CONTROL}px}
+.ausboss-cc-item.sel{background:${T.brandSoft};box-shadow:inset 0 0 0 1px ${T.brand}}
+.ausboss-cc-line{flex:none;display:flex;align-items:flex-start;gap:5px;min-width:0}
+.ausboss-cc-line>*{flex:none}
+.ausboss-cc-sub{padding-left:27px}
+.ausboss-cc-num{width:22px;height:22px;padding:0;border:none;border-radius:${RADIUS_XS}px;background:var(--c);color:var(--t);font:800 11px/22px ${FONT_UI};text-align:center;cursor:pointer}
+.ausboss-cc-num:focus-visible{outline:2px solid ${T.brand};outline-offset:1px}
+.ausboss-cc-select.ausboss-cc-kind{width:74px}
+.ausboss-cc-cap,.ausboss-cc-words{flex:1 1 auto;min-width:0;margin:0;border:1px solid transparent;border-radius:${RADIUS_XS}px;background:${T.fill};color:${T.ink};font:12px/16px ${FONT_UI}}
+.ausboss-cc-cap{display:block;height:22px;padding:2px 7px;resize:none;overflow:hidden;scrollbar-width:thin;scrollbar-color:${T.fillHover} transparent}
+.ausboss-cc-words{height:22px;padding:0 7px}
+.ausboss-cc-cap:focus,.ausboss-cc-words:focus{outline:none;border-color:${T.brand}}
+.ausboss-cc-cap::placeholder,.ausboss-cc-words::placeholder{color:${T.faint}}
+.ausboss-cc-line .ausboss-panel-switch{height:22px;margin-left:0;align-self:flex-start}
+.ausboss-cc-line .ausboss-scrub{height:22px}
+.ausboss-cc-icon svg{display:block;margin:auto;pointer-events:none}
+@container ausboss-cc (max-width:440px){.ausboss-cc-del{display:none!important}}
+.ausboss-cc-item.off .ausboss-cc-kind,.ausboss-cc-item.off .ausboss-cc-cap,.ausboss-cc-item.off .ausboss-cc-sub{opacity:.45}
+.ausboss-cc-lora.off .ausboss-cc-name,.ausboss-cc-lora.off .ausboss-scrub{opacity:.45}
+.ausboss-cc-name{flex:1 1 auto!important;min-width:0;height:22px;padding:0 8px;border:1px solid transparent;border-radius:${RADIUS_XS}px;background:${T.fill};color:${T.ink};font:600 11px/1 ${FONT_UI};text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.ausboss-cc-name:hover{background:${T.fillHover};color:${T.inkHover}}
+.ausboss-cc-lab{flex:0 1 auto!important;min-width:0;height:22px;${CAPTION_TYPE}line-height:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ausboss-cc-seg{flex:1 1 auto!important;min-width:0;height:22px;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;padding:2px;border-radius:${RADIUS_XS}px;background:${T.fill}}
 .ausboss-cc-seg button{min-width:0;padding:0 4px;border:none;border-radius:3px;background:transparent;color:${T.label};font:600 11px/1 ${FONT_UI};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
 .ausboss-cc-seg button:hover{color:${T.inkHover}}
 .ausboss-cc-seg button.on{background:${T.brand};color:${T.onBrand}}
-.ausboss-cc-words,.ausboss-cc-area{width:100%;min-width:0;margin:0;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:${T.fill};color:${T.ink};font:12px/1.4 ${FONT_UI}}
-.ausboss-cc-words{height:${CONTROL_HEIGHT}px;padding:0 8px}
-.ausboss-cc-area{display:block;height:58px;padding:5px 8px;resize:none;overflow:hidden}
-.ausboss-cc-words:focus,.ausboss-cc-area:focus{outline:none;border-color:${T.brand}}
-.ausboss-cc-words::placeholder,.ausboss-cc-area::placeholder{color:${T.faint}}
-.ausboss-cc-lora{flex:none;height:${BAR_HEIGHT}px;display:flex;align-items:center;gap:5px;min-width:0}
-.ausboss-cc-lora .ausboss-panel-switch{margin-left:0;align-self:center}
-.ausboss-cc-lora .ausboss-scrub{flex:none;height:22px}
-.ausboss-cc-name{flex:1 1 auto;min-width:0;height:22px;padding:0 8px;border:1px solid transparent;border-radius:${RADIUS_XS}px;background:${T.fill};color:${T.ink};font:600 11px/1 ${FONT_UI};text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.ausboss-cc-name:hover{background:${T.fillHover};color:${T.inkHover}}
-.ausboss-cc-lora.off .ausboss-cc-name,.ausboss-cc-lora.off .ausboss-scrub{opacity:.45}
-.ausboss-cc-add{align-self:flex-start}
+.ausboss-cc-hint{flex:1 1 auto!important;min-width:0;${HINT_TYPE}font-size:11px;line-height:1.35;padding:1px 0}
+.ausboss-cc-hint:empty{display:none}
+.ausboss-cc-note{flex:1 1 auto!important;min-width:0;padding:3px 8px;border-radius:${RADIUS_XS}px;background:${T.warnSoft};color:${T.warnInk};font:11px/1.35 ${FONT_UI}}
+.ausboss-cc-note:empty{display:none}
+.ausboss-cc-menu{position:fixed;z-index:100000;min-width:200px;display:flex;flex-direction:column;gap:1px;padding:4px;border-radius:${RADIUS_CARD}px;background:${T.card};box-shadow:0 10px 30px rgba(0,0,0,.6);font:12px ${FONT_UI}}
+.ausboss-cc-mi{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:6px 8px;border:none;border-radius:${RADIUS_XS}px;background:transparent;color:${T.inkSoft};font:12px/1.2 ${FONT_UI};text-align:left;white-space:nowrap;cursor:pointer}
+.ausboss-cc-mi:hover:enabled{background:${T.fill};color:${T.inkHover}}
+.ausboss-cc-mi:disabled{opacity:.35;cursor:default}
+.ausboss-cc-mi kbd{${HINT_TYPE}font-family:inherit}
 .ausboss-cc-pop{position:fixed;z-index:100000;width:340px;max-width:calc(100vw - 12px);display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:${RADIUS_CARD}px;background:${T.card};box-shadow:0 10px 30px rgba(0,0,0,.6);color:${T.inkSoft};font:12px ${FONT_UI}}
 .ausboss-cc-pop input[type=text]{width:100%;height:${CONTROL_HEIGHT}px;padding:0 8px;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:${T.fill};color:${T.ink};font:12px ${FONT_UI}}
 .ausboss-cc-pop input[type=text]:focus{outline:none;border-color:${T.brand}}
@@ -192,9 +211,9 @@ function ensureCss() {
 .ausboss-cc-pop input[type=checkbox]{accent-color:${T.brand};margin:0}
 .ausboss-cc-list{max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:1px;scrollbar-width:thin;scrollbar-color:${T.fillHover} transparent}
 .ausboss-cc-folder{padding:6px 6px 2px;color:${T.faint};font:600 10px/1 ${FONT_UI};letter-spacing:.1em;text-transform:uppercase}
-.ausboss-cc-item{padding:5px 8px;border-radius:${RADIUS_XS}px;color:${T.inkSoft};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
-.ausboss-cc-item:hover{background:${T.fill};color:${T.inkHover}}
-.ausboss-cc-item.hi{background:${T.brandSoft};color:${T.brandInk}}
+.ausboss-cc-pick{padding:5px 8px;border-radius:${RADIUS_XS}px;color:${T.inkSoft};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.ausboss-cc-pick:hover{background:${T.fill};color:${T.inkHover}}
+.ausboss-cc-pick.hi{background:${T.brandSoft};color:${T.brandInk}}
 .ausboss-cc-empty-list{padding:10px 8px;color:${T.faint};line-height:1.4}
 `;
   document.head.append(style);
@@ -217,11 +236,25 @@ function canvasSize(state) {
   return { width: side("width", 0), height: side("height", 1) };
 }
 
+// Where wired width and height come from, in words: the title of the node
+// both are wired to ("Latent Size"), or null when they come from two nodes
+// or a node the page cannot name.
+function sizeSource(state) {
+  const width = inputLink(state.node, "width") ? wiredSource(state.node, "width")?.node ?? null : null;
+  const height = inputLink(state.node, "height") ? wiredSource(state.node, "height")?.node ?? null : null;
+  const source = width ?? height;
+  if (!source || (width && height && width !== height)) return null;
+  return String(source.title || source.type || "").replace(/\s*\u{1F18E}\s*$/u, "").trim() || null;
+}
+
+// Is the size known on the page now, or only once the workflow runs?
+const sizeKnown = (state) => ["width", "height"].every((name) => !inputLink(state.node, name) || wiredNumber(state.node, name) !== null);
+
 function refreshSize(state) {
   if (state.disposed) return;
   const size = canvasSize(state);
   const linked = sizeLinked(state);
-  const key = `${size.width}x${size.height}|${linked}`;
+  const key = `${size.width}x${size.height}|${linked}|${linked ? `${sizeSource(state)}|${sizeKnown(state)}` : ""}`;
   if (key === state.sizeKey) return;
   state.sizeKey = key;
   state.size = size;
@@ -355,6 +388,7 @@ function syncUndo(state) {
 
 function fitFrame(state) {
   const { width, height } = state.size;
+  state.fitRoom = `${state.stage.clientWidth}x${state.stage.clientHeight}`;
   const roomW = Math.max(20, state.stage.clientWidth - STAGE_MARGIN * 2);
   const roomH = Math.max(20, state.stage.clientHeight - STAGE_MARGIN * 2);
   const scale = Math.min(roomW / width, roomH / height);
@@ -435,10 +469,19 @@ function placeEl(element, rect) {
   element.style.height = `${rect.h * 100}%`;
 }
 
-function boxLorasText(box) {
-  const names = box.loras.filter((item) => item.on !== false && item.name).map((item) => loraLabel(item.name));
-  if (!names.length) return "";
-  return names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0];
+// The caption_N input that feeds box N's caption, when it is wired.
+const wiredCaption = (state, index) => (index < CAPTION_INPUTS && inputLink(state.node, `caption_${index + 1}`) ? `caption_${index + 1}` : null);
+
+// What a box says on the stage under its tag: a text box's words, then the
+// caption; a grey line when there is nothing yet.
+function stageWords(state, index) {
+  const box = state.cast.boxes[index];
+  const caption = box.caption.trim();
+  if (box.kind === "text" && box.words.trim()) return { text: `"${box.words.trim()}"${caption ? `\n${caption}` : ""}`, empty: false };
+  if (caption) return { text: caption, empty: false };
+  const wire = wiredCaption(state, index);
+  if (wire) return { text: `Caption from the ${wire} wire`, empty: true };
+  return { text: box.kind === "text" ? "No words yet" : "No caption yet", empty: true };
 }
 
 function makeBoxEl(state, index) {
@@ -447,16 +490,17 @@ function makeBoxEl(state, index) {
   element.dataset.i = String(index);
   element.style.setProperty("--c", box.color);
   element.style.setProperty("--t", textOn(box.color));
-  const lorasText = boxLorasText(box);
-  element.classList.toggle("lora", Boolean(lorasText));
   element.classList.toggle("off", box.on === false);
   element.classList.toggle("sel", index === state.selected);
   const tag = el("div", "ausboss-cc-tag");
   tag.append(el("b", "", String(index + 1)), KIND_LABELS[box.kind] + (box.on === false ? " · off" : ""));
-  const words = box.kind === "text" && box.words ? `"${box.words}"${box.caption ? `\n${box.caption}` : ""}` : box.caption;
-  element.append(tag, el("div", "ausboss-cc-caption", words));
-  if (lorasText) {
-    const chip = el("div", "ausboss-cc-loras", lorasText);
+  const words = stageWords(state, index);
+  element.append(tag, el("div", `ausboss-cc-caption${words.empty ? " empty" : ""}`, words.text));
+  // Which LoRA makes this box who it is, in the box's own colour.
+  const chipText = loraChipText(box.loras);
+  if (chipText) {
+    const chip = el("div", "ausboss-cc-loras", chipText);
+    element.classList.add("chip");
     element.append(chip);
   }
   element.append(el("div", "ausboss-cc-px"));
@@ -534,7 +578,7 @@ function renderBackdrop(state) {
   }
   state.showSwitch.hidden = !picture;
   // A narrow face hides the size readout to make room for the switch; the
-  // card above shows the size too.
+  // shape and size menus still say it.
   state.bar.classList.toggle("pic", Boolean(picture));
   if (picture) {
     state.showSwitch.firstChild.textContent = picture.kind === "guide" ? "Guide" : "Last render";
@@ -581,18 +625,22 @@ function renderAll(state) {
   renderBoxes(state);
   renderOverlaps(state);
   renderOutlines(state);
-  renderChips(state);
-  renderEditor(state);
+  renderList(state);
   syncUndo(state);
 }
 
+// The chosen box: lit on the stage and in the list, both ways.
 function select(state, index, { focus = true } = {}) {
-  if (state.selected === index) return;
-  state.selected = index;
-  state.kindNote = "";
-  state.boxEls.forEach((element, i) => element.classList.toggle("sel", i === index));
-  renderChips(state);
-  renderEditor(state);
+  if (state.selected !== index) {
+    state.selected = index;
+    state.boxEls.forEach((element, i) => element.classList.toggle("sel", i === index));
+    markListRow(state);
+    // A note about one box's kind change goes once another box is chosen.
+    if (state.kindNote && state.kindNote.id !== selectedBox(state)?.id) {
+      state.kindNote = null;
+      renderList(state);
+    }
+  }
   if (focus) state.keys.focus({ preventScroll: true });
 }
 
@@ -607,9 +655,22 @@ function addBox(state, rect) {
   };
   state.cast.boxes.push(box);
   state.selected = state.cast.boxes.length - 1;
-  state.kindNote = "";
+  state.kindNote = null;
   commit(state);
   renderAll(state);
+}
+
+// "Add a box": a person in a free spot, chosen, its caption ready for typing.
+function addBoxFromList(state) {
+  const { width, height } = state.size;
+  const rect = addedBoxRect(state.cast.boxes, width, height);
+  const pixels = wholePixels(rect, width, height);
+  addBox(state, pixels);
+  focusCaption(state, state.cast.boxes.length - 1);
+}
+
+function focusCaption(state, index) {
+  state.list.querySelector(`.ausboss-cc-item[data-i="${index}"] .ausboss-cc-cap`)?.focus({ preventScroll: true });
 }
 
 function removeBox(state, index) {
@@ -668,11 +729,12 @@ function setBoxField(state, index, field, value, { key = null, settle = true, re
 function setKind(state, index, kind) {
   const box = state.cast.boxes[index];
   if (!box || box.kind === kind) return;
-  // Words kept from a text box get their own note in the editor while the
-  // box is something else (boxEditor).
+  // Words kept from a text box get their own note in the list while the box
+  // is something else (boxNotes).
   state.kindNote = kind === "text" && box.caption.trim()
-    ? `Box ${index + 1}'s caption now says how its words look. Type the words themselves in the field above it.`
-    : "";
+    ? { id: box.id, text: `Box ${index + 1}'s caption now says how its words look. Type the words themselves in its Words field.` }
+    : null;
+  state.selected = index;
   setBoxField(state, index, "kind", kind);
 }
 
@@ -713,6 +775,8 @@ function beginBoxDrag(state, index, handle, event) {
     const dy = point.y - origin.y;
     if (!moved && Math.hypot(dx, dy) * origin.screen < MOVE_START) return;
     moved = true;
+    // Its size in pixels shows while it moves or is resized.
+    state.boxEls[index].classList.add("moving");
     const grid = snapOptions(!moveEvent.altKey);
     const rect = handle ? resizedRect(start, handle, dx, dy, width, height, grid) : movedRect(start, dx, dy, width, height, grid);
     Object.assign(box, fromPixels(rect, width, height));
@@ -730,6 +794,7 @@ function beginBoxDrag(state, index, handle, event) {
     },
     onCancel: () => {
       if (state.cast.boxes[index] === box) Object.assign(box, startBox);
+      state.boxEls[index]?.classList.remove("moving");
       paintAll(state);
       renderOverlaps(state);
     },
@@ -753,7 +818,7 @@ function beginDraw(state, event) {
     if (keep && rect && bigEnough(rect)) {
       addBox(state, rect);
       // The new box's caption takes the typing straight away.
-      state.editor.querySelector(".ausboss-cc-area")?.focus({ preventScroll: true });
+      focusCaption(state, state.cast.boxes.length - 1);
     }
     else if (!rect) select(state, -1);
   };
@@ -821,75 +886,85 @@ function onStageKey(state, event) {
   if (!isAppShortcut(event)) event.stopPropagation();
 }
 
-// ---------- the chips under the stage ----------
+// ---------- the list under the stage ----------
+//
+// Every box has its row, always open: its number in its colour, what it is,
+// its caption, a LoRA button, on | off, a small menu for the rest, and
+// delete. The box's LoRAs sit on lines under it. Scene LoRAs have their own
+// section at the end.
 
-function renderChips(state) {
-  const chips = [];
-  const scene = button(`ausboss-cc-chip${state.selected === "scene" ? " on" : ""}`, "",
-    "LoRAs for the whole picture, and where they act.", () => select(state, state.selected === "scene" ? -1 : "scene"));
-  const count = state.cast.scene_loras.length;
-  scene.append(el("span", "", count ? `Scene LoRAs · ${count}` : "Scene LoRAs"));
-  chips.push(scene);
-  state.cast.boxes.forEach((box, index) => {
-    const chip = button(`ausboss-cc-chip${index === state.selected ? " on" : ""}${box.on === false ? " off" : ""}`, "",
-      `Box ${index + 1}: ${KIND_LABELS[box.kind]}${box.on === false ? ", off" : ""}. Click to set it up.`, () => select(state, index));
-    chip.style.setProperty("--c", box.color);
-    chip.append(el("i"), el("span", "", `${index + 1} ${KIND_LABELS[box.kind]}`));
-    chips.push(chip);
-  });
-  state.chips.replaceChildren(...chips);
+const TRASH_ICON = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5V2.8h4v1.7M4 4.5l.8 9h6.4l.8-9M6.8 7v4.2M9.2 7v4.2"/></svg>';
+
+function iconAction(svg, title, onClick) {
+  const node = action("", title, onClick);
+  node.classList.add("ausboss-cc-icon");
+  node.innerHTML = svg;
+  node.setAttribute("aria-label", title);
+  return node;
 }
 
-// ---------- the editor under the chips ----------
+function line(...parts) {
+  const row = el("div", "ausboss-cc-line");
+  row.append(...parts);
+  return row;
+}
 
-function loraRows(state, list, { owner }) {
-  const rows = [];
-  list.forEach((item, index) => {
-    const row = el("div", `ausboss-cc-lora${item.on === false ? " off" : ""}`);
-    const toggle = panelSwitch("", item.on === false ? "This LoRA is off. Click to turn it on." : "This LoRA is on. Click to turn it off.");
-    toggle.setAttribute("aria-checked", String(item.on !== false));
-    toggle.addEventListener("click", (event) => {
-      event.stopPropagation();
-      item.on = item.on === false;
-      commit(state);
-      renderAll(state);
-    });
-    const name = button("ausboss-cc-name", loraLabel(item.name) || "Pick a LoRA", `${item.name}\nClick to pick another LoRA.`,
-      () => openPicker(state, name, (picked) => {
-        item.name = picked;
-        commit(state);
-        renderAll(state);
-      }));
-    const strength = makeScrubInput({
-      value: item.strength, min: STRENGTH_MIN, max: STRENGTH_MAX, step: STRENGTH_STEP, fineStep: 0.01, decimals: 2,
-      width: 64, title: "How strongly this LoRA acts. Below 0 turns a slider LoRA the other way; 0 keeps it listed but off.",
-      onChange: (value) => {
-        item.strength = value;
-        commit(state, { key: `strength:${owner}:${index}`, settle: false });
-        renderBoxes(state);
-        renderOverlaps(state);
-      },
-      onSettle: () => { seal(state.history); notifyAusbossChange(); },
-    });
-    const remove = action("×", "Remove this LoRA", () => {
-      list.splice(index, 1);
-      commit(state);
-      renderAll(state);
-    });
-    remove.classList.add("ausboss-cc-icon");
-    row.append(toggle, name, strength.root, remove);
-    rows.push(row);
+function sectionHead(title, hint, ...tools) {
+  const head = el("div", "ausboss-cc-head");
+  head.append(el("b", "", title));
+  if (hint) head.append(el("em", "", hint));
+  head.append(el("i"), ...tools);
+  return head;
+}
+
+// One line per LoRA: on | off, which LoRA, how strong, remove.
+function loraLine(state, list, index, { owner, sub }) {
+  const item = list[index];
+  const row = line();
+  row.classList.add("ausboss-cc-lora");
+  if (sub) row.classList.add("ausboss-cc-sub");
+  if (item.on === false) row.classList.add("off");
+  const toggle = panelSwitch("", item.on === false ? "This LoRA is off. Click to turn it on." : "This LoRA is on. Click to turn it off.");
+  toggle.setAttribute("aria-checked", String(item.on !== false));
+  toggle.addEventListener("click", (event) => {
+    event.stopPropagation();
+    item.on = item.on === false;
+    commit(state);
+    renderAll(state);
   });
-  const add = action(list.length ? "Add another LoRA" : "Add LoRA", "Pick a LoRA from your loras folder.", () => {
-    openPicker(state, add, (picked) => {
-      list.push({ name: picked, strength: 1, on: true });
+  const name = button("ausboss-cc-name", loraLabel(item.name) || "Pick a LoRA", `${item.name}\nClick to pick another LoRA.`,
+    () => openPicker(state, name, (picked) => {
+      item.name = picked;
       commit(state);
       renderAll(state);
-    });
+    }));
+  const strength = makeScrubInput({
+    value: item.strength, min: STRENGTH_MIN, max: STRENGTH_MAX, step: STRENGTH_STEP, fineStep: 0.01, decimals: 2,
+    width: 64, title: "How strongly this LoRA acts. Drag, or click to type; Shift is fine. Below 0 turns a slider LoRA the other way; 0 keeps it listed but off.",
+    onChange: (value) => {
+      item.strength = value;
+      commit(state, { key: `strength:${owner}:${index}`, settle: false });
+      renderBoxes(state);
+      renderOverlaps(state);
+    },
+    onSettle: () => { seal(state.history); notifyAusbossChange(); },
   });
-  add.classList.add("ausboss-cc-add");
-  rows.push(add);
-  return rows;
+  const remove = action("×", "Remove this LoRA", () => {
+    list.splice(index, 1);
+    commit(state);
+    renderAll(state);
+  });
+  remove.classList.add("ausboss-cc-icon");
+  row.append(toggle, name, strength.root, remove);
+  return row;
+}
+
+function addLora(state, list, anchor) {
+  openPicker(state, anchor, (picked) => {
+    list.push({ name: picked, strength: 1, on: true });
+    commit(state);
+    renderAll(state);
+  });
 }
 
 function segment(options, value, onPick) {
@@ -901,17 +976,39 @@ function segment(options, value, onPick) {
 }
 
 const CAPTION_HINTS = {
-  person: "Looks, clothes, pose, and the LoRA's trigger word",
-  object: "What is in the box, e.g. a red bicycle",
-  text: "How the words look, e.g. pink neon letters",
+  person: "Caption: looks, clothes, pose",
+  object: "Caption: what it is",
+  text: "Caption: how the words look",
 };
+
+const KIND_TITLES = {
+  person: "A person: keeps the area of the box for itself.",
+  object: "A thing: an animal, a prop, a place.",
+  text: "Words written in the picture: a sign, a title.",
+};
+
+// A caption is one line, and grows to two as it fills; past that it scrolls.
+function growCaption(area) {
+  if (!area.isConnected) return;
+  area.style.height = `${CAPTION_ONE_LINE}px`;
+  const want = area.scrollHeight + 2;
+  area.style.height = `${clamp(want, CAPTION_ONE_LINE, CAPTION_TWO_LINES)}px`;
+  area.style.overflowY = want > CAPTION_TWO_LINES + 1 ? "auto" : "hidden";
+}
 
 function textField(state, element, index, field, { multiline }) {
   const box = state.cast.boxes[index];
   element.value = box[field];
   element.spellcheck = false;
-  element.addEventListener("input", () => setBoxField(state, index, field, element.value, { key: `${field}:${box.id}`, settle: false, repaint: false }));
-  element.addEventListener("change", () => { seal(state.history); notifyAusbossChange(); renderChips(state); });
+  element.addEventListener("input", () => {
+    setBoxField(state, index, field, element.value, { key: `${field}:${box.id}`, settle: false, repaint: false });
+    if (multiline) {
+      const before = element.offsetHeight;
+      growCaption(element);
+      if (element.offsetHeight !== before) syncEditorHeight(state);
+    }
+  });
+  element.addEventListener("change", () => { seal(state.history); notifyAusbossChange(); });
   element.addEventListener("blur", () => seal(state.history));
   element.addEventListener("keydown", (event) => {
     keepKeyInField(event, { weights: multiline });
@@ -920,122 +1017,171 @@ function textField(state, element, index, field, { multiline }) {
   element.addEventListener("pointerdown", (event) => event.stopPropagation());
 }
 
-function boxEditor(state, index) {
+// The rarer things to do with a box, in its menu.
+function openBoxMenu(state, index, anchor) {
+  const box = state.cast.boxes[index];
+  if (!box) return;
+  const last = state.cast.boxes.length - 1;
+  openMenu(anchor, [
+    { label: "Copy box", keys: "Ctrl + D", run: () => copyBox(state, index) },
+    { label: "Move behind", keys: "[", disabled: index === 0, title: "One step further back. Where boxes cross, the front one keeps the overlap unless you pick otherwise.", run: () => reorderBox(state, index, -1) },
+    { label: "Bring forward", keys: "]", disabled: index === last, title: "One step further forward.", run: () => reorderBox(state, index, 1) },
+    { label: box.on === false ? "Use this box" : "Leave out of the render", title: "A box left out keeps its place and number.", run: () => setBoxField(state, index, "on", box.on === false) },
+    { label: box.loras.length ? "Add another LoRA" : "Add a LoRA", run: () => addLora(state, box.loras, anchor) },
+    { label: "Delete box", keys: "Delete", run: () => removeBox(state, index) },
+  ]);
+}
+
+// Notes under a box's row: where its caption comes from, words a kind change
+// left behind, and who keeps each overlap it has with a box before it.
+function boxNotes(state, index) {
   const box = state.cast.boxes[index];
   const n = index + 1;
   const parts = [];
-
-  const head = el("div", "ausboss-cc-row");
-  head.append(el("b", "", `Box ${n} is`), segment(KINDS.map((kind) => [kind, KIND_LABELS[kind], {
-    person: "A person: keeps the area of the box for itself.",
-    object: "A thing: an animal, a prop, a place.",
-    text: "Words written in the picture: a sign, a title.",
-  }[kind]]), box.kind, (kind) => setKind(state, index, kind)));
-  parts.push(head);
-
-  const tools = el("div", "ausboss-cc-row");
-  const back = action("Back", "Send it back one step ([)", () => reorderBox(state, index, -1));
-  back.disabled = index === 0;
-  const front = action("Front", "Bring it forward one step (])", () => reorderBox(state, index, 1));
-  front.disabled = index === state.cast.boxes.length - 1;
-  const onOff = action(box.on === false ? "Enable" : "Disable",
-    box.on === false ? "Use this box in the render again." : "Leave this box out of the render. It keeps its number.",
-    () => setBoxField(state, index, "on", box.on === false));
-  const copy = action("Copy", "Copy this box (Ctrl + D)", () => copyBox(state, index));
-  const remove = action("Delete", "Remove this box (Delete)", () => removeBox(state, index));
-  tools.append(back, front, onOff, el("span", "ausboss-cc-spacer"), copy, remove);
-  parts.push(tools);
-
+  const wire = wiredCaption(state, index);
+  // An empty caption says where it comes from in its own placeholder.
+  if (wire && box.caption.trim()) {
+    parts.push(line(el("div", "ausboss-cc-hint", `Caption comes from the ${wire} wire. This text is used only when the wire sends none.`)));
+  }
   const kept = box.kind !== "text" && box.words.trim()
     ? `Box ${n} keeps its words "${box.words.trim()}" but does not write them while it is a ${KIND_LABELS[box.kind].toLowerCase()}.`
     : "";
-  const note = el("div", "ausboss-cc-note", state.kindNote || kept);
-  parts.push(note);
+  const note = state.kindNote?.id === box.id ? state.kindNote.text : kept;
+  if (note) parts.push(line(el("div", "ausboss-cc-note", note)));
+  // Each crossing pair once, under the later box of the two.
+  for (const { i, j, owner } of allOverlaps(state.cast.boxes, state.cast.overlaps)) {
+    if (j !== index) continue;
+    const label = el("span", "ausboss-cc-lab", `Overlap with box ${i + 1} goes to`);
+    label.title = "Where the two boxes cross, one keeps the area: the other box's caption and LoRAs stay out of it.";
+    parts.push(line(label, segment([
+      ["this", `Box ${n}`, `Box ${n} keeps the overlap.`],
+      ["other", `Box ${i + 1}`, `Box ${i + 1} keeps the overlap.`],
+    ], owner === index ? "this" : "other", (pick) => {
+      const boxes = state.cast.boxes;
+      state.cast.overlaps = setOwner(state.cast.overlaps, boxes[i].id, boxes[j].id, pick === "this" ? boxes[j].id : boxes[i].id);
+      commit(state);
+      renderAll(state);
+    })));
+  }
+  for (const part of parts) part.classList.add("ausboss-cc-sub");
+  return parts;
+}
+
+function boxItem(state, index) {
+  const box = state.cast.boxes[index];
+  const n = index + 1;
+  const item = el("div", "ausboss-cc-item");
+  item.dataset.i = String(index);
+  item.style.setProperty("--c", box.color);
+  item.style.setProperty("--t", textOn(box.color));
+  item.classList.toggle("sel", index === state.selected);
+  item.classList.toggle("off", box.on === false);
+
+  const num = button("ausboss-cc-num", String(n), `Box ${n}. Click to pick it on the canvas.`, () => select(state, index));
+  const kind = el("select", "ausboss-cc-select ausboss-cc-kind");
+  kind.title = `What box ${n} is. ${KIND_TITLES[box.kind]}`;
+  kind.setAttribute("aria-label", `Box ${n} is`);
+  for (const value of KINDS) {
+    const option = el("option", "", KIND_LABELS[value]);
+    option.value = value;
+    option.title = KIND_TITLES[value];
+    kind.append(option);
+  }
+  kind.value = box.kind;
+  kind.addEventListener("change", () => setKind(state, index, kind.value));
+  kind.addEventListener("keydown", (event) => keepKeyInField(event));
+  const wire = wiredCaption(state, index);
+  const caption = el("textarea", "ausboss-cc-cap");
+  caption.rows = 1;
+  caption.placeholder = wire ? `Caption comes from the ${wire} wire` : CAPTION_HINTS[box.kind];
+  caption.title = `What the model is told about box ${n}. ${{
+    person: "Their looks, clothes and pose, and the trigger word of their LoRA.",
+    object: "What it is, e.g. a red bicycle.",
+    text: "How its words look, e.g. pink neon letters. The words themselves go in the Words field.",
+  }[box.kind]}`;
+  textField(state, caption, index, "caption", { multiline: true });
+  const loraBtn = action("+ LoRA", `Give box ${n} a LoRA from your loras folder: who this person is, or a look.`, () => addLora(state, box.loras, loraBtn));
+  const onOff = panelSwitch("", box.on === false
+    ? `Box ${n} is left out of the render. Click to use it again.`
+    : `Box ${n} is used in the render. Click to leave it out; it keeps its place and number.`);
+  onOff.setAttribute("aria-checked", String(box.on !== false));
+  onOff.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setBoxField(state, index, "on", box.on === false);
+  });
+  const more = action("⋯", `More for box ${n}: copy, move behind or forward, leave out`, () => openBoxMenu(state, index, more));
+  more.classList.add("ausboss-cc-icon");
+  // On a narrow node the caption needs the room: Delete is in the menu too.
+  const remove = iconAction(TRASH_ICON, `Delete box ${n}`, () => removeBox(state, index));
+  remove.classList.add("ausboss-cc-del");
+  item.append(line(num, kind, caption, loraBtn, onOff, more, remove));
 
   if (box.kind === "text") {
     const words = el("input", "ausboss-cc-words");
     words.type = "text";
-    words.placeholder = "The exact words, e.g. OPEN 24 HOURS";
+    words.placeholder = "Words: the exact text, e.g. OPEN 24 HOURS";
     words.title = "The words written in the picture, exactly as typed.";
     textField(state, words, index, "words", { multiline: false });
-    parts.push(words);
+    const row = line(words);
+    row.classList.add("ausboss-cc-sub");
+    item.append(row);
   }
-  const caption = el("textarea", "ausboss-cc-area");
-  caption.placeholder = CAPTION_HINTS[box.kind];
-  caption.title = "What the model is told about this box.";
-  textField(state, caption, index, "caption", { multiline: true });
-  parts.push(caption);
-  if (n <= CAPTION_INPUTS && inputLink(state.node, `caption_${n}`)) {
-    parts.push(el("div", "ausboss-cc-hint", `caption_${n} is wired: its text replaces this caption when it is not empty.`));
-  }
-
-  for (const { i, j, owner } of allOverlaps(state.cast.boxes, state.cast.overlaps)) {
-    if (i !== index && j !== index) continue;
-    const other = i === index ? j : i;
-    const row = el("div", "ausboss-cc-row");
-    const label = el("b", "", `Overlap with box ${other + 1}`);
-    label.title = "Which box keeps the area where the two cross. The other box's caption and LoRAs stay out of it.";
-    row.append(label, segment([
-      ["this", "This box", `Box ${n} keeps the overlap.`],
-      ["other", `Box ${other + 1}`, `Box ${other + 1} keeps the overlap.`],
-    ], owner === index ? "this" : "other", (pick) => {
-      const boxes = state.cast.boxes;
-      state.cast.overlaps = setOwner(state.cast.overlaps, boxes[index].id, boxes[other].id, pick === "this" ? boxes[index].id : boxes[other].id);
-      commit(state);
-      renderAll(state);
-    }));
-    parts.push(row);
-  }
-
-  parts.push(...loraRows(state, box.loras, { owner: box.id }));
-  return parts;
+  box.loras.forEach((_, at) => item.append(loraLine(state, box.loras, at, { owner: box.id, sub: true })));
+  item.append(...boxNotes(state, index));
+  // A press on the row's own ground chooses the box; its fields choose it too.
+  item.addEventListener("pointerdown", (event) => {
+    if (!event.target.closest("button,textarea,input,select,label,.ausboss-scrub")) select(state, index, { focus: false });
+  });
+  item.addEventListener("focusin", () => select(state, index, { focus: false }));
+  return item;
 }
 
-function sceneEditor(state) {
-  const parts = [];
-  const head = el("div", "ausboss-cc-row");
-  head.append(el("b", "", "Scene LoRAs"), el("span", "ausboss-cc-hint", "LoRAs for the whole picture."));
-  parts.push(head);
-  parts.push(...loraRows(state, state.cast.scene_loras, { owner: "scene" }));
+function sceneParts(state) {
+  const add = action("+ Scene LoRA", "Pick a LoRA for the whole picture: a style, a place, a light.", () => addLora(state, state.cast.scene_loras, add));
+  const parts = [sectionHead("Scene LoRAs", "for the whole picture", add)];
+  state.cast.scene_loras.forEach((_, at) => parts.push(loraLine(state, state.cast.scene_loras, at, { owner: "scene", sub: false })));
   if (state.cast.scene_loras.length) {
-    const scope = el("div", "ausboss-cc-row");
-    scope.append(el("b", "", "Apply"), segment([
+    const label = el("span", "ausboss-cc-lab", "Apply");
+    parts.push(line(label, segment([
       ["everywhere", "Everywhere", "The scene LoRAs act on the whole picture, boxes too."],
       ["outside", "Only outside the boxes", "The scene LoRAs leave the boxes alone, so each person keeps only their own LoRAs."],
-    ], state.cast.scene_scope, (scope_) => {
-      state.cast.scene_scope = scope_;
+    ], state.cast.scene_scope, (scope) => {
+      state.cast.scene_scope = scope;
       commit(state);
       renderAll(state);
-    }));
-    parts.push(scope);
+    })));
   }
   return parts;
 }
 
-function renderEditor(state) {
-  const editor = state.editor;
+function renderList(state) {
+  const list = state.list;
   // A field being typed in keeps its place.
-  if (editor.contains(document.activeElement) && document.activeElement.matches?.("textarea,input[type=text]")) {
+  if (list.contains(document.activeElement) && document.activeElement.matches?.("textarea,input[type=text]")) {
     state.editorStale = true;
     return;
   }
   state.editorStale = false;
-  let parts;
-  if (state.selected === "scene") parts = sceneEditor(state);
-  else if (selectedBox(state)) parts = boxEditor(state, state.selected);
-  else {
-    parts = [el("div", "ausboss-cc-hint", state.cast.boxes.length
-      ? "Click a box or its chip to give it a caption and LoRAs. Drag on an empty spot to draw another; Shift + drag draws over a box."
-      : "Each box is one person or thing. Draw one on the canvas, then set it up here.")];
-  }
-  editor.replaceChildren(...parts);
+  const add = action("+ Add a box", "Add a person box. You can also drag on an empty spot of the canvas to draw one.", () => addBoxFromList(state));
+  const parts = [sectionHead("Boxes", "drag on the canvas to draw more", add)];
+  if (!state.cast.boxes.length) parts.push(line(el("div", "ausboss-cc-hint", "No boxes yet. Drag on the canvas to draw one for each person, or add one here.")));
+  state.cast.boxes.forEach((_, index) => parts.push(boxItem(state, index)));
+  parts.push(...sceneParts(state));
+  list.replaceChildren(...parts);
+  for (const area of list.querySelectorAll(".ausboss-cc-cap")) growCaption(area);
   syncEditorHeight(state);
 }
 
-// The editor is as tall as what it holds; the node grows or shrinks with it,
-// so the stage keeps its size when a LoRA row comes or goes.
+function markListRow(state) {
+  for (const item of state.list.querySelectorAll(".ausboss-cc-item")) {
+    item.classList.toggle("sel", Number(item.dataset.i) === state.selected);
+  }
+}
+
+// The list is as tall as what it holds; the node grows or shrinks with it,
+// so the stage keeps its size when a row comes or goes.
 function syncEditorHeight(state) {
-  const height = state.editor.offsetHeight;
+  const height = state.list.offsetHeight;
   if (!height) return;
   const before = state.editorHeight;
   state.editorHeight = height;
@@ -1046,7 +1192,47 @@ function syncEditorHeight(state) {
   node.setDirtyCanvas?.(true, true);
 }
 
-const panelFloor = (state) => BAR_HEIGHT + GAP + STAGE_MIN + GAP + CHIPS_HEIGHT + GAP + (state.editorHeight || EDITOR_GUESS) + WIDGET_FRAME;
+const panelFloor = (state) => BAR_HEIGHT + GAP + STAGE_MIN + GAP + (state.editorHeight || LIST_GUESS) + WIDGET_FRAME;
+
+// ---------- the box menu ----------
+
+function openMenu(anchor, items) {
+  closePop();
+  const menu = el("div", "ausboss-cc-menu");
+  menu.setAttribute("role", "menu");
+  for (const item of items) {
+    const entry = el("button", "ausboss-cc-mi");
+    entry.type = "button";
+    entry.setAttribute("role", "menuitem");
+    entry.disabled = Boolean(item.disabled);
+    if (item.title) entry.title = item.title;
+    entry.append(el("span", "", item.label));
+    if (item.keys) entry.append(el("kbd", "", item.keys));
+    entry.addEventListener("click", (event) => {
+      event.stopPropagation();
+      closePop();
+      item.run();
+    });
+    menu.append(entry);
+  }
+  document.body.append(menu);
+  const rect = anchor.getBoundingClientRect();
+  const height = menu.offsetHeight;
+  const below = window.innerHeight - rect.bottom - 6;
+  menu.style.left = `${clamp(rect.right - menu.offsetWidth, 6, Math.max(6, window.innerWidth - menu.offsetWidth - 6))}px`;
+  menu.style.top = `${below >= height ? rect.bottom + 4 : Math.max(6, rect.top - height - 4)}px`;
+  popEl = menu;
+  popAbort = new AbortController();
+  const { signal } = popAbort;
+  document.addEventListener("pointerdown", (event) => {
+    if (!menu.contains(event.target)) closePop();
+  }, { capture: true, signal });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") { event.stopPropagation(); closePop(); }
+  }, { capture: true, signal });
+  menu.addEventListener("pointerdown", (event) => event.stopPropagation());
+  menu.querySelector(".ausboss-cc-mi:enabled")?.focus({ preventScroll: true });
+}
 
 // ---------- the LoRA picker ----------
 
@@ -1114,7 +1300,7 @@ async function openPicker(state, anchor, onPick) {
     for (const group of groups) {
       list.append(el("div", "ausboss-cc-folder", group.folder || "loras"));
       for (const name of group.names) {
-        const item = el("div", "ausboss-cc-item", loraLabel(name));
+        const item = el("div", "ausboss-cc-pick", loraLabel(name));
         item.title = name;
         const at = shown.length;
         item.addEventListener("click", () => pick(name));
@@ -1221,17 +1407,27 @@ function fillSelect(select, menu) {
   select.value = menu.value;
 }
 
+// The size in one place. Wired: no size controls here, only where it comes
+// from. Not wired: the shape and megapixel menus, and the size they make.
 function syncBar(state) {
   const { width, height } = state.size;
   const linked = sizeLinked(state);
-  fillSelect(state.shapeSel, shapeMenu(width, height));
-  fillSelect(state.sizeSel, sizeMenu(width, height));
-  state.shapeSel.disabled = linked;
-  state.sizeSel.disabled = linked;
-  state.sizeEl.replaceChildren(el("b", "", `${width} × ${height}`), linked ? " (linked)" : "");
-  state.sizeEl.title = linked
-    ? "Width and height come from what they are wired to."
-    : "The picture's size in pixels. Pick a shape and a size on the left, or change them in the card above.";
+  state.shapeSel.hidden = linked;
+  state.sizeSel.hidden = linked;
+  state.sizeEl.classList.toggle("linked", linked);
+  if (!linked) {
+    fillSelect(state.shapeSel, shapeMenu(width, height));
+    fillSelect(state.sizeSel, sizeMenu(width, height));
+    state.sizeEl.replaceChildren(el("b", "", `${width} × ${height}`), " px");
+    state.sizeEl.title = "The picture's size in pixels. Pick its shape and size in the two menus on the left.";
+    return;
+  }
+  const source = sizeSource(state);
+  const from = source ? `from ${source}` : "from the width and height wires";
+  if (sizeKnown(state)) state.sizeEl.replaceChildren(el("b", "", `${width} × ${height}`), ` ${from}`);
+  else if (state.runSize) state.sizeEl.replaceChildren(el("b", "", `${width} × ${height}`), ` ${from} (last run)`);
+  else state.sizeEl.replaceChildren(`Size comes ${from}`);
+  state.sizeEl.title = `Width and height are wired, so the picture's size is set ${source ? `on ${source}` : "where the wires come from"}. Change it there; the canvas follows.`;
 }
 
 function buildPanel(state) {
@@ -1310,7 +1506,7 @@ function buildPanel(state) {
     if (!event.target.closest?.(".ausboss-cc-box")) return;
     event.preventDefault();
     event.stopPropagation();
-    state.editor.querySelector(".ausboss-cc-area")?.focus();
+    focusCaption(state, Number(event.target.closest(".ausboss-cc-box").dataset.i));
   });
   keys.addEventListener("keydown", (event) => onStageKey(state, event));
   // While the canvas has the focus its keys are its own; a press anywhere
@@ -1325,21 +1521,20 @@ function buildPanel(state) {
   });
   keys.addEventListener("blur", () => state.focusAbort?.abort());
 
-  const chips = el("div", "ausboss-cc-chips");
-  const editor = el("div", "ausboss-cc-editor");
+  const list = el("div", "ausboss-cc-rows");
   // Clicks on the controls under the stage stay out of the node drag.
-  for (const part of [bar, chips, editor]) {
+  for (const part of [bar, list]) {
     part.addEventListener("pointerdown", (event) => {
       if (event.target.closest("button,textarea,input,select,label,.ausboss-scrub")) event.stopPropagation();
     });
   }
   // A field that was typed in while the list changed under it catches up
   // when it lets go of the focus.
-  editor.addEventListener("focusout", () => setTimeout(() => {
-    if (state.editorStale && !editor.contains(document.activeElement)) renderEditor(state);
+  list.addEventListener("focusout", () => setTimeout(() => {
+    if (state.editorStale && !list.contains(document.activeElement)) renderList(state);
   }, 0));
-  Object.assign(state, { bar, stage, keys, frame, backdropEl, grid, lines, overlapLayer, empty, chips, editor });
-  root.append(bar, stage, chips, editor);
+  Object.assign(state, { bar, stage, keys, frame, backdropEl, grid, lines, overlapLayer, empty, list });
+  root.append(bar, stage, list);
 
   state.resizeObserver = new ResizeObserver(() => {
     fitFrame(state);
@@ -1347,6 +1542,15 @@ function buildPanel(state) {
     if (!state.editorHeight) syncEditorHeight(state);
   });
   state.resizeObserver.observe(stage);
+  // A wider or narrower node wraps the captions again.
+  let listWidth = 0;
+  state.listObserver = new ResizeObserver(() => {
+    if (state.disposed || list.clientWidth === listWidth) return;
+    listWidth = list.clientWidth;
+    for (const area of list.querySelectorAll(".ausboss-cc-cap")) growCaption(area);
+    syncEditorHeight(state);
+  });
+  state.listObserver.observe(list);
   root.addEventListener("pointerenter", () => {
     refreshSize(state);
     syncZoom(state);
@@ -1445,7 +1649,7 @@ function install(node) {
   const state = {
     node, root, cast: parseCanvas(""), selected: -1, boxEls: [], canvasValue: null,
     size: { width: 1024, height: 1024 }, sizeKey: "", zoom: 1, render: null, liveOutlines: null,
-    runSize: null, kindNote: "", editorHeight: 0, disposed: false,
+    runSize: null, kindNote: null, editorHeight: 0, disposed: false, configured: false,
   };
   state.history = createHistory({ canvas: "", width: 1024, height: 1024 });
   node.__ausbossCastCanvas = state;
@@ -1461,7 +1665,7 @@ function install(node) {
   fillNodeHeight(widget, {
     minWidth: MIN_WIDTH,
     minHeight: () => panelFloor(state),
-    minNodeSize: [MIN_WIDTH, BAR_HEIGHT + STAGE_MIN + CHIPS_HEIGHT + EDITOR_GUESS + WIDGET_FRAME],
+    minNodeSize: [MIN_WIDTH, BAR_HEIGHT + STAGE_MIN + LIST_GUESS + WIDGET_FRAME],
     exactMinWidth: true,
   });
   state.widget = widget;
@@ -1486,12 +1690,15 @@ function install(node) {
   const canvas = findWidget(node, "canvas");
   if (canvas) chainCallback(canvas, "callback", () => syncFromWidget(state));
 
-  // A new node opens wide and tall enough for a square picture.
+  // A new node opens wide and tall enough for a square picture, with two
+  // people ready to run. A node from a saved workflow or a paste has been
+  // configured by then and keeps what it had, an empty canvas too.
   chainCallback(node, "onAdded", () => {
     if (state.sized) return;
     state.sized = true;
     requestAnimationFrame(() => {
-      if (state.disposed) return;
+      if (state.disposed || state.configured) return;
+      seedStarter(state);
       if (node.size[0] < OPENING_WIDTH) node.setSize?.([OPENING_WIDTH, node.size[1]]);
       requestAnimationFrame(() => fitNodeToShape(state));
     });
@@ -1499,9 +1706,33 @@ function install(node) {
   return state;
 }
 
+function seedStarter(state) {
+  const value = findWidget(state.node, "canvas")?.value;
+  if (state.cast.boxes.length || (typeof value === "string" && value.trim())) return;
+  const { width, height } = state.size;
+  state.cast.boxes = starterBoxes(width, height);
+  state.selected = -1;
+  commit(state, { settle: false });
+  // The two boxes are where the node starts, not a step to undo.
+  state.history = createHistory(snapshot(state));
+  renderAll(state);
+}
+
 app.registerExtension({
   name: "ausboss.cast_canvas",
   setup() {
+    // A size wired from another node (Latent Size), or written by anything
+    // else, is followed as it changes, before any run and in both looks:
+    // Nodes 2.0 does not draw the node on the canvas, so its own draw cannot
+    // be the trigger. A look costs a few reads when nothing changed.
+    setInterval(() => {
+      for (const state of live) {
+        if (state.disposed) continue;
+        refreshSize(state);
+        // A stage that changed size while its node was off screen fits again.
+        if (state.stage.clientWidth && `${state.stage.clientWidth}x${state.stage.clientHeight}` !== state.fitRoom) fitFrame(state);
+      }
+    }, WIRED_SIZE_MS);
     api.addEventListener("ausboss.cast_canvas.outlines", ({ detail }) => onOutlines(detail));
     api.addEventListener("executed", ({ detail }) => onExecuted(detail));
     api.addEventListener("execution_start", ({ detail }) => {
@@ -1522,6 +1753,7 @@ app.registerExtension({
     });
     chainCallback(nodeType.prototype, "onConfigure", function (info) {
       const state = install(this);
+      state.configured = true;
       if (info?.size) state.sized = true;
       // The saved values and links are on the node once configure is done.
       queueMicrotask(() => {
@@ -1543,7 +1775,7 @@ app.registerExtension({
       queueMicrotask(() => {
         state.sizeKey = "";
         refreshSize(state);
-        renderEditor(state);
+        renderAll(state);
       });
     });
     chainCallback(nodeType.prototype, "onExecuted", function (output) {
@@ -1573,7 +1805,7 @@ app.registerExtension({
       if (!state) return;
       refreshSize(state);
       syncFromWidget(state);
-      if (state.editorStale && !state.editor.contains(document.activeElement)) renderEditor(state);
+      if (state.editorStale && !state.list.contains(document.activeElement)) renderList(state);
     });
     chainCallback(nodeType.prototype, "onRemoved", function () {
       const state = this.__ausbossCastCanvas;
@@ -1582,6 +1814,7 @@ app.registerExtension({
       state.dragAbort?.abort();
       state.focusAbort?.abort();
       state.resizeObserver?.disconnect();
+      state.listObserver?.disconnect();
       closePop();
       live.delete(state);
     });

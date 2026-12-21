@@ -476,3 +476,63 @@ export function pickerGroups(loras, { family, others = false, query = "" } = {})
 export function loraLabel(name) {
   return String(name ?? "").split(/[\\/]/).pop().replace(/\.(safetensors|sft|ckpt|pt)$/i, "");
 }
+
+// A LoRA's name short enough for the chip on a box: the file name, no folder
+// or extension, without the training step a trainer adds to the end
+// ("Tifa-L-800_000003200" is "Tifa-L-800"). A name that is only a number
+// keeps it.
+const STEP_TAILS = [
+  /[-_. ]+(?:steps?|epoch|ep|e|s)?[-_]?0\d{2,}$/i, // _000003200, -step00002000, _e000010
+  /[-_. ]+(?:steps?|epoch)[-_]?\d+$/i, // -step2000, _epoch12
+  /[-_. ]+\d{6,}$/, // _123456
+];
+export function loraShortName(name) {
+  const label = loraLabel(name);
+  for (const tail of STEP_TAILS) {
+    const cut = label.replace(tail, "");
+    if (cut !== label && cut.trim()) return cut;
+  }
+  return label;
+}
+
+// A strength as a box shows it: 0.8, 1.25, -2.
+export const strengthText = (value) => String(Number(Number(value).toFixed(2)));
+
+// The chip at the foot of a box: the first LoRA that runs, its strength when
+// it is not 1, and "+1" for each more. Empty when no LoRA runs.
+export function loraChipText(list) {
+  const running = liveLoras(list);
+  if (!running.length) return "";
+  const [first] = running;
+  const strength = Number(first.strength ?? 1);
+  const parts = [loraShortName(first.name)];
+  if (strength !== 1) parts.push(strengthText(strength));
+  if (running.length > 1) parts.push(`+${running.length - 1}`);
+  return parts.join(" ");
+}
+
+// A new node's canvas: two person boxes, one in each half, so it can run
+// before anyone draws. No captions and no LoRAs; on the 16 px grid.
+export function starterBoxes(width, height) {
+  const taken = new Set();
+  const make = (x) => {
+    const id = newId(taken);
+    taken.add(id);
+    return { id, kind: "person", caption: "", words: "", x, y: 0.08, w: 0.38, h: 0.86, color: PALETTE[taken.size - 1], on: true, loras: [] };
+  };
+  return snapBoxes([make(0.08), make(0.54)], width, height);
+}
+
+// Where "Add a box" puts a new person: a tall box in the middle, moved along
+// a step at a time while a box already starts there. Shares of the picture.
+export function addedBoxRect(boxes, width, height) {
+  const step = (GRID * 2) / Math.max(width, height);
+  const base = { x: 0.35, y: 0.12, w: 0.3, h: 0.76 };
+  const near = (a, b) => Math.abs(a - b) < step / 2;
+  for (let k = 0; k < 12; k += 1) {
+    const rect = { ...base, x: base.x + k * step, y: base.y + (k % 3) * step };
+    if (rect.x + rect.w > 1 || rect.y + rect.h > 1) break;
+    if (!(boxes ?? []).some((box) => near(box.x, rect.x) && near(box.y, rect.y))) return snapBoxes([rect], width, height)[0];
+  }
+  return snapBoxes([base], width, height)[0];
+}

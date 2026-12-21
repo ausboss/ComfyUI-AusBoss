@@ -7,6 +7,7 @@ import {
   GRID, PALETTE, STRENGTH_MAX, STRENGTH_MIN, allOverlaps, bigEnough, createHistory, downstreamIds, holdsGround, loraLabel, loraMatches, nextColor,
   ownerOf, parseCanvas, pickerGroups, record, redo, seal, serializeCanvas, setOwner, shapeMenu, shownOverlaps,
   sizeFor, sizeForMegapixels, sizeForPicture, sizeForShape, sizeMenu, snapBoxes, undo,
+  addedBoxRect, loraChipText, loraShortName, starterBoxes,
 } from "../js/shared/cast_canvas_math.mjs";
 
 const box = (id, kind, x, y, w, h, extra = {}) => ({ id, kind, caption: "", words: "", x, y, w, h, color: "#ffffff", on: true, loras: [], ...extra });
@@ -218,4 +219,50 @@ test("the nodes after the canvas are found through subgraphs, by slot", () => {
   assert.deepEqual(downstreamIds(root, canvas), ["2", "3:4", "5"]);
   // From inside the subgraph out again.
   assert.deepEqual(downstreamIds(root, decode), ["5"]);
+});
+
+test("a box's LoRA chip names the first LoRA that runs, short, with its strength and how many more", () => {
+  assert.equal(loraShortName("krea2/Tifa-L-800_000003200.safetensors"), "Tifa-L-800");
+  assert.equal(loraShortName("krea2\\ellieW-part2-krea-v1_000003000.safetensors"), "ellieW-part2-krea-v1");
+  assert.equal(loraShortName("styles/neon-step00002000.safetensors"), "neon");
+  assert.equal(loraShortName("styles/neon_epoch12.safetensors"), "neon");
+  assert.equal(loraShortName("hat_123456.safetensors"), "hat");
+  // A short number is part of the name; a name that is only a number keeps it.
+  assert.equal(loraShortName("photo_2024.safetensors"), "photo_2024");
+  assert.equal(loraShortName("style-v2.safetensors"), "style-v2");
+  assert.equal(loraShortName("000003200.safetensors"), "000003200");
+  assert.equal(loraChipText([]), "");
+  assert.equal(loraChipText([lora("a/Tifa_000003200.safetensors")]), "Tifa");
+  assert.equal(loraChipText([lora("Tifa.safetensors", { strength: 0.8 })]), "Tifa 0.8");
+  assert.equal(loraChipText([lora("Tifa.safetensors", { strength: -2 }), lora("b"), lora("c")]), "Tifa -2 +2");
+  // Off, at 0 or unnamed: not on the chip, as the run leaves them out.
+  assert.equal(loraChipText([lora("off", { on: false }), lora("zero", { strength: 0 }), lora("Real")]), "Real");
+});
+
+test("a new canvas holds two people, one in each half, on the grid and apart", () => {
+  for (const [width, height] of [[1024, 1024], [1536, 1024], [832, 1216]]) {
+    const boxes = starterBoxes(width, height);
+    assert.equal(boxes.length, 2);
+    const [left, right] = boxes;
+    assert.ok(boxes.every((box) => box.kind === "person" && box.caption === "" && box.loras.length === 0 && box.on));
+    assert.notEqual(left.id, right.id);
+    assert.notEqual(left.color, right.color);
+    assert.ok(left.x > 0 && left.x + left.w <= 0.5 && right.x >= 0.5 && right.x + right.w < 1);
+    for (const box of boxes) {
+      for (const [at, side] of [[box.x, width], [box.y, height], [box.x + box.w, width], [box.y + box.h, height]]) {
+        assert.equal(Math.round(at * side) % GRID, 0, `${width}x${height}: edge off the grid`);
+      }
+    }
+    // It reads back as it was made.
+    assert.equal(parseCanvas(serializeCanvas({ boxes, overlaps: [], scene_loras: [], scene_scope: "everywhere" })).boxes.length, 2);
+  }
+});
+
+test("Add a box puts a new box where no box starts yet", () => {
+  const first = addedBoxRect([], 1024, 1024);
+  assert.ok(first.w > 0.2 && first.h > 0.5 && first.x + first.w <= 1 && first.y + first.h <= 1);
+  const second = addedBoxRect([first], 1024, 1024);
+  assert.ok(second.x !== first.x || second.y !== first.y);
+  const third = addedBoxRect([first, second], 1024, 1024);
+  assert.ok([first, second].every((box) => box.x !== third.x || box.y !== third.y));
 });

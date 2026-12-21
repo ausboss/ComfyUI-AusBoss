@@ -57,7 +57,10 @@ function castCanvasCard(krea2) {
   return {
     minWidth: 420, first: true, hide: ["canvas"], socketless: ["canvas"],
     rows: [
-      { pair: ["width", "height"], label: "Size", prefixes: ["W", "H"], sep: "×", top: true, snap: true, pixels: true },
+      // No row: the canvas's shape and size menus set width and height, and
+      // a wire (Latent Size) sets them instead. The pair stays `top` so its
+      // sockets sit in the node's slot column for that wire.
+      { pair: ["width", "height"], label: "Size", top: true, snap: true, pixels: true, when: () => false },
       { widget: "scene", kind: "textarea", placeholder: "The whole picture: setting, light, style", height: 56 },
       { widget: "negative", kind: "textarea", placeholder: krea2 ? "Negative prompt (does nothing at CFG 1)" : "Negative prompt", height: 40 },
       { widget: "separation", label: "Separation", step: 0.05, decimals: 2 },
