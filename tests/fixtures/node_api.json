@@ -40,6 +40,141 @@
     "optional": [],
     "outputs": []
   },
+  "AUSBOSS_NODES_CastCanvasKrea2": {
+    "required": [
+      "model",
+      "clip",
+      "width",
+      "height",
+      "scene",
+      "negative",
+      "separation",
+      "plan_steps",
+      "placement",
+      "softness",
+      "batch_size",
+      "follow_bodies",
+      "scan_step",
+      "draft",
+      "segmenter",
+      "prompt_style",
+      "canvas"
+    ],
+    "optional": [
+      "caption_1",
+      "caption_2",
+      "caption_3"
+    ],
+    "outputs": [
+      [
+        "MODEL",
+        "model"
+      ],
+      [
+        "CONDITIONING",
+        "positive"
+      ],
+      [
+        "CONDITIONING",
+        "negative"
+      ],
+      [
+        "LATENT",
+        "latent"
+      ],
+      [
+        "MASK",
+        "masks"
+      ],
+      [
+        "STRING",
+        "prompt"
+      ]
+    ]
+  },
+  "AUSBOSS_NODES_CastCanvasMoss": {
+    "required": [
+      "model",
+      "clip",
+      "width",
+      "height",
+      "scene",
+      "negative",
+      "separation",
+      "softness",
+      "batch_size",
+      "follow_bodies",
+      "scan_step",
+      "draft",
+      "segmenter",
+      "canvas"
+    ],
+    "optional": [
+      "caption_1",
+      "caption_2",
+      "caption_3"
+    ],
+    "outputs": [
+      [
+        "MODEL",
+        "model"
+      ],
+      [
+        "CONDITIONING",
+        "positive"
+      ],
+      [
+        "CONDITIONING",
+        "negative"
+      ],
+      [
+        "LATENT",
+        "latent"
+      ],
+      [
+        "MASK",
+        "masks"
+      ],
+      [
+        "STRING",
+        "prompt"
+      ]
+    ]
+  },
+  "AUSBOSS_NODES_CastPromptSets": {
+    "required": [
+      "text"
+    ],
+    "optional": [
+      "file"
+    ],
+    "outputs": [
+      [
+        "STRING",
+        "scene"
+      ],
+      [
+        "STRING",
+        "box_1"
+      ],
+      [
+        "STRING",
+        "box_2"
+      ],
+      [
+        "STRING",
+        "box_3"
+      ],
+      [
+        "INT",
+        "number"
+      ],
+      [
+        "INT",
+        "count"
+      ]
+    ]
+  },
   "AUSBOSS_NODES_ColorMatch": {
     "required": [
       "image",
@@ -1285,7 +1420,8 @@
       "preview",
       "step_preview",
       "autosave",
-      "civitai_info"
+      "civitai_info",
+      "prompt_number"
     ],
     "outputs": [
       [

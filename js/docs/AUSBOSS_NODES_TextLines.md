@@ -22,7 +22,8 @@ are loaded once, not once for each line.
 - The text box (`text`): One line for each run.
 - **Split at** (`split`): **each line** makes every line its own run.
   **blank line** keeps lines together and starts the next run at an empty
-  line. Pick it when one prompt is several lines long.
+  line. Pick it when one prompt is several lines long. **--- line** does the
+  same at a line of `---`, so a prompt can hold empty lines.
 - **Numbering** (`remove_numbering`): **remove** takes a number or bullet
   off the start of each line, such as `1.`, `2)`, `-` or `[prompt 3]`.
   Lists a text model writes usually have them. **keep** leaves every line

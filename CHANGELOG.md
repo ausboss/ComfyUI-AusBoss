@@ -4,6 +4,21 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **New node: Cast Canvas, for pictures with several characters, each from
+  its own LoRA.** Draw a box for each person on the node, write who they are,
+  and pick their LoRA. Each LoRA only changes its own person, and a few steps
+  in the node finds each body and follows its shape. Two versions: one for
+  MOSS-Image and one for Krea 2. Boxes can also hold an object or written
+  text, and LoRAs for the whole picture can stay outside the boxes.
+- **New node: Cast Prompt Sets, to write many Cast Canvas pictures in one
+  text.** A `---` line moves to the next box, a `===` line to the next
+  picture, and one run makes them all.
+- **Save Image can keep only each picture's own prompt.** Wire the `number`
+  output of Text Lines or Cast Prompt Sets to the new `prompt_number` input,
+  and a picture dragged back into ComfyUI brings back its own prompt, not the
+  whole list.
+- **Text Lines can split at `---` lines.** The new **--- line** choice keeps
+  a prompt with empty lines in it together.
 - **Mask by Name is about three times faster on a clip.** A clip is
   searched without SAM 3's edge passes, which read the area around every
   match again in every frame. On a 4.5 s clip the lips, eyes and eyebrows

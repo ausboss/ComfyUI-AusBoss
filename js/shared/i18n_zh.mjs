@@ -225,6 +225,8 @@ export const ZH = {
   "Prompt, caption, or shared text": "提示词、字幕或共用文字",
   "type here": "在此输入",
   "One line for each run": "每次运行写一行",
+  "Scene\n---\nBox 1\n---\nBox 2\n===\nNext picture": "场景\n---\n框 1\n---\n框 2\n===\n下一张图",
+  "File": "文件",
   "A woman in a {red|blue|green} {sweater|jacket}. One choice is picked from each set.": "一位穿着{红色|蓝色|绿色}{毛衣|夹克}的女士。每组花括号里会随机选一项。",
   "Prompt - describe the whole finished canvas": "提示词：描述整个成品画面",
   "Negative prompt (ignored at CFG 1)": "负面提示词（CFG 为 1 时忽略）",

@@ -500,6 +500,15 @@ const CARDS = {
       { widget: "limit", label: "Limit" },
     ],
   },
+  // Many Cast Canvas pictures in one text: --- between the parts of a
+  // picture, === between pictures. A .txt file can stand in for the box.
+  AUSBOSS_NODES_CastPromptSets: {
+    minWidth: 320,
+    rows: [
+      { widget: "text", kind: "textarea", placeholder: "Scene\n---\nBox 1\n---\nBox 2\n===\nNext picture", height: 140, grow: true },
+      { widget: "file", label: "File" },
+    ],
+  },
   // The seed arrives on a socket (forceInput), so the card is the prompt
   // alone, with its {a|b} choice sets.
   AUSBOSS_NODES_PromptVariations: {

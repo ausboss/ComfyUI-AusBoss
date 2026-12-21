@@ -19,6 +19,8 @@ NODE_MODULES = [
     "node_align_image",
     "node_batch_utils",
     "node_callout",
+    "node_cast_canvas",
+    "node_cast_prompt_sets",
     "node_color_match",
     "node_compare",
     "node_cut_out",

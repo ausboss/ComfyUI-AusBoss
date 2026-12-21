@@ -10,7 +10,8 @@ import re
 
 SPLIT_EACH_LINE = "each line"
 SPLIT_BLANK_LINE = "blank line"
-SPLIT_MODES = (SPLIT_EACH_LINE, SPLIT_BLANK_LINE)
+SPLIT_DASH_LINE = "--- line"
+SPLIT_MODES = (SPLIT_EACH_LINE, SPLIT_BLANK_LINE, SPLIT_DASH_LINE)
 
 # The words a list writer puts before an item's number: "Prompt 3:", "Shot 2 -".
 # Not "image" or "picture": an edit prompt may open with "Image 1: ...".
@@ -32,6 +33,7 @@ _MARKER = re.compile(
 )
 
 _BLANK_LINE = re.compile(r"\n[ \t]*(?:\n[ \t]*)+")
+_DASH_LINE = re.compile(r"^[ \t]*-{3,}[ \t]*$", re.MULTILINE)
 
 
 def strip_marker(item: str) -> str:
@@ -42,14 +44,17 @@ def strip_marker(item: str) -> str:
 def split_items(text, split=SPLIT_EACH_LINE, remove_numbering=True, limit=0) -> list[str]:
     """The items of `text`, in order, with empty ones left out.
 
-    `split` picks where one item ends: at every line break, or only at an
-    empty line (so an item can hold several lines). `remove_numbering` takes
+    `split` picks where one item ends: at every line break, only at an
+    empty line, or only at a line of three or more dashes (both let an item
+    hold several lines). `remove_numbering` takes
     a leading "1." or "-" off each item. `limit` keeps the first so many;
     0 keeps them all.
     """
     text = str(text or "").replace("\r\n", "\n").replace("\r", "\n")
     if split == SPLIT_BLANK_LINE:
         parts = _BLANK_LINE.split(text)
+    elif split == SPLIT_DASH_LINE:
+        parts = _DASH_LINE.split(text)
     else:
         parts = text.split("\n")
 

@@ -44,7 +44,8 @@ class AusBossTextLines:
                         "default": SPLIT_EACH_LINE,
                         "tooltip": (
                             "each line: every line is its own run. blank line: lines stay "
-                            "together, and an empty line starts the next run."
+                            "together, and an empty line starts the next run. --- line: "
+                            "a line of three or more dashes starts the next run."
                         ),
                     },
                 ),
