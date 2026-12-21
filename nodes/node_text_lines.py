@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
+
+from ._text_files import NO_FILE, picked, read_text_file, text_files
 from ._text_lines_helpers import SPLIT_EACH_LINE, SPLIT_MODES, split_items
 
 MAX_LIMIT = 1000
@@ -44,7 +47,8 @@ class AusBossTextLines:
                         "default": SPLIT_EACH_LINE,
                         "tooltip": (
                             "each line: every line is its own run. blank line: lines stay "
-                            "together, and an empty line starts the next run."
+                            "together, and an empty line starts the next run. --- line: "
+                            "a line of three or more dashes starts the next run."
                         ),
                     },
                 ),
@@ -69,7 +73,27 @@ class AusBossTextLines:
                     },
                 ),
             },
+            "optional": {
+                "file": (
+                    [NO_FILE] + text_files(),
+                    {
+                        "default": NO_FILE,
+                        "tooltip": "A .txt file from ComfyUI's input folder to read instead of the text box. none uses the box.",
+                    },
+                ),
+            },
         }
+
+    @classmethod
+    def IS_CHANGED(cls, text="", split=SPLIT_EACH_LINE, remove_numbering=True, limit=0, file=NO_FILE):
+        if not picked(file):
+            return ""
+        digest = hashlib.sha256()
+        try:
+            digest.update(read_text_file(file, "Text Lines").encode("utf-8"))
+        except (OSError, ValueError):
+            digest.update(str(file).encode("utf-8"))
+        return digest.hexdigest()
 
     RETURN_TYPES = ("STRING", "INT", "INT")
     RETURN_NAMES = ("line", "number", "count")
@@ -81,7 +105,9 @@ class AusBossTextLines:
     )
     FUNCTION = "split"
 
-    def split(self, text, split=SPLIT_EACH_LINE, remove_numbering=True, limit=0):
+    def split(self, text, split=SPLIT_EACH_LINE, remove_numbering=True, limit=0, file=NO_FILE):
+        if picked(file):
+            text = read_text_file(file, "Text Lines")
         items = split_items(text, split, remove_numbering, limit)
         if not items:
             raise ValueError(

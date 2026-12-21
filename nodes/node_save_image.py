@@ -105,6 +105,24 @@ def _register_folder_route() -> None:
         return web.json_response(answer)
 
 
+def _own_prompt_only(prompt, extra_pnginfo, unique_id, number):
+    """The run's own prompt out of a prompt list, for this file's metadata. Never costs a picture."""
+    from ._prompt_sets_helpers import own_prompt
+    from ._text_lines_helpers import split_items
+    from ._text_files import read_text_file
+
+    workflow = extra_pnginfo.get("workflow") if isinstance(extra_pnginfo, dict) else None
+    try:
+        prompt, workflow = own_prompt(prompt, workflow, unique_id, number, split_items, lambda name: read_text_file(name, "Save Image"))
+    except Exception as exc:  # noqa: BLE001 - keep the whole metadata rather than lose the file
+        detail = str(exc).encode("ascii", "replace").decode("ascii")
+        print(f"[AusBoss] Save Image: kept the whole prompt list in the file ({detail}).")
+        return prompt, extra_pnginfo
+    if isinstance(extra_pnginfo, dict) and workflow is not None:
+        extra_pnginfo = {**extra_pnginfo, "workflow": workflow}
+    return prompt, extra_pnginfo
+
+
 class AusBossSaveImage:
     CATEGORY = "🆎 AusBoss/Image"
     DESCRIPTION = (
@@ -337,6 +355,18 @@ class AusBossSaveImage:
                         ),
                     },
                 ),
+                "prompt_number": (
+                    "INT",
+                    {
+                        "forceInput": True,
+                        "tooltip": (
+                            "Wire the number output of Text Lines or Cast Prompt "
+                            "Sets here. Each file then keeps only the prompt that "
+                            "made it, not the whole list, so dragging it back into "
+                            "ComfyUI brings back just that prompt."
+                        ),
+                    },
+                ),
             },
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO", "unique_id": "UNIQUE_ID"},
         }
@@ -372,6 +402,7 @@ class AusBossSaveImage:
         step_preview=STEP_PREVIEW_DEFAULT,
         autosave=True,
         civitai_info=False,
+        prompt_number=None,
         prompt=None,
         extra_pnginfo=None,
         unique_id=None,
@@ -381,6 +412,8 @@ class AusBossSaveImage:
         extension = FORMAT_EXTENSIONS[format]
         # --disable-metadata is the server owner's call and beats the widget.
         embed = save_metadata and not metadata_disabled()
+        if embed and prompt_number is not None:
+            prompt, extra_pnginfo = _own_prompt_only(prompt, extra_pnginfo, unique_id, prompt_number)
         metadata = workflow_metadata(prompt, extra_pnginfo) if embed else None
         # A linked caption wins over the legacy text box; blank means no sidecar.
         caption_value = str(caption_text) if caption_text is not None else str(caption or "")

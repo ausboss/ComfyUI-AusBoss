@@ -110,6 +110,7 @@ test("a panel that should follow the node's height never declares computeSize", 
   // is this a stage that should grow, or a fixed row?
   const mustGrow = new Set([
     "callout",
+    "cast_canvas",
     "resolution",
     "compare",
     "image_crop_rotate_pad",
@@ -396,6 +397,7 @@ test("every panel root class carries border-box and an overflow clip", () => {
     image_folder: ".ausboss-if{",
     pause_shot: ".ausboss-pshot{",
     layout_boxes: ".ausboss-lb{",
+    cast_canvas: ".ausboss-cc{",
     mask_by_touch: ".ausboss-touch{",
     save_image: ".ausboss-save{",
     show_text: ".ausboss-show-text{",

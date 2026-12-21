@@ -50,6 +50,35 @@ function autoNote(node, which) {
 }
 
 const isMode = (name, ...modes) => (values) => modes.includes(values[name]);
+// Cast Canvas · MOSS-Image and · Krea 2 share their card; Krea 2 has its
+// planning steps, placement and prompt style on top.
+const followsBodies = (values) => Boolean(values.follow_bodies);
+function castCanvasCard(krea2) {
+  return {
+    minWidth: 420, first: true, hide: ["canvas"], socketless: ["canvas"],
+    rows: [
+      // No row: the canvas's shape and size menus set width and height, and
+      // a wire (Latent Size) sets them instead. The pair stays `top` so its
+      // sockets sit in the node's slot column for that wire.
+      { pair: ["width", "height"], label: "Size", top: true, snap: true, pixels: true, when: () => false },
+      { widget: "scene", kind: "textarea", placeholder: "The whole picture: setting, light, style", height: 56 },
+      { widget: "negative", kind: "textarea", placeholder: krea2 ? "Negative prompt (does nothing at CFG 1)" : "Negative prompt", height: 40 },
+      { widget: "separation", label: "Separation", step: 0.05, decimals: 2 },
+      { widget: "batch_size", label: "Batch" },
+      { group: "advanced", label: "More" },
+      ...(krea2 ? [
+        { widget: "plan_steps", label: "Plan steps", group: "advanced" },
+        { widget: "placement", label: "Placement", step: 0.05, decimals: 2, group: "advanced" },
+      ] : []),
+      { widget: "softness", label: "Softness", suffix: "px", step: 16, snap: true, group: "advanced" },
+      { widget: "follow_bodies", label: "Follow", onText: "bodies", offText: "boxes", group: "advanced" },
+      { widget: "scan_step", label: "Scan step", group: "advanced", when: followsBodies },
+      { widget: "draft", label: "Draft", onText: "first", offText: "off", group: "advanced", when: followsBodies },
+      { widget: "segmenter", label: "Segmenter", kind: "segment", group: "advanced", when: followsBodies },
+      ...(krea2 ? [{ widget: "prompt_style", label: "Prompt style", kind: "segment", group: "advanced" }] : []),
+    ],
+  };
+}
 // Load Image: the choices that read the width and height boxes.
 const loadImageUsesBox = (values) => ["fit inside", "crop to fill", "crop"].includes(values.size)
   || (values.size === "crop to ratio" && values.ratio === "width : height");
@@ -366,6 +395,11 @@ const CARDS = {
       { pair: ["width", "height"], label: "Canvas", prefixes: ["W", "H"], sep: "×", top: true, snap: true, linkedBy: ["background"] },
     ],
   },
+  // Cast Canvas: the settings above the canvas (js/cast_canvas). The canvas
+  // writes the hidden `canvas` widget, so it takes no link. Finding the
+  // bodies has its own settings only while it is on.
+  AUSBOSS_NODES_CastCanvasMoss: castCanvasCard(false),
+  AUSBOSS_NODES_CastCanvasKrea2: castCanvasCard(true),
   AUSBOSS_NODES_MaskByName: {
     minWidth: 300, first: true,
     rows: [
@@ -467,6 +501,16 @@ const CARDS = {
       { widget: "split", label: "Split at", kind: "segment" },
       { widget: "remove_numbering", label: "Numbering", onText: "remove", offText: "keep" },
       { widget: "limit", label: "Limit" },
+      { widget: "file", label: "File", kind: "select" },
+    ],
+  },
+  // Many Cast Canvas pictures in one text: --- between the parts of a
+  // picture, === between pictures. A .txt file can stand in for the box.
+  AUSBOSS_NODES_CastPromptSets: {
+    minWidth: 320,
+    rows: [
+      { widget: "text", kind: "textarea", placeholder: "Scene\n---\nBox 1\n---\nBox 2\n===\nNext picture", height: 140, grow: true },
+      { widget: "file", label: "File", kind: "select" },
     ],
   },
   // The seed arrives on a socket (forceInput), so the card is the prompt

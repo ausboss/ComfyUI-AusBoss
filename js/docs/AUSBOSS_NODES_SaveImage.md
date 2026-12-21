@@ -96,6 +96,13 @@ file's name. A caption on the `caption_text` input writes the paired `.txt`.
   image with the same name (`portrait.png` -> `portrait.txt`). Empty writes
   no sidecar. The old `caption` box still works underneath; a linked caption
   wins.
+- **prompt_number** (INT, link only): wire the `number` output of Text Lines
+  or Cast Prompt Sets here. Each file then keeps only the prompt that made it
+  in its embedded workflow, not the whole list, so dragging a picture back into
+  ComfyUI brings back that picture's own prompt. If the number passes through
+  other nodes first, the list it came from is still found; a number with no
+  list behind it trims every list in the run. A list fed by a wire, rather
+  than typed on its node, is kept whole.
 
 Rooted paths and `..` in names typed on the node are rejected before the
 run. A bad name arriving through the `filename` link stops the run at this

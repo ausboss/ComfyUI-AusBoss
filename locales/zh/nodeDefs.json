@@ -1643,6 +1643,9 @@
       },
       "limit": {
         "name": "上限"
+      },
+      "file": {
+        "name": "文件"
       }
     },
     "outputs": {
@@ -2590,6 +2593,201 @@
       },
       "1": {
         "name": "对比图像"
+      }
+    }
+  },
+  "AUSBOSS_NODES_CastCanvasMoss": {
+    "display_name": "角色画布 · MOSS-Image 🆎",
+    "description": "为每个人画一个框，并给每个框配上自己的 LoRA。MOSS-Image 会读取这些框，把每个人放在你画的位置，每个 LoRA 只改变它自己的人物。几步之后，节点会找到每个人的身体，让 LoRA 贴合身体的形状。",
+    "inputs": {
+      "model": {
+        "name": "模型"
+      },
+      "clip": {
+        "name": "CLIP"
+      },
+      "width": {
+        "name": "宽度"
+      },
+      "height": {
+        "name": "高度"
+      },
+      "scene": {
+        "name": "场景"
+      },
+      "negative": {
+        "name": "负面提示词"
+      },
+      "separation": {
+        "name": "分隔强度"
+      },
+      "softness": {
+        "name": "边缘柔化"
+      },
+      "batch_size": {
+        "name": "批次大小"
+      },
+      "follow_bodies": {
+        "name": "跟随身体"
+      },
+      "scan_step": {
+        "name": "检测步数"
+      },
+      "draft": {
+        "name": "草稿"
+      },
+      "segmenter": {
+        "name": "分割器"
+      },
+      "canvas": {
+        "name": "画布"
+      },
+      "caption_1": {
+        "name": "描述 1"
+      },
+      "caption_2": {
+        "name": "描述 2"
+      },
+      "caption_3": {
+        "name": "描述 3"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "模型"
+      },
+      "1": {
+        "name": "正面条件"
+      },
+      "2": {
+        "name": "负面条件"
+      },
+      "3": {
+        "name": "Latent"
+      },
+      "4": {
+        "name": "遮罩"
+      },
+      "5": {
+        "name": "提示词"
+      }
+    }
+  },
+  "AUSBOSS_NODES_CastCanvasKrea2": {
+    "display_name": "角色画布 · Krea 2 🆎",
+    "description": "为每个人画一个框，并给每个框配上自己的 LoRA。Krea 2 不会读取框，所以节点用文字说明每个框的位置，并在画面成形时把每段描述和 LoRA 留在框内。几步之后，节点会找到每个人的身体，让 LoRA 贴合身体的形状。",
+    "inputs": {
+      "model": {
+        "name": "模型"
+      },
+      "clip": {
+        "name": "CLIP"
+      },
+      "width": {
+        "name": "宽度"
+      },
+      "height": {
+        "name": "高度"
+      },
+      "scene": {
+        "name": "场景"
+      },
+      "negative": {
+        "name": "负面提示词"
+      },
+      "separation": {
+        "name": "分隔强度"
+      },
+      "softness": {
+        "name": "边缘柔化"
+      },
+      "batch_size": {
+        "name": "批次大小"
+      },
+      "follow_bodies": {
+        "name": "跟随身体"
+      },
+      "scan_step": {
+        "name": "检测步数"
+      },
+      "draft": {
+        "name": "草稿"
+      },
+      "segmenter": {
+        "name": "分割器"
+      },
+      "canvas": {
+        "name": "画布"
+      },
+      "caption_1": {
+        "name": "描述 1"
+      },
+      "caption_2": {
+        "name": "描述 2"
+      },
+      "caption_3": {
+        "name": "描述 3"
+      },
+      "plan_steps": {
+        "name": "规划步数"
+      },
+      "placement": {
+        "name": "定位强度"
+      },
+      "prompt_style": {
+        "name": "提示词格式"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "模型"
+      },
+      "1": {
+        "name": "正面条件"
+      },
+      "2": {
+        "name": "负面条件"
+      },
+      "3": {
+        "name": "Latent"
+      },
+      "4": {
+        "name": "遮罩"
+      },
+      "5": {
+        "name": "提示词"
+      }
+    }
+  },
+  "AUSBOSS_NODES_CastPromptSets": {
+    "display_name": "角色提示词组 🆎",
+    "description": "在一段文本里为角色画布写多张图。--- 行进入同一张图的下一部分：场景，然后是框 1、2、3。=== 行开始下一张图。一次运行生成全部图片。",
+    "inputs": {
+      "text": {
+        "name": "文本"
+      },
+      "file": {
+        "name": "文件"
+      }
+    },
+    "outputs": {
+      "0": {
+        "name": "场景"
+      },
+      "1": {
+        "name": "框 1"
+      },
+      "2": {
+        "name": "框 2"
+      },
+      "3": {
+        "name": "框 3"
+      },
+      "4": {
+        "name": "序号"
+      },
+      "5": {
+        "name": "数量"
       }
     }
   }
