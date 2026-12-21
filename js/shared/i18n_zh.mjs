@@ -364,6 +364,16 @@ export const ZH = {
   "Guides the first part of the steps only, where the moves are decided. 40% keeps the timing and leaves the new person's look free.": "只引导前一部分步数，动作在这里决定。40% 能保住节奏，又让新的人保留自己的样子。",
   // ---- Follow Video Latent
   "Follow": "跟随",
+  // ---- Cast Canvas
+  "The whole picture: setting, light, style": "整张图：场景、光线、风格", "Negative prompt": "负面提示词", "Negative prompt (does nothing at CFG 1)": "负面提示词（CFG 为 1 时不起作用）",
+  "Separation": "分隔", "Plan steps": "规划步数", "Placement": "定位", "Softness": "柔边",
+  "bodies": "身体", "boxes": "方框", "Scan step": "检测步", "Draft": "草稿", "first": "先做",
+  "Segmenter": "分割器", "Prompt style": "提示词写法",
+  "Guide": "参考图", "Last render": "上次结果", "Scene LoRAs": "整图 LoRA", "Add LoRA": "添加 LoRA",
+  "Add another LoRA": "再加一个 LoRA", "Pick a LoRA": "选择 LoRA", "Back": "后移", "Front": "前移",
+  "Disable": "停用", "Enable": "启用", "Copy": "复制", "Delete": "删除", "Person": "人物", "Object": "物体",
+  "This box": "这个框", "Everywhere": "全图", "Only outside the boxes": "只在方框外", "Apply": "作用范围",
+  "Also show LoRAs made for other models": "也显示为其他模型做的 LoRA",
   // ---- Check layout
   "Check layout": "检查布局",
   "Check again": "再检查一次",
