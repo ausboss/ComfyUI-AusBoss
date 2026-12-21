@@ -33,8 +33,10 @@ const MP_TOLERANCE = 0.04;
 // The box colours, in the order new boxes take them. They are data, not
 // styling: each box saves its own.
 export const PALETTE = ["#f2a03d", "#4fb3f2", "#ef6f93", "#7fd06a", "#b48cf2", "#ead24f", "#45d6cb", "#f2824f"];
-export const STRENGTH_MIN = 0;
-export const STRENGTH_MAX = 2;
+// Slider LoRAs run below zero and past 2; 0 keeps a LoRA on the list but
+// leaves it out of the run, as the backend reads it.
+export const STRENGTH_MIN = -10;
+export const STRENGTH_MAX = 10;
 export const STRENGTH_STEP = 0.05;
 export const HISTORY_LIMIT = 100;
 export const SUBGRAPH_IN = -10;
@@ -297,6 +299,21 @@ export function shownOverlaps(boxes, overlaps) {
         if (tucked(a, b, hb) || tucked(b, a, ha)) continue;
       }
       found.push({ i, j, rect, owner: ownerOf(boxes, overlaps, i, j), chosen });
+    }
+  }
+  return found;
+}
+
+// Every pair of boxes that are on and cross, with who keeps the overlap. The
+// backend honours a picked owner for any of them, so the box editor offers
+// them all: a hat or a held sign inside a person can be given its overlap.
+export function allOverlaps(boxes, overlaps) {
+  const found = [];
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      if (boxes[i].on === false || boxes[j].on === false) continue;
+      const rect = overlapRect(boxes[i], boxes[j]);
+      if (rect) found.push({ i, j, rect, owner: ownerOf(boxes, overlaps, i, j), chosen: chosenOwner(overlaps, boxes[i].id, boxes[j].id) !== null });
     }
   }
   return found;

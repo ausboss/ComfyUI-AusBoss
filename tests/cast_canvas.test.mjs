@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  GRID, PALETTE, bigEnough, createHistory, downstreamIds, holdsGround, loraLabel, loraMatches, nextColor,
+  GRID, PALETTE, STRENGTH_MAX, STRENGTH_MIN, allOverlaps, bigEnough, createHistory, downstreamIds, holdsGround, loraLabel, loraMatches, nextColor,
   ownerOf, parseCanvas, pickerGroups, record, redo, seal, serializeCanvas, setOwner, shapeMenu, shownOverlaps,
   sizeFor, sizeForMegapixels, sizeForPicture, sizeForShape, sizeMenu, snapBoxes, undo,
 } from "../js/shared/cast_canvas_math.mjs";
@@ -50,6 +50,28 @@ test("only overlaps that matter are marked", () => {
   assert.deepEqual(shownOverlaps([a, { ...b, on: false }], []), []);
   // Boxes that only touch do not overlap.
   assert.deepEqual(shownOverlaps([a, box("e", "person", 0.5, 0, 0.5, 0.5)], []), []);
+});
+
+test("the box editor offers every crossing pair, a hat inside a person too", () => {
+  const a = box("a", "person", 0, 0, 0.5, 0.5);
+  const hat = box("h", "object", 0.1, 0.1, 0.1, 0.1);
+  const sign = box("s", "text", 0.2, 0.2, 0.1, 0.1);
+  const far = box("f", "object", 0.8, 0.8, 0.1, 0.1);
+  const pairs = allOverlaps([a, hat, sign, far], []);
+  assert.deepEqual(pairs.map(({ i, j }) => `${i}-${j}`), ["0-1", "0-2"]);
+  // The person keeps them until the hat is picked; then the hat does.
+  assert.equal(pairs[0].owner, 0);
+  const picked = allOverlaps([a, hat, sign, far], setOwner([], "a", "h", "h"));
+  assert.equal(picked[0].owner, 1);
+  assert.equal(picked[0].chosen, true);
+  assert.deepEqual(allOverlaps([a, { ...hat, on: false }], []), []);
+});
+
+test("a LoRA strength runs below 0 and past 2, for slider LoRAs", () => {
+  assert.ok(STRENGTH_MIN <= -10 && STRENGTH_MAX >= 10);
+  const cast = parseCanvas(JSON.stringify({ boxes: [box("a", "person", 0, 0, 0.5, 0.5, { loras: [lora("slider", { strength: -3.5 }), lora("big", { strength: 4 })] })] }));
+  assert.deepEqual(cast.boxes[0].loras.map((item) => item.strength), [-3.5, 4]);
+  assert.equal(holdsGround(cast.boxes[0]), true);
 });
 
 test("setOwner keeps one entry per pair, and a deleted box takes its entries along", () => {

@@ -33,7 +33,7 @@ import { commitWidgetValue } from "../shared/widget_card_math.mjs";
 import {
   GRID, KINDS, KIND_LABELS, STRENGTH_MAX, STRENGTH_MIN, STRENGTH_STEP,
   bigEnough, createHistory, downstreamIds, holdsGround, loraLabel, newId, nextColor, parseCanvas, pickerGroups,
-  record, redo, seal, serializeCanvas, setOwner, shapeMenu, shownOverlaps, sizeForMegapixels, sizeForPicture,
+  allOverlaps, record, redo, seal, serializeCanvas, setOwner, shapeMenu, shownOverlaps, sizeForMegapixels, sizeForPicture,
   sizeForShape, sizeMenu, snapBoxes, snapOptions, undo,
 } from "../shared/cast_canvas_math.mjs";
 
@@ -750,7 +750,11 @@ function beginDraw(state, event) {
   };
   const finish = (keep) => {
     ghost.remove();
-    if (keep && rect && bigEnough(rect)) addBox(state, rect);
+    if (keep && rect && bigEnough(rect)) {
+      addBox(state, rect);
+      // The new box's caption takes the typing straight away.
+      state.editor.querySelector(".ausboss-cc-area")?.focus({ preventScroll: true });
+    }
     else if (!rect) select(state, -1);
   };
   watchDrag(state, { onMove: apply, onEnd: () => finish(true), onCancel: () => finish(false) });
@@ -858,7 +862,7 @@ function loraRows(state, list, { owner }) {
       }));
     const strength = makeScrubInput({
       value: item.strength, min: STRENGTH_MIN, max: STRENGTH_MAX, step: STRENGTH_STEP, fineStep: 0.01, decimals: 2,
-      width: 64, title: "How strongly this LoRA acts.",
+      width: 64, title: "How strongly this LoRA acts. Below 0 turns a slider LoRA the other way; 0 keeps it listed but off.",
       onChange: (value) => {
         item.strength = value;
         commit(state, { key: `strength:${owner}:${index}`, settle: false });
@@ -965,7 +969,7 @@ function boxEditor(state, index) {
     parts.push(el("div", "ausboss-cc-hint", `caption_${n} is wired: its text replaces this caption when it is not empty.`));
   }
 
-  for (const { i, j, owner } of shownOverlaps(state.cast.boxes, state.cast.overlaps)) {
+  for (const { i, j, owner } of allOverlaps(state.cast.boxes, state.cast.overlaps)) {
     if (i !== index && j !== index) continue;
     const other = i === index ? j : i;
     const row = el("div", "ausboss-cc-row");
@@ -1188,6 +1192,9 @@ async function uploadGuide(state, file) {
 // its shape at the same megapixels, unless width and height are wired.
 function setGuide(state, guide) {
   state.node.properties ??= {};
+  // The newest run known now: a run after it brings its picture back in
+  // place of the guide when the workflow is opened again.
+  guide = { ...guide, after: state.render?.prompt ?? null };
   state.node.properties[GUIDE_PROPERTY] = guide;
   state.node.properties[SHOW_PROPERTY] = true;
   state.liveOutlines = null;
@@ -1348,17 +1355,25 @@ function buildPanel(state) {
 
 // ---------- what a run brings back ----------
 
-const runOwnsWorkflow = (detail) => {
-  const id = rootGraph()?.id;
-  return Boolean(id) && detail?.workflow === id;
-};
+const namesWorkflow = (detail) => detail?.workflow !== null && detail?.workflow !== undefined && detail?.workflow !== "";
 
+// Outlines from a run that names another workflow are not this canvas's. A
+// run queued without workflow info (through the API) names none: its outlines
+// are taken when they are keyed by this canvas's own boxes, which only a run
+// of this canvas can be.
 function onOutlines(detail) {
-  if (!detail || !runOwnsWorkflow(detail)) return;
+  if (!detail) return;
+  const named = namesWorkflow(detail);
+  if (named && detail.workflow !== rootGraph()?.id) return;
+  const outlines = detail.outlines && typeof detail.outlines === "object" ? detail.outlines : {};
   for (const state of live) {
     if (state.disposed || executionIdOf(rootGraph(), state.node) !== String(detail.node)) continue;
+    if (!named && !state.cast.boxes.some((box) => Object.hasOwn(outlines, box.id))) continue;
     if (backdrop(state)?.kind === "guide") continue;
-    state.liveOutlines = detail.outlines && typeof detail.outlines === "object" ? detail.outlines : {};
+    // Such a run's picture reaches this page only when the page queued it,
+    // so its outlines wait for that picture instead of landing on an older one.
+    if (!named) { state.pendingOutlines = outlines; continue; }
+    state.liveOutlines = outlines;
     renderOutlines(state);
   }
 }
@@ -1375,16 +1390,19 @@ function onExecuted(detail) {
     const url = viewUrl(images[images.length - 1]);
     // A run served from ComfyUI's cache sends the same picture again and no
     // outlines: the ones already shown still belong to it.
-    const outlines = state.liveOutlines ?? (url === state.render?.url ? state.render.outlines : {});
-    state.render = { url, outlines };
+    const outlines = state.liveOutlines ?? state.pendingOutlines ?? (url === state.render?.url ? state.render.outlines : {});
+    state.pendingOutlines = null;
+    state.render = { url, outlines, prompt: detail.prompt_id ?? null };
     if (state.node.properties?.[GUIDE_PROPERTY]) delete state.node.properties[GUIDE_PROPERTY];
     renderBackdrop(state);
   }
 }
 
 // A workflow opened: the newest picture made from each canvas in it.
+// A guide picture stays, unless a run finished after it was loaded (one the
+// page did not see, such as a run left going when the tab closed).
 async function recallRender(state) {
-  if (state.disposed || state.node.properties?.[GUIDE_PROPERTY]) return;
+  if (state.disposed) return;
   const workflow = rootGraph()?.id;
   if (!workflow) return;
   try {
@@ -1404,7 +1422,12 @@ async function recallRender(state) {
       const hasOutlines = (item) => Object.keys(item?.outlines?.[own] ?? {}).length > 0;
       const source = hasOutlines(render) ? render
         : list.find((item) => hasOutlines(item) && item.images?.[found] && viewUrl(item.images[found]) === url);
-      state.render = { url, outlines: source?.outlines?.[own] ?? {} };
+      state.render = { url, outlines: source?.outlines?.[own] ?? {}, prompt: render.prompt ?? null };
+      const guide = state.node.properties?.[GUIDE_PROPERTY];
+      // A guide saved before guides kept `after` has no word on it: it stays.
+      if (guide && Object.hasOwn(guide, "after") && guide.after !== render.prompt) {
+        delete state.node.properties[GUIDE_PROPERTY];
+      }
       renderBackdrop(state);
       return;
     }
@@ -1483,7 +1506,10 @@ app.registerExtension({
     api.addEventListener("executed", ({ detail }) => onExecuted(detail));
     api.addEventListener("execution_start", ({ detail }) => {
       if (isForeignRun(detail?.prompt_id)) return;
-      for (const state of live) state.liveOutlines = null;
+      for (const state of live) {
+        state.liveOutlines = null;
+        state.pendingOutlines = null;
+      }
     });
   },
   afterConfigureGraph() {
