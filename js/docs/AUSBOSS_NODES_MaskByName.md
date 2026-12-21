@@ -79,9 +79,11 @@ nothing instead.
   default is 0.5.
 - Each name can match up to 16 things. Without that, SAM 3 returns one match
   per name, and only one of two scarves is found.
-- The search is ComfyUI's own SAM 3 (CLIP Text Encode, then SAM3 Detect, with
-  its two edge passes). The node needs ComfyUI 0.20 or newer and says so on an
-  older one.
+- The search is ComfyUI's own SAM 3 (CLIP Text Encode, then SAM3 Detect). One
+  picture gets SAM 3 Detect's two edge passes. A clip skips them: each pass
+  reads a crop around every match again, which made a clip about three times
+  slower, and on a 4.5 s clip the masks with and without them matched 99.7
+  percent. The node needs ComfyUI 0.20 or newer and says so on an older one.
 - The mask is the size of the picture. For more control over the edge (close
   holes, smooth, snap to the picture) follow it with Mask Refine.
 - **Grow**, **Soften** and **Fill holes** are the same expand, blur and fill

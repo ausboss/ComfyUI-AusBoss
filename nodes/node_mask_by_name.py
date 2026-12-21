@@ -29,6 +29,11 @@ from ._preview_helpers import preview_payload, temp_prefix
 UI_KEY = "ausboss_mask_by_name"
 # ComfyUI's own default for SAM 3 Detect: two passes over each match's edge.
 REFINE_PASSES = 2
+# A clip is searched without them. Each pass reads a crop around every match
+# as a new picture: on a 4.5 s clip the lips, eyes and eyebrows took 53 s with
+# the passes and 16 s without, and the masks matched 99.7 % (SAM 3 Detect adds
+# its cleaned edge to the rough mask, so the rough one is nearly all of it).
+CLIP_REFINE_PASSES = 0
 
 
 def _core_nodes() -> dict:
@@ -231,7 +236,7 @@ class AusBossMaskByName:
                 image=image,
                 conditioning=conditioning,
                 threshold=float(threshold),
-                refine_iterations=REFINE_PASSES,
+                refine_iterations=REFINE_PASSES if int(image.shape[0]) <= 1 else CLIP_REFINE_PASSES,
                 individual_masks=True,
             )
         except Exception as error:  # noqa: BLE001 - told apart just below
