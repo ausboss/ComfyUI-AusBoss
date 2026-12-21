@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.34.0 - 2026-12-21
 
 - **New node: Cast Canvas, for pictures with several characters, each from
   its own LoRA.** Draw a box for each person on the node, write who they are,
