@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from ._execution_helpers import ignore_extra_inputs
-from ._media_helpers import list_input_images, load_image_frames, resolve_input_path
+from ._media_helpers import (
+    list_input_images,
+    load_image_frames,
+    mask_editor_clean_copy,
+    resolve_input_path,
+)
 from ._inpaint_crop_helpers import build_transform_stitcher, remember_original
 from ._transform_engine import (
     has_see_through,
@@ -93,8 +98,10 @@ class AusBossImageCropRotatePad:
         return {"required": required, "optional": optional}
 
     # Appended outputs only: saved links ride slot indices.
-    RETURN_TYPES = ("IMAGE", "MASK", "AUSBOSS_STITCHER", "IMAGE", "INT", "INT", "IMAGE", "STRING")
-    RETURN_NAMES = ("image", "mask", "stitcher", "original", "width", "height", "prompt_image", "filename")
+    RETURN_TYPES = ("IMAGE", "MASK", "AUSBOSS_STITCHER", "IMAGE", "INT", "INT", "IMAGE", "STRING", "IMAGE")
+    RETURN_NAMES = (
+        "image", "mask", "stitcher", "original", "width", "height", "prompt_image", "filename", "unpainted",
+    )
     OUTPUT_TOOLTIPS = (
         "The transformed image batch in BHWC format.",
         "White where the model paints: padding, the corners a turn leaves empty, "
@@ -109,6 +116,9 @@ class AusBossImageCropRotatePad:
         "as image when your picture has no see-through parts, or painted_area keeps the picture.",
         "The picture's file name without its folder or its ending. Wire it to Save Image's "
         "filename and the result keeps the name.",
+        "Your picture from before you painted on it in the MaskEditor, turned, cropped, padded "
+        "and resized like image, so it lines up with the edited result. Nothing under the "
+        "mask is filled. Without a MaskEditor save it is the picture as loaded.",
     )
     FUNCTION = "load_transform"
 
@@ -153,10 +163,42 @@ class AusBossImageCropRotatePad:
         # so no consumer can change one through the other.
         if prompt_image is None:
             prompt_image = output.clone()
+        unpainted = self._unpainted(
+            path, frames, spec, output, keep_picture, resize_to_megapixels,
+            megapixels, resize_method, resolution_steps,
+        )
         return (
             output, mask, stitcher, original,
-            int(output.shape[2]), int(output.shape[1]), prompt_image, path.stem,
+            int(output.shape[2]), int(output.shape[1]), prompt_image, path.stem, unpainted,
         )
+
+    @staticmethod
+    def _unpainted(path, frames, spec, output, keep_picture, resize, megapixels, method, steps):
+        """The picture from before the MaskEditor paint, moved like image.
+
+        A MaskEditor save keeps a clean copy beside it (mask_editor_clean_copy);
+        any other file, or a copy that does not match, hands on the picture
+        as loaded. Either way nothing under the mask is filled.
+        """
+        source = frames
+        clean_path = mask_editor_clean_copy(path)
+        if clean_path is not None:
+            try:
+                clean = load_image_frames(clean_path)
+            except Exception:
+                clean = None
+            if clean and len(clean) == len(frames) and all(a.size == b.size for a, b in zip(clean, frames)):
+                source = clean
+        if source is frames and (keep_picture or not has_see_through(frames)):
+            return output.clone()
+        picture, picture_mask, geometry, _view = transform_pil_batch(
+            source, spec, view=True, keep_see_through=True
+        )
+        if resize:
+            picture, _mask, _view = resize_then_pad(
+                picture, picture_mask, geometry, spec.fill_color, float(megapixels), str(method), int(steps),
+            )
+        return picture
 
     @classmethod
     @ignore_extra_inputs

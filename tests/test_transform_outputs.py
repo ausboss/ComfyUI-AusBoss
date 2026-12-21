@@ -156,14 +156,14 @@ class TransformOutputTests(unittest.TestCase):
             outputs = AusBossImageCropRotatePad().load_transform('source.png', pad_left=32, feather=0)
         self.assert_outputs(outputs)
         # prompt_image: the image itself for an opaque picture.
-        self.assertEqual(len(outputs), 8)
+        self.assertEqual(len(outputs), 9)
         self.assertTrue(torch.equal(outputs[6], outputs[0]))
         self.assertIsNot(outputs[6], outputs[0])
 
     def test_filename_is_the_picked_files_name_without_folder_or_ending(self):
         # Appended last, so saved links to the first seven outputs keep their slots.
-        self.assertEqual(AusBossImageCropRotatePad.RETURN_NAMES[-1], "filename")
-        self.assertEqual(AusBossImageCropRotatePad.RETURN_TYPES[-1], "STRING")
+        self.assertEqual(AusBossImageCropRotatePad.RETURN_NAMES[7], "filename")
+        self.assertEqual(AusBossImageCropRotatePad.RETURN_TYPES[7], "STRING")
         picked = Path('/comfy/output/renders/beach day.final.png')
         with patch('nodes.node_image_crop_rotate_pad.resolve_input_path', return_value=picked), patch('nodes.node_image_crop_rotate_pad.load_image_frames', return_value=[self.source]):
             outputs = AusBossImageCropRotatePad().load_transform('renders/beach day.final.png [output]', feather=0)
