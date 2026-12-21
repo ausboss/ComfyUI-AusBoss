@@ -198,6 +198,7 @@ this opens with all of them showing.
 - **width** / **height**: The output size after the transform and any resize.
 - **prompt_image**: The image again, with see-through parts shown as white instead of the fill colour. Wire it to whatever writes your prompt. It is the same as **image** for a picture with no see-through parts, and when **Painted area** is on keep.
 - **filename**: The picked file's name, without its folder or its ending (`beach day.png` gives `beach day`). Wire it to Save Image's **filename** and the result keeps the name.
+- **unpainted**: Your picture from before you painted on it in the MaskEditor, turned, cropped, padded and resized like **image**. Lay it beside the edited result for a before and after. Nothing under the mask is filled. For a file that was not saved from the MaskEditor it is the picture as loaded.
 
 ## See-through pictures
 

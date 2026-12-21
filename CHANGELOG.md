@@ -2,6 +2,12 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Image Crop + Rotate + Pad gives your picture from before the MaskEditor
+  paint.** The new `unpainted` output is the clean picture, turned, cropped,
+  padded and resized like `image`, so it can sit beside the edited result.
+
 ## 2.34.0 - 2026-12-21
 
 - **New node: Cast Canvas, for pictures with several characters, each from

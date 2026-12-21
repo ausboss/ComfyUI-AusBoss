@@ -289,6 +289,31 @@ def list_output_videos() -> list[str]:
     return list_output_media(VIDEO_EXTENSIONS)
 
 
+_MASK_EDITOR_SAVE = re.compile(r"clipspace-painted-masked-(\d+)\.png")
+
+
+def mask_editor_clean_copy(path: Path) -> Path | None:
+    """The picture from before the paint, for a MaskEditor save.
+
+    The editor saves the painted picture as clipspace-painted-masked-<stamp>.png
+    and, beside it with the same stamp, clipspace-mask-<stamp>.png, whose
+    colours are the picture it opened (only its alpha holds the mask). That
+    file, or None when ``path`` is no such save or the copy is missing. The
+    copy stays in the same folder as ``path``: a link that leads elsewhere is
+    not followed.
+    """
+    match = _MASK_EDITOR_SAVE.fullmatch(path.name)
+    if match is None:
+        return None
+    sibling = path.with_name(f"clipspace-mask-{match.group(1)}.png")
+    try:
+        if sibling.is_symlink() or not sibling.is_file() or sibling.resolve().parent != path.parent:
+            return None
+    except OSError:
+        return None
+    return sibling
+
+
 def load_image_frames(path: Path) -> list[Image.Image]:
     frames: list[Image.Image] = []
     with Image.open(path) as source:
