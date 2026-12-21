@@ -24,6 +24,7 @@ import math
 import torch
 
 import comfy.conds
+import comfy.model_management
 import comfy.ops
 import comfy.patcher_extension
 
@@ -35,6 +36,23 @@ OUT_OF_PLACE, OTHER_CAPTION = 2, 1  # what an attention cell hides: out of place
 
 
 # -- the two models
+
+def make_room(loras, device):
+    """Frees graphics card memory for the box LoRAs before a run, keeping the models the run uses.
+
+    The LoRAs are held by the node, not by ComfyUI, so ComfyUI does not count
+    them when it loads the model. Asking for their room here lets a small card
+    move other models out instead of running out of memory mid-run.
+    """
+    if device is None or getattr(device, "type", "cpu") == "cpu":
+        return 0
+    need = sum(lora.size() for lora in {id(x): x for x in loras}.values() if str(device) not in lora._on)
+    if need:
+        mm = comfy.model_management
+        keep = [m for m in mm.current_loaded_models if m.currently_used]
+        mm.free_memory(need + 64 * 1024 * 1024, device, keep_loaded=keep)
+    return need
+
 
 class MossFamily:
     """Tokens are [picture][prompt]. Trained to read boxes in its prompt."""
@@ -153,6 +171,7 @@ class CastRun:
     def sample(self, executor, guider, sigmas, *args, **kwargs):
         """Wraps one whole sampling run. With a draft, the bodies are known before the first step that counts."""
         self.forget()
+        make_room([u.lora for u in self.uses], guider.model_patcher.load_device)
         try:
             # only from pure noise: a later part of a split render, or image to image, has its layout already
             fresh = float(sigmas[0]) >= 0.99 * float(guider.inner_model.model_sampling.sigma_max)

@@ -136,10 +136,12 @@ def _write_promoted(chain, name, value, position=0):
 def own_prompt(prompt, workflow, save_id, number, split_items, read_file=None):
     """Copies of (prompt, workflow) where the list that feeds `save_id`'s number holds only run `number`.
 
-    Only a list whose text is typed on it, or read from a file with `read_file`,
-    can be trimmed; one fed by a wire is left whole. A set read from a file is
-    written into the text box and the file choice cleared, so the saved
-    workflow holds the prompt itself.
+    The list is the node wired to the number, or, when the number comes
+    through other nodes first, the list found upstream of them; failing that,
+    every list in the run. Only a list whose text is typed on it, or read from
+    a file with `read_file`, can be trimmed; one fed by a wire is left whole. A
+    set read from a file is written into the text box and the file choice
+    cleared, so the saved workflow holds the prompt itself.
     """
     prompt = copy.deepcopy(prompt) if isinstance(prompt, dict) else prompt
     workflow = copy.deepcopy(workflow) if isinstance(workflow, dict) else workflow
@@ -148,21 +150,44 @@ def own_prompt(prompt, workflow, save_id, number, split_items, read_file=None):
     link = ((prompt.get(str(save_id)) or {}).get("inputs") or {}).get("prompt_number")
     if not (isinstance(link, list) and link):
         return prompt, workflow
-    source_id = str(link[0])
+    for source_id in _lists_for(prompt, str(link[0])):
+        _trim(prompt, workflow, source_id, int(number), split_items, read_file)
+    return prompt, workflow
+
+
+def _lists_for(prompt, start):
+    """The list nodes a number wired from `start` belongs to: `start` itself, the nearest upstream, or all."""
+    seen, queue = set(), [start]
+    while queue:
+        found = []
+        for node_id in queue:
+            if node_id in seen:
+                continue
+            seen.add(node_id)
+            if (prompt.get(node_id) or {}).get("class_type") in TRIMMABLE:
+                found.append(node_id)
+        if found:
+            return found
+        queue = [str(value[0]) for node_id in queue for value in ((prompt.get(node_id) or {}).get("inputs") or {}).values()
+                 if isinstance(value, list) and len(value) == 2 and str(value[0]) not in seen]
+    return [node_id for node_id, node in prompt.items() if isinstance(node, dict) and node.get("class_type") in TRIMMABLE]
+
+
+def _trim(prompt, workflow, source_id, number, split_items, read_file):
     source = prompt.get(source_id) or {}
     field = TRIMMABLE.get(source.get("class_type"))
     inputs = source.get("inputs") or {}
     if field is None or not isinstance(inputs.get(field), str):
-        return prompt, workflow
+        return
     if source["class_type"] == "AUSBOSS_NODES_CastPromptSets":
         from_file = isinstance(inputs.get("file"), str) and inputs.get("file") not in ("", "none")
-        text = _one_set(inputs, int(number), read_file)
+        text = _one_set(inputs, number, read_file)
         if text is not None and from_file:
             inputs["file"] = "none"
     else:
-        text = _one_text_lines(inputs, int(number), split_items)
+        text = _one_text_lines(inputs, number, split_items)
     if text is None:
-        return prompt, workflow
+        return
     inputs[field] = text
     if source["class_type"] == "AUSBOSS_NODES_TextLines":
         inputs["limit"] = 0
@@ -174,4 +199,3 @@ def own_prompt(prompt, workflow, save_id, number, split_items, read_file=None):
             if inputs.get("file") == "none" and source["class_type"] == "AUSBOSS_NODES_CastPromptSets":
                 _write_widget(chain[-1][0], "file", "none", position=1)
                 _write_promoted(chain, "file", "none", position=None)
-    return prompt, workflow

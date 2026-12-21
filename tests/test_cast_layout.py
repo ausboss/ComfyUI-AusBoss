@@ -232,6 +232,25 @@ class OwnPromptTests(unittest.TestCase):
         self.assertEqual(new_prompt["3"]["inputs"]["text"], "b")
         self.assertEqual(new_prompt["3"]["inputs"]["limit"], 0)
 
+    def test_a_number_through_another_node_finds_its_list_upstream(self):
+        text = "one\n===\ntwo"
+        prompt, workflow = self.graph("AUSBOSS_NODES_CastPromptSets", text)
+        prompt["5"] = {"class_type": "AUSBOSS_NODES_MathExpression", "inputs": {"a": ["3", 4], "expression": "a"}}
+        prompt["6"] = {"class_type": "AUSBOSS_NODES_TextLines", "inputs": {"text": "x\ny", "split": "each line"}}
+        prompt["9"]["inputs"]["prompt_number"] = ["5", 0]
+        new_prompt, _ = own_prompt(prompt, workflow, "9", 2, split_items)
+        self.assertEqual(new_prompt["3"]["inputs"]["text"], "two")
+        self.assertEqual(new_prompt["6"]["inputs"]["text"], "x\ny")  # not upstream: left whole
+
+    def test_a_number_with_no_list_upstream_trims_every_list(self):
+        prompt, workflow = self.graph("AUSBOSS_NODES_CastPromptSets", "one\n===\ntwo")
+        prompt["5"] = {"class_type": "PrimitiveInt", "inputs": {"value": 2}}
+        prompt["6"] = {"class_type": "AUSBOSS_NODES_TextLines", "inputs": {"text": "x\ny", "split": "each line"}}
+        prompt["9"]["inputs"]["prompt_number"] = ["5", 0]
+        new_prompt, _ = own_prompt(prompt, workflow, "9", 2, split_items)
+        self.assertEqual(new_prompt["3"]["inputs"]["text"], "two")
+        self.assertEqual(new_prompt["6"]["inputs"]["text"], "y")
+
     def test_wired_text_and_unlinked_save_are_left_whole(self):
         prompt, workflow = self.graph("AUSBOSS_NODES_CastPromptSets", ["7", 0])
         self.assertEqual(own_prompt(prompt, workflow, "9", 1, split_items)[0], prompt)
