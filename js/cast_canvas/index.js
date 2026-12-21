@@ -128,6 +128,7 @@ function ensureCss() {
 .ausboss-cc-box.sel{z-index:2;box-shadow:inset 0 0 0 calc(2.5px*var(--cc-u)) var(--c),0 0 0 calc(1px*var(--cc-u)) rgba(0,0,0,.6)}
 .ausboss-cc-box.off{opacity:.38;box-shadow:inset 0 0 0 calc(1.5px*var(--cc-u)) var(--c);background:transparent;border:calc(1px*var(--cc-u)) dashed var(--c)}
 .ausboss-cc-frame.pic .ausboss-cc-box:not(.lora){background:color-mix(in srgb,var(--c) 6%,transparent)}
+.ausboss-cc-frame.pic .ausboss-cc-box.lora{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 16%,transparent) 0 calc(3px*var(--cc-u)),transparent calc(3px*var(--cc-u)) calc(14px*var(--cc-u)))}
 .ausboss-cc-frame.pic .ausboss-cc-caption{display:none}
 .ausboss-cc-tag{position:absolute;left:0;top:0;max-width:100%;height:calc(16px*var(--cc-u));padding:0 calc(5px*var(--cc-u));border-radius:0 0 calc(4px*var(--cc-u)) 0;background:var(--c);color:var(--t);font:600 calc(10px*var(--cc-u))/calc(16px*var(--cc-u)) ${FONT_UI};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .ausboss-cc-tag b{font-weight:800;margin-right:calc(4px*var(--cc-u))}
@@ -1371,8 +1372,11 @@ function onExecuted(detail) {
   const id = String(detail.display_node ?? detail.node ?? "");
   for (const state of live) {
     if (state.disposed || !downstreamIds(rootGraph(), state.node).includes(id)) continue;
-    const last = images[images.length - 1];
-    state.render = { url: viewUrl(last), outlines: state.liveOutlines ?? {} };
+    const url = viewUrl(images[images.length - 1]);
+    // A run served from ComfyUI's cache sends the same picture again and no
+    // outlines: the ones already shown still belong to it.
+    const outlines = state.liveOutlines ?? (url === state.render?.url ? state.render.outlines : {});
+    state.render = { url, outlines };
     if (state.node.properties?.[GUIDE_PROPERTY]) delete state.node.properties[GUIDE_PROPERTY];
     renderBackdrop(state);
   }
@@ -1389,11 +1393,18 @@ async function recallRender(state) {
     const { renders } = await response.json();
     const after = downstreamIds(rootGraph(), state.node);
     const own = executionIdOf(rootGraph(), state.node);
-    for (const render of renders ?? []) {
+    const list = renders ?? [];
+    for (const render of list) {
       const found = [...after].reverse().find((id) => render.images?.[id]?.filename);
       if (!found) continue;
       if (state.disposed || state.render) return;
-      state.render = { url: viewUrl(render.images[found]), outlines: render.outlines?.[own] ?? {} };
+      const url = viewUrl(render.images[found]);
+      // A run served from ComfyUI's cache made no outlines: they are on the
+      // earlier run that made the same picture.
+      const hasOutlines = (item) => Object.keys(item?.outlines?.[own] ?? {}).length > 0;
+      const source = hasOutlines(render) ? render
+        : list.find((item) => hasOutlines(item) && item.images?.[found] && viewUrl(item.images[found]) === url);
+      state.render = { url, outlines: source?.outlines?.[own] ?? {} };
       renderBackdrop(state);
       return;
     }
