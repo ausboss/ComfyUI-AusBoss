@@ -4,6 +4,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **Mask by Name is about three times faster on a clip.** A clip is
+  searched without SAM 3's edge passes, which read the area around every
+  match again in every frame. On a 4.5 s clip the lips, eyes and eyebrows
+  took 16 s instead of 53 s, and the masks came out the same. One picture
+  still gets the passes.
 - **H3 Prompt Writer's picture description no longer copies the photo's
   pose.** When the small picture model describes the new person, what the
   photo caught in the moment (hands on the cheeks, a smile, parted lips,
