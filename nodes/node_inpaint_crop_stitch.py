@@ -200,18 +200,20 @@ class AusBossCropForInpaint:
                         ),
                     },
                 ),
+                # A node put on the graph starts at 1 MP. crop() keeps 0 for an
+                # API prompt that leaves this out, and a saved workflow keeps
+                # the value it was saved with, so neither changes.
                 "target_megapixels": (
                     "FLOAT",
                     {
-                        "default": 0.0,
+                        "default": 1.0,
                         "min": 0.0,
                         "max": 64.0,
                         "step": 0.05,
                         "tooltip": (
-                            "Rescale the crop for the sampler so its area is "
-                            "about this many megapixels — 1.0 suits SDXL-class "
-                            "models, 0 keeps the native crop size. Explicit "
-                            "target_width/height overrides this."
+                            "How big a picture the model gets, in megapixels. "
+                            "1 suits most models. 0 sends the crop at its own "
+                            "size. Target width or height overrides this."
                         ),
                     },
                 ),
