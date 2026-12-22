@@ -29,6 +29,8 @@ import { SEAM_MENU, SEAM_MUTE_TITLES, isBlendIn, seamCornerReserve } from "../sh
 import { NUMBER_LOOK_MENU, TEXT_LOOK_MENU, setTextLook, textLook, textLookCornerReserve } from "../shared/text_look.mjs";
 import { fineEdgeLabel } from "../shared/touch_math.mjs";
 import { valueToTake, wiredLimits } from "../shared/wired_limits.mjs";
+import { isForeignRun } from "../shared/prompt_scope.mjs";
+import { CROP_NOTE, SEARCH_NOTE, cropHint, keepRunNote, wiredSearchText } from "../shared/run_notes.mjs";
 import { methodUses, runUses, vaeOptions } from "../shared/upscale_choices.mjs";
 
 // The Source lists preview the hovered file straight from ComfyUI's /view.
@@ -288,7 +290,7 @@ const CARDS = {
     ],
   },
   AUSBOSS_NODES_CropForInpaint: {
-    minWidth: 320,
+    minWidth: 320, runNote: CROP_NOTE,
     // A workflow saved before Stay in picture existed holds the card's own
     // empty value in the slot keep_inside now takes; it loads on, the node's
     // default and what an API prompt without keep_inside runs with.
@@ -301,7 +303,8 @@ const CARDS = {
       { widget: "mask_grow", label: "Grow", suffix: "px" },
       { widget: "mask_blur", label: "Blur" },
       { widget: "invert_mask", label: "Invert mask" },
-      { group: "advanced", label: "Target size, extend" },
+      { group: "advanced", label: "Target size, extend", note: cropHint,
+        noteTitle: "The model got a small picture, which often comes back jagged or blurry. Open this and set Target to 1 MP or more." },
       { widget: "context_pixels", label: "Extra context", suffix: "px", group: "advanced" },
       { widget: "target_width", label: "Target width", suffix: "px", group: "advanced" },
       { widget: "target_height", label: "Target height", suffix: "px", group: "advanced" },
@@ -401,9 +404,9 @@ const CARDS = {
   AUSBOSS_NODES_CastCanvasMoss: castCanvasCard(false),
   AUSBOSS_NODES_CastCanvasKrea2: castCanvasCard(true),
   AUSBOSS_NODES_MaskByName: {
-    minWidth: 300, first: true,
+    minWidth: 300, first: true, runNote: SEARCH_NOTE,
     rows: [
-      { widget: "name", label: "Find" },
+      { widget: "name", label: "Find", readOnlyText: wiredSearchText },
       { widget: "several", label: "If several", kind: "segment" },
       { widget: "grow", label: "Grow", suffix: "px" },
       { widget: "soften", label: "Soften", suffix: "px" },
@@ -867,6 +870,19 @@ app.registerExtension({
       // user sees.
       chainCallback(nodeType.prototype, "onConfigure", function () {
         resetUnknownValues(this.widgets, config.resetUnknown);
+      });
+    }
+    if (config.runNote) {
+      // `runNote`: what the last run told this card (shared/run_notes.mjs).
+      // Another wire means it is no longer true.
+      chainCallback(nodeType.prototype, "onExecuted", function (message) {
+        if (isForeignRun()) return;
+        keepRunNote(this, config.runNote, message);
+        this.__ausbossCard?.refresh?.();
+      });
+      chainCallback(nodeType.prototype, "onConnectionsChange", function (type) {
+        if (app.configuringGraph || type !== (globalThis.LiteGraph?.INPUT ?? 1)) return;
+        delete this[config.runNote];
       });
     }
     if (config.takesWired) {

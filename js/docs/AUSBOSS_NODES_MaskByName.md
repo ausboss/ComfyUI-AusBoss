@@ -13,6 +13,8 @@ cut it out, or keep everything else.
 3. In **Find**, type the thing in a few plain words: "the dog", "the red
    jacket". For several things, put a comma between them: "the hat, the
    bag".
+   For lips, type "upper lip, lower lip". "lips" alone often finds only one
+   of the two.
 4. Press **FIND**. Only this node runs, and the picture on it shows what was
    found, tinted teal.
 
@@ -32,7 +34,8 @@ nothing instead.
 
 ## The card
 
-- **Find** (`name`): what to look for. It can be wired from a Text node.
+- **Find** (`name`): what to look for. It can be wired from a Text node; the
+  box then shows the word the last run searched for.
 - **If several** (`several`): when more than one thing matches, mask **all of
   them** or only **the biggest**.
 - **Grow** (`grow`): pixels to reach past the thing's edge. 0 keeps the exact
@@ -51,7 +54,8 @@ nothing instead.
 - **FIND**: runs only this node and what feeds it.
 - **1 found · 96% sure**: how many things matched, and how sure SAM 3 was of
   the best one. A low number means: look at the picture, it may have picked
-  up something else.
+  up something else. A high number does not mean it found all of the thing,
+  so check the teal area too.
 - **Preview**: off hides the picture and skips writing the preview file.
 
 ## Outputs
@@ -77,6 +81,8 @@ nothing instead.
   shoes, a strap) scored 67 to 79. A name that was not in the picture scored
   above 50 half the time, and above 70 in 2 of 80 tries. ComfyUI's own
   default is 0.5.
+- **Both lips.** On five portraits, "lips" missed much or all of one lip in
+  four; "upper lip, lower lip" got both in all five.
 - Each name can match up to 16 things. Without that, SAM 3 returns one match
   per name, and only one of two scarves is found.
 - The search is ComfyUI's own SAM 3 (CLIP Text Encode, then SAM3 Detect). One
