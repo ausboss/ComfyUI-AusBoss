@@ -1135,7 +1135,8 @@
       "preview",
       "threshold",
       "fill_holes",
-      "free_vram"
+      "free_vram",
+      "zoom_in"
     ],
     "outputs": [
       [

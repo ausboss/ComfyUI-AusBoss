@@ -42,6 +42,9 @@ nothing instead.
   outline. An inpaint usually wants a few pixels.
 - **Soften** (`soften`): pixels of soft edge. 0 keeps a hard edge.
 - **If nothing** (`if_nothing`): **stop the run** or **empty mask**, see above.
+- **More → Zoom in** (`zoom_in`): for small things, like lips. The node finds
+  the thing, then looks again up close, so the outline is smoother and closer
+  to the real edge. It takes a little longer. Off by default.
 - **More → Sureness** (`threshold`): how sure SAM 3 must be that something
   matches. Lower it when a small thing is missed. Raise it when it picks up
   something that is not the thing.
@@ -81,8 +84,18 @@ nothing instead.
   shoes, a strap) scored 67 to 79. A name that was not in the picture scored
   above 50 half the time, and above 70 in 2 of 80 tries. ComfyUI's own
   default is 0.5.
+- **Zoom in.** SAM 3 reads every picture at about 1000 x 1000 pixels, so a
+  small thing in a big photo is only a few dozen pixels wide to it, and its
+  outline comes back as stair steps. The second search reads a square three
+  times as wide as the thing, enlarged to that size, so the edge comes back
+  smooth: a pixel the thing half covers is half selected. Things next to each
+  other share a square. A thing that already fills about a quarter of the
+  picture's longer side or more is not searched again. When the second look
+  finds nothing on the same spot, the first mask stays. On a clip every frame
+  is searched again, which is slow, and the outline can flicker.
 - **Both lips.** On five portraits, "lips" missed much or all of one lip in
-  four; "upper lip, lower lip" got both in all five.
+  four, and in two of them with Zoom in on; "upper lip, lower lip" got both in
+  all five, with Zoom in on or off.
 - Each name can match up to 16 things. Without that, SAM 3 returns one match
   per name, and only one of two scarves is found.
 - The search is ComfyUI's own SAM 3 (CLIP Text Encode, then SAM3 Detect). One
