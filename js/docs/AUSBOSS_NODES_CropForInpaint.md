@@ -5,11 +5,14 @@ the model repaints just that part at full detail instead of the whole picture
 shrunk down. Use it with **Stitch Inpaint 🆎**, which pastes the result back
 exactly where it came from.
 
-**Masked something small, like lips or an eye?** Open **Target size, extend**
-and set **Target** to 1 MP. The model then gets a big, clear picture of that
-part. At 0 it gets the few pixels the part has, and the result often comes
-back with jagged edges. After a run the card says when the picture was small,
-for example "192 × 160, raise Target".
+The model gets a picture of about 1 megapixel, however small the masked part
+is, so lips or an eye come back clean. That is **Target**, under **Target
+size, extend**. For a large area in a big photo, raise it to 2 to keep more of
+the fine detail, or set it to 0 to send the crop at its own size.
+
+A workflow saved earlier keeps its own Target, often 0. When a small part is
+sent that way it often comes back with jagged edges, and the card says so
+after a run, for example "192 × 160, raise Target". Set **Target** to 1.
 
 The **Extend** rows (`extend_*`) add new space on a
 side of the picture, which is how the pair outpaints.
@@ -75,8 +78,9 @@ On the card, the **Target size, extend** fold holds these rows,
 - **Extra context** (`context_pixels`): Flat extra context in pixels added
   around the mask box after `context_factor`'s growth.
 - **Target** (`target_megapixels`): Rescale the crop for the sampler so its
-  area is about this many megapixels — `1.0` suits SDXL-class models, `0`
-  keeps the native crop size. Explicit `target_width`/`target_height` wins.
+  area is about this many megapixels. A new node starts at `1.0`, which
+  suits most models; `0` keeps the native crop size, and is what an API
+  prompt without this input runs with. Explicit `target_width`/`target_height` wins.
   The "raise Target" note shows when all three are `0` and the crop is under
   512 × 512 pixels in area.
 - **Rescale** (`rescale_algorithm`): Resize filter for both directions of
@@ -120,8 +124,9 @@ parts back.
 
 ## Technical details
 
-- Starting values: Context `1.2`, Blend `16` px, Multiple `32`; Grow, Blur,
-  Extra context, the Target rows and the Extend rows start at `0`.
+- Starting values: Context `1.2`, Blend `16` px, Multiple `32`, Target
+  `1` MP; Grow, Blur, Extra context, Target width and height and the Extend
+  rows start at `0`.
 - With no Target size set, the crop is still rounded up to **Multiple**, so
   with **Stay in picture** on it can still reach a few pixels (at most
   Multiple - 1) past an edge.

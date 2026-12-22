@@ -7,10 +7,12 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **Image Crop + Rotate + Pad gives your picture from before the MaskEditor
   paint.** The new `unpainted` output is the clean picture, turned, cropped,
   padded and resized like `image`, so it can sit beside the edited result.
-- **Crop For Inpaint says when the model got a very small picture.** A small
-  mask, such as lips, was sent at its own few pixels and often came back with
-  jagged edges. The card now shows that size after a run and points at
-  **Target**, which enlarges it. Nothing about the crop itself changed.
+- **A new Crop For Inpaint sends the model a 1 MP picture.** A small mask,
+  such as lips, was sent at its own few pixels and often came back with jagged
+  edges. **Target** now starts at 1 instead of 0. Saved workflows and API
+  prompts keep the size they had.
+- **Crop For Inpaint says when the model got a very small picture.** With
+  Target at 0, the card shows the size after a run and points at **Target**.
 - **Mask by Name shows the word it searched for when Find is wired.** The box
   kept showing the word typed before the wire went in.
 - **A wired row on a card is readable.** It was dimmed twice, so its value was

@@ -2469,6 +2469,23 @@ class CropSizeNoteTests(unittest.TestCase):
         self.assertEqual((note["width"], note["height"]), (width, height))
         return note
 
+    def test_a_new_node_starts_at_one_megapixel_and_an_old_prompt_does_not(self):
+        import inspect
+
+        from nodes.node_inpaint_crop_stitch import NODE_CLASS_MAPPINGS
+
+        crop_cls = NODE_CLASS_MAPPINGS["AUSBOSS_NODES_CropForInpaint"]
+        start = crop_cls.INPUT_TYPES()["optional"]["target_megapixels"][1]["default"]
+        self.assertEqual(start, 1.0)
+        note = self.note(target_megapixels=start)
+        self.assertFalse(note["small"])
+        self.assertAlmostEqual(note["width"] * note["height"] / 1e6, 1.0, delta=0.1)
+        # An API prompt written before this says nothing about Target. It
+        # runs as it always did, at the crop's own size.
+        self.assertEqual(inspect.signature(crop_cls.crop).parameters["target_megapixels"].default, 0.0)
+        old = self.note()
+        self.assertLess(old["width"] * old["height"], 512 * 512)
+
     def test_a_small_mask_at_its_own_size_is_small(self):
         self.assertTrue(self.note()["small"])
 
