@@ -102,6 +102,7 @@ export function ensureCardCss() {
 .ausboss-card-control{display:flex;align-items:center;gap:6px;min-width:0;height:100%}
 .ausboss-card-field{display:flex;align-items:center;gap:6px;flex:1 1 0;min-width:0;height:100%}
 .ausboss-card-field.linked{opacity:.5;pointer-events:none}
+.ausboss-card-row.linked .ausboss-card-field.linked{opacity:1}
 .ausboss-card .ausboss-scrub{height:${CONTROL_HEIGHT}px}
 .ausboss-card-field>.ausboss-scrub{flex:1 1 0;width:auto;min-width:0}
 .ausboss-card-field>.ausboss-scrub .ausboss-scrub-input{width:100%}
@@ -113,6 +114,7 @@ export function ensureCardCss() {
 .ausboss-card-section.hidden{display:none}
 .ausboss-card-group{height:${GROUP_HEIGHT}px;flex:none;display:flex;align-items:center;gap:6px;padding:0 4px;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:transparent;color:${T.faint};font:600 10px/1 ${FONT};letter-spacing:.1em;text-transform:uppercase;cursor:pointer;text-align:left;pointer-events:auto}
 .ausboss-card-group:hover{color:${T.inkHover}}
+.ausboss-card-group-note{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;color:${T.warn};letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums}
 .ausboss-card-group .glyph{display:inline-block;width:10px;transition:transform .12s}
 .ausboss-card-group.open .glyph{transform:rotate(90deg)}
 .ausboss-card-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;width:100%;height:${ROW_HEIGHT}px;padding:2px;box-sizing:border-box;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:${T.fill}}
@@ -125,6 +127,7 @@ export function ensureCardCss() {
 .ausboss-card-select:focus-visible{outline:2px solid ${T.brand};outline-offset:1px}
 .ausboss-card-text{width:100%;height:${ROW_HEIGHT}px;padding:0 8px;box-sizing:border-box;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:${T.fill};color:${T.ink};font:12px ${FONT};min-width:0}
 .ausboss-card-text:focus{outline:none;border-color:${T.brand}}
+.ausboss-card-text:disabled{opacity:1;color:${T.ink}}
 .ausboss-card-text::placeholder{color:${T.faint};font-style:italic}
 .ausboss-card-area{display:block;width:100%;height:100%;padding:5px 8px;box-sizing:border-box;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:${T.fill};color:${T.ink};font:12px/1.4 ${FONT};resize:none;overflow:auto;min-width:0}
 .ausboss-card-area:focus{outline:none;border-color:${T.brand}}
@@ -228,9 +231,13 @@ function isFloatWidget(widget) {
 //                                            of the card; `grow` takes the
 //                                            node's spare height
 //   { group: "advanced", label: "More" }   - a disclosure; later rows with
-//                                             group: "advanced" sit under it
-// A numeric row may have readOnlyText(node, values): nonempty text replaces
-// its control without changing its widget, socket, value or row height.
+//                                             group: "advanced" sit under it;
+//                                             `note(node, values)` is a hint
+//                                             at the header's right end, with
+//                                             `noteTitle` as its tooltip
+// A numeric or text row may have readOnlyText(node, values): nonempty text
+// replaces its control without changing its widget, socket, value or row
+// height.
 // Rows may also carry `mute: (values) => boolean` and `muteTitle`: a muted
 // row stays in place but dims and stops taking input, with the title as its
 // hover hint (a setting the current mode does not use).
@@ -446,7 +453,7 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
     const input = el("input", "ausboss-card-text");
     input.type = "text"; input.placeholder = row.placeholder ?? ""; input.title = row.title ?? widgetTooltip(node, name, widget);
     input.spellcheck = false;
-    const commit = () => { if (input.value !== String(findWidget(node, name)?.value ?? "")) setWidget(name, input.value); };
+    const commit = () => { if (!input.disabled && input.value !== String(findWidget(node, name)?.value ?? "")) setWidget(name, input.value); };
     input.addEventListener("change", commit);
     input.addEventListener("blur", commit);
     input.addEventListener("keydown", (event) => {
@@ -455,7 +462,14 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
       if (event.key === "Escape") { input.value = String(findWidget(node, name)?.value ?? ""); input.blur(); }
     });
     into.append(input);
-    return (vals) => { if (document.activeElement !== input) input.value = String(vals[name] ?? ""); };
+    return (vals) => {
+      // Text from somewhere else (a wire): shown, never written back, so the
+      // box takes no focus while it shows it.
+      const shown = row.readOnlyText?.(node, vals) || "";
+      input.disabled = Boolean(shown);
+      if (shown) input.value = shown;
+      else if (document.activeElement !== input) input.value = String(vals[name] ?? "");
+    };
   };
 
   // A multiline string. The frontend's own textarea for the widget stays
@@ -575,7 +589,18 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
       header.type = "button"; header.title = row.title ?? "";
       header.append(el("span", "glyph", "▸"), el("span", "", row.label ?? row.group));
       header.addEventListener("click", () => setGroupOpen(row.group, !groupOpen(row.group)));
-      state.rows.push({ row, element: header, header: true, syncs: [] });
+      // `note(node, values)`: a hint about what is folded under this header.
+      const syncs = [];
+      if (typeof row.note === "function") {
+        const note = el("span", "ausboss-card-group-note");
+        note.setAttribute("role", "status");
+        header.append(note);
+        syncs.push((vals) => {
+          note.textContent = String(row.note(node, vals) ?? "");
+          header.title = note.textContent ? (row.noteTitle ?? row.title ?? "") : (row.title ?? "");
+        });
+      }
+      state.rows.push({ row, element: header, header: true, syncs });
       root.append(header); continue;
     }
     const names = row.pair ?? [row.widget];

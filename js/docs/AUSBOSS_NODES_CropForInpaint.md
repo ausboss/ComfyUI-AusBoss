@@ -3,7 +3,15 @@
 Cuts out the part of a picture you masked, with some of what is around it, so
 the model repaints just that part at full detail instead of the whole picture
 shrunk down. Use it with **Stitch Inpaint 🆎**, which pastes the result back
-exactly where it came from. The **Extend** rows (`extend_*`) add new space on a
+exactly where it came from.
+
+**Masked something small, like lips or an eye?** Open **Target size, extend**
+and set **Target** to 1 MP. The model then gets a big, clear picture of that
+part. At 0 it gets the few pixels the part has, and the result often comes
+back with jagged edges. After a run the card says when the picture was small,
+for example "192 × 160, raise Target".
+
+The **Extend** rows (`extend_*`) add new space on a
 side of the picture, which is how the pair outpaints.
 
 ## Controls
@@ -69,6 +77,8 @@ On the card, the **Target size, extend** fold holds these rows,
 - **Target** (`target_megapixels`): Rescale the crop for the sampler so its
   area is about this many megapixels — `1.0` suits SDXL-class models, `0`
   keeps the native crop size. Explicit `target_width`/`target_height` wins.
+  The "raise Target" note shows when all three are `0` and the crop is under
+  512 × 512 pixels in area.
 - **Rescale** (`rescale_algorithm`): Resize filter for both directions of
   the sampler round trip. `bilinear` is the safe default, `bicubic` keeps
   upscales a touch crisper, `area` suits heavy downscales, `nearest` never

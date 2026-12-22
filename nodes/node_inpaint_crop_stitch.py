@@ -25,6 +25,11 @@ _UNSET_SEAM = ("", None)
 # The same for Paste onto, the card's empty value one slot on.
 _UNSET_PASTE_ONTO = ("", None)
 
+# Under this many pixels (512 x 512) a crop sent at its own size is smaller
+# than any of the usual models was made for, and comes back jagged.
+SMALL_CROP = 512 * 512
+_TARGETS = ("target_width", "target_height", "target_megapixels")
+
 
 class AusBossCropForInpaint:
     CATEGORY = "🆎 AusBoss/Inpaint"
@@ -302,7 +307,18 @@ class AusBossCropForInpaint:
         "invert, grow and blur. blend_pixels never feathers it.",
         "Stitch data for Stitch Inpaint 🆎: canvas, rects, blend mask, scale.",
     )
-    FUNCTION = "crop"
+    FUNCTION = "run"
+
+    def run(self, **inputs):
+        """The crop, and its size for the note on the node's card."""
+        result = self.crop(**inputs)
+        height, width = result[0].shape[1:3]
+        sized = any(float(inputs.get(name) or 0) > 0 for name in _TARGETS)
+        # The stitcher of an empty mask pastes nothing back: the whole
+        # picture went through, and there is no small part to enlarge.
+        small = not sized and width * height < SMALL_CROP and bool(result[2]["blend"].any())
+        note = {"width": int(width), "height": int(height), "small": small}
+        return {"ui": {"ausboss_crop": [note]}, "result": result}
 
     def crop(
         self,

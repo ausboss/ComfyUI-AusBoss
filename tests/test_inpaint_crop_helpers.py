@@ -811,7 +811,7 @@ class KeepInsideTests(unittest.TestCase):
 
         crop_cls = NODE_CLASS_MAPPINGS["AUSBOSS_NODES_CropForInpaint"]
         inputs = dict(image=self.image, mask=self.mask, context_factor=2.0, blend_pixels=4, output_multiple=8)
-        return getattr(crop_cls(), crop_cls.FUNCTION)(**{**inputs, **overrides})
+        return crop_cls().crop(**{**inputs, **overrides})
 
     def test_node_keeps_the_crop_inside_the_picture_by_default(self):
         cropped, _sampling, stitcher = self.crop_node()
@@ -969,7 +969,7 @@ class BlendMaskOutputTests(unittest.TestCase):
         crop_cls = NODE_CLASS_MAPPINGS["AUSBOSS_NODES_CropForInpaint"]
         stitch_cls = NODE_CLASS_MAPPINGS["AUSBOSS_NODES_StitchInpaint"]
         image = rand_image(9, 48, 64, seed=53)
-        cropped, _s, stitcher = getattr(crop_cls(), crop_cls.FUNCTION)(
+        cropped, _s, stitcher = crop_cls().crop(
             image=image,
             mask=moving_box_mask(9, 48, 64),
             context_factor=1.2,
@@ -1028,7 +1028,7 @@ class NodeWiringTests(unittest.TestCase):
             output_multiple=8,
             target_width=0,
             target_height=0,
-        )
+        )["result"]
         self.assertEqual(len(crop_result), 3)
         stitch_result = getattr(stitch_cls(), stitch_cls.FUNCTION)(
             stitcher=crop_result[2], inpainted=crop_result[0]
@@ -2451,6 +2451,37 @@ class ToneMatchTransparencyTests(unittest.TestCase):
         shown = plain[..., 3] > 0.99
         drift = (matched[..., :3] - plain[..., :3])[shown].abs().max()
         self.assertLess(float(drift), 0.01)
+
+
+class CropSizeNoteTests(unittest.TestCase):
+    """What the node tells its card about the size the model gets."""
+
+    def note(self, mask=None, size=800, **overrides):
+        from nodes.node_inpaint_crop_stitch import NODE_CLASS_MAPPINGS
+
+        crop_cls = NODE_CLASS_MAPPINGS["AUSBOSS_NODES_CropForInpaint"]
+        image = rand_image(1, size, size, seed=61)
+        mask = box_mask(800, 800, 400, 440, 300, 380) if mask is None else mask
+        inputs = dict(image=image, mask=mask, context_factor=1.2, blend_pixels=16, output_multiple=32)
+        out = getattr(crop_cls(), crop_cls.FUNCTION)(**{**inputs, **overrides})
+        height, width = out["result"][0].shape[1:3]
+        (note,) = out["ui"]["ausboss_crop"]
+        self.assertEqual((note["width"], note["height"]), (width, height))
+        return note
+
+    def test_a_small_mask_at_its_own_size_is_small(self):
+        self.assertTrue(self.note()["small"])
+
+    def test_any_target_is_the_persons_own_choice(self):
+        self.assertFalse(self.note(target_megapixels=0.1)["small"])
+        self.assertFalse(self.note(target_width=128)["small"])
+        self.assertFalse(self.note(target_height=128)["small"])
+
+    def test_a_big_mask_is_not_small(self):
+        self.assertFalse(self.note(mask=box_mask(800, 800, 100, 700, 100, 700))["small"])
+
+    def test_an_empty_mask_gives_no_hint(self):
+        self.assertFalse(self.note(mask=torch.zeros((1, 256, 256)), size=256)["small"])
 
 
 if __name__ == "__main__":
