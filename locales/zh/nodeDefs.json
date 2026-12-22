@@ -1126,6 +1126,9 @@
       },
       "free_vram": {
         "name": "释放显存"
+      },
+      "zoom_in": {
+        "name": "放大查找"
       }
     },
     "outputs": {

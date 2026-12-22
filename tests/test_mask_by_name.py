@@ -24,12 +24,14 @@ from nodes._mask_by_name_helpers import (  # noqa: E402
     SEVERAL,
     SURENESS,
     clean_name,
+    closer_mask,
     cut_out,
     nothing_message,
     pick,
     search_text,
     split_by_frame,
     tint_preview,
+    zoom_windows,
 )
 
 H, W = 40, 60
@@ -324,6 +326,111 @@ class NodeTests(unittest.TestCase):
     def test_it_is_an_output_node_so_it_can_run_on_its_own(self):
         self.assertIs(node_mask_by_name.AusBossMaskByName.OUTPUT_NODE, True)
         self.assertEqual(node_mask_by_name.AusBossMaskByName.RETURN_NAMES, ("mask", "cut_out", "found"))
+
+
+class ZoomDetect:
+    """A detector that sees more up close: `first` is what it finds in the
+    whole 400 x 600 picture, `close(height, width)` in a cut-out."""
+
+    first: list = []
+    close = None
+    calls: list = []
+
+    @classmethod
+    def execute(cls, model, image, conditioning=None, threshold=0.5, refine_iterations=2, individual_masks=False):
+        size = tuple(image.shape[1:3])
+        cls.calls.append(size)
+        masks = cls.first if size == (400, 600) else cls.close(*size)
+        stack = torch.stack(masks) if masks else torch.zeros(0, *size)
+        return types.SimpleNamespace(result=(stack, [[{"score": 0.8} for _ in masks]]))
+
+
+def area(height, width, top, left, tall, wide):
+    mask = torch.zeros(height, width)
+    mask[top:top + tall, left:left + wide] = 1.0
+    return mask
+
+
+def up(height, width, top, left, tall, wide):
+    """An area said in a 120-pixel window's pixels, at the size it is read."""
+    s = height / 120
+    return area(height, width, round(top * s), round(left * s), round(tall * s), round(wide * s))
+
+
+class ZoomTests(unittest.TestCase):
+    def use(self, first, close):
+        ZoomDetect.first, ZoomDetect.close, ZoomDetect.calls = first, staticmethod(close), []
+        real = node_mask_by_name._core_nodes
+        node_mask_by_name._core_nodes = lambda: {"SAM3_Detect": ZoomDetect, "CLIPTextEncode": FakeEncode}
+        self.addCleanup(setattr, node_mask_by_name, "_core_nodes", real)
+
+    def search(self, **overrides):
+        return run(image=torch.rand(1, 400, 600, 3), **overrides)["result"]
+
+    def test_a_small_thing_gets_a_square_window_around_it_inside_the_picture(self):
+        ((box, members),) = zoom_windows(area(400, 600, 200, 300, 20, 40).unsqueeze(0))
+        self.assertEqual(members, [0])
+        self.assertEqual(box, (260, 150, 380, 270))  # three times the longer side
+        ((box, _),) = zoom_windows(area(400, 600, 0, 580, 10, 20).unsqueeze(0))
+        self.assertEqual(box, (540, 0, 600, 60))  # moved in, not cut off
+
+    def test_things_side_by_side_share_a_window_and_far_ones_do_not(self):
+        upper, lower = area(400, 600, 200, 300, 10, 40), area(400, 600, 211, 300, 10, 40)
+        far = area(400, 600, 20, 20, 10, 40)
+        windows = zoom_windows(torch.stack([upper, far, lower]))
+        self.assertEqual(sorted(members for _, members in windows), [[0, 2], [1]])
+
+    def test_a_big_thing_is_not_looked_at_again(self):
+        self.assertEqual(zoom_windows(area(400, 600, 50, 50, 300, 300).unsqueeze(0)), [])
+        self.assertEqual(zoom_windows(torch.zeros(0, 400, 600)), [])
+        self.assertEqual(zoom_windows(torch.zeros(1, 400, 600)), [])
+
+    def test_off_searches_once(self):
+        self.use([area(400, 600, 200, 300, 20, 40)], lambda h, w: self.fail("looked twice"))
+        self.search()
+        self.assertEqual(ZoomDetect.calls, [(400, 600)])
+
+    def test_zoom_in_takes_the_closer_mask_and_puts_it_back_in_place(self):
+        # The first look finds only the upper lip; up close it is both.
+        self.use([area(400, 600, 200, 300, 10, 40)], lambda h, w: [up(h, w, 55, 40, 22, 40)])
+        mask, _, found = self.search(zoom_in=True)
+        self.assertEqual(ZoomDetect.calls, [(400, 600), (1008, 1008)])
+        self.assertEqual(found, 1)
+        # 8.4 fine rows to a pixel: a row next to the edge may carry a trace.
+        self.assertLess(float((mask[0] - area(400, 600, 200, 300, 22, 40)).abs().max()), 0.15)
+
+    def test_an_edge_between_two_pixels_comes_back_smooth(self):
+        # Half a pixel further down than the picture can hold.
+        self.use([area(400, 600, 200, 300, 20, 40)], lambda h, w: [area(h, w, 420, 336, 172, 336)])
+        mask = self.search(zoom_in=True)[0][0]
+        self.assertAlmostEqual(float(mask[220, 320]), 172 / 8.4 - 20, delta=0.1)
+        self.assertEqual(float(mask[210, 320]), 1.0)
+        self.assertEqual(float(mask[222, 320]), 0.0)
+
+    def test_a_second_look_that_finds_nothing_keeps_the_first(self):
+        first = area(400, 600, 200, 300, 20, 40)
+        for close in (lambda h, w: [], lambda h, w: [up(h, w, 0, 0, 10, 10)], lambda h, w: [up(h, w, 55, 50, 3, 3)]):
+            self.use([first], close)
+            self.assertTrue(torch.equal(self.search(zoom_in=True)[0][0], first))
+
+    def test_the_biggest_stays_one_thing(self):
+        big, small = area(400, 600, 200, 300, 20, 40), area(400, 600, 20, 20, 10, 10)
+        self.use([small, big], lambda h, w: [up(h, w, 50, 40, 20, 40), up(h, w, 71, 40, 12, 40)])
+        mask = self.search(zoom_in=True, several="the biggest")[0]
+        self.assertLess(float((mask[0] - big).abs().max()), 0.05)
+
+    def test_a_crack_between_two_parts_is_closed_and_a_real_opening_stays(self):
+        old = area(100, 100, 40, 30, 20, 40)
+        parts = torch.stack([area(100, 100, 40, 30, 9, 40), area(100, 100, 50, 30, 10, 40)])
+        self.assertTrue(torch.equal(closer_mask(parts, old, one=False), old))
+        ring = area(100, 100, 36, 30, 28, 40) - area(100, 100, 45, 40, 10, 20)
+        kept = closer_mask(ring.unsqueeze(0), area(100, 100, 36, 30, 28, 40), one=False)
+        self.assertEqual(float(kept[50, 50]), 0.0)
+
+    def test_the_switch_is_last_and_off(self):
+        optional = node_mask_by_name.AusBossMaskByName.INPUT_TYPES()["optional"]
+        self.assertEqual(list(optional)[-1], "zoom_in")
+        self.assertIs(optional["zoom_in"][1]["default"], False)
 
 
 if __name__ == "__main__":

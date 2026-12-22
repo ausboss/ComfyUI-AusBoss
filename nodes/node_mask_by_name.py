@@ -15,12 +15,15 @@ from ._mask_by_name_helpers import (
     SEVERAL,
     SURENESS,
     clean_name,
+    closer_mask,
     cut_out,
+    enlarge,
     nothing_message,
     pick,
     search_text,
     split_by_frame,
     tint_preview,
+    zoom_windows,
 )
 from ._mask_helpers import refine_mask
 from ._preview_helpers import preview_payload, temp_prefix
@@ -34,6 +37,9 @@ REFINE_PASSES = 2
 # the passes and 16 s without, and the masks matched 99.7 % (SAM 3 Detect adds
 # its cleaned edge to the rough mask, so the rough one is nearly all of it).
 CLIP_REFINE_PASSES = 0
+# Nor is the second look: with 2 passes the outlines of lips and eyes came back
+# the same on five pictures, half a second later.
+ZOOM_REFINE_PASSES = 0
 
 
 def _core_nodes() -> dict:
@@ -201,6 +207,17 @@ class AusBossMaskByName:
                         ),
                     },
                 ),
+                "zoom_in": (
+                    "BOOLEAN",
+                    {
+                        "default": False,
+                        "tooltip": (
+                            "For small things, like lips. Finds the thing, then looks "
+                            "again up close, for a smoother and closer outline. Takes a "
+                            "little longer."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -218,9 +235,9 @@ class AusBossMaskByName:
         # other's preview file.
         self._prefix = temp_prefix("mask_by_name")
 
-    def _detect(self, model, clip, image, name, threshold):
-        """Every match in every picture: (N x H x W masks, matches per picture,
-        how sure it was of each match in the first picture).
+    def _detect(self, model, clip, image, name, threshold, several, zoom_in=False):
+        """What was found in every picture: (one stack of masks per picture,
+        matches per picture, how sure it was of each match in the first one).
 
         ComfyUI's own nodes do the work: CLIP Text Encode reads the name and
         SAM 3 Detect searches. Nothing of theirs is copied here."""
@@ -247,19 +264,51 @@ class AusBossMaskByName:
             raise RuntimeError(f"{NOT_SAM3} ({error_detail(error)})") from error
         masks, boxes = output.result
         counts = [len(frame) for frame in boxes]
+        frames = split_by_frame(masks, counts)
+        if zoom_in:
+            frames = [
+                self._look_closer(detector, model, conditioning, image[index:index + 1], found, threshold, several)
+                for index, found in enumerate(frames)
+            ]
         # How sure SAM 3 was of each match in the first picture, best first.
         scores = sorted((float(box.get("score", 0.0)) for box in (boxes[0] if boxes else [])), reverse=True)
-        return masks, counts, scores
+        return frames, counts, scores
+
+    @staticmethod
+    def _look_closer(detector, model, conditioning, picture, found, threshold, several):
+        """Search again in a window around each thing found, so SAM 3 sees it
+        bigger. It reads every picture at about 1000 x 1000 pixels, where a
+        small thing is a few dozen pixels wide and its outline a staircase."""
+        one = several == "the biggest"
+        if one and found.shape[0] > 1:
+            found = pick(found, several).unsqueeze(0)
+        found = found.clone()
+        for (left, top, right, bottom), members in zoom_windows(found):
+            output = detector.execute(
+                model=model,
+                image=enlarge(picture[:, top:bottom, left:right]),
+                conditioning=conditioning,
+                threshold=float(threshold),
+                refine_iterations=ZOOM_REFINE_PASSES,
+                individual_masks=True,
+            )
+            first = found[members].amax(dim=0)
+            closer = closer_mask(output.result[0].to(first), first[top:bottom, left:right], one)
+            if closer is None:
+                continue
+            found[members] = 0.0
+            found[members[0], top:bottom, left:right] = closer
+        return found
 
     def find(
         self, image, model, clip, name, several, grow, soften, if_nothing,
-        preview=True, threshold=SURENESS, fill_holes=False, free_vram=False,
+        preview=True, threshold=SURENESS, fill_holes=False, free_vram=False, zoom_in=False,
     ):
         text = clean_name(name)
         if not text:
             raise ValueError(NO_NAME)
         try:
-            masks, counts, scores = self._detect(model, clip, image, text, threshold)
+            frames, counts, scores = self._detect(model, clip, image, text, threshold, str(several), bool(zoom_in))
         finally:
             # Also when the search failed or is about to stop the run: SAM 3
             # was loaded for it either way.
@@ -267,7 +316,7 @@ class AusBossMaskByName:
                 print("[AusBoss] Mask by Name: SAM 3 unloaded from VRAM.")
         if not sum(counts) and str(if_nothing) != "empty mask":
             raise RuntimeError(nothing_message(text))
-        per_picture = [pick(found, str(several)) for found in split_by_frame(masks, counts)]
+        per_picture = [pick(found, str(several)) for found in frames]
         mask = torch.stack(per_picture).to(dtype=torch.float32)
         if int(grow) > 0 or float(soften) > 0 or fill_holes:
             mask = refine_mask(mask, int(grow), float(soften), bool(fill_holes))[0]

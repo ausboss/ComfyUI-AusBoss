@@ -13,6 +13,9 @@ All notable changes to ComfyUI-AusBoss are documented here.
   prompts keep the size they had.
 - **Crop For Inpaint says when the model got a very small picture.** With
   Target at 0, the card shows the size after a run and points at **Target**.
+- **Mask by Name can zoom in for small things.** Turn on **More → Zoom in** for
+  lips and the like: it finds the thing, then looks again up close, and the
+  outline comes back smoother and closer to the real edge. Off by default.
 - **Mask by Name shows the word it searched for when Find is wired.** The box
   kept showing the word typed before the wire went in.
 - **A wired row on a card is readable.** It was dimmed twice, so its value was
