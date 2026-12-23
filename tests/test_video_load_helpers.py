@@ -442,6 +442,33 @@ class LoadVideoNodeTests(unittest.TestCase):
         else:
             self.assertIsNone(core_video)
 
+    def test_force_rate_loads_any_video_at_that_rate_at_real_speed(self):
+        load = node_load_video.AusBossLoadVideo().load_video
+        natural = run_node(load("clip.mp4", 0.5, 1.5, 0, 0))
+        for rate, nth in ((25.0, 1), (6.0, 1), (24.0, 2)):
+            with self.subTest(rate=rate, every_nth=nth):
+                frames, audio, count, fps, _w, _h, duration, _core = run_node(
+                    load("clip.mp4", 0.5, 1.5, 0, 0, every_nth=nth, force_rate=rate)
+                )
+                self.assertAlmostEqual(fps, rate / nth, places=3)
+                self.assertEqual(count, int(frames.shape[0]))
+                self.assertAlmostEqual(count, rate / nth, delta=1)
+                self.assertAlmostEqual(duration, natural[6], delta=0.2)
+                # Same moments: the clip brightens over time, so its first
+                # and last frames match the ones loaded at the file's rate.
+                self.assertAlmostEqual(float(frames[0].mean()), float(natural[0][0].mean()), delta=0.06)
+                self.assertAlmostEqual(float(frames[-1].mean()), float(natural[0][-1].mean()), delta=0.09)
+        capped = run_node(load("clip.mp4", 0.0, 0.0, 0, 0, max_frames=10, force_rate=25.0))
+        self.assertEqual(capped[2], 10)
+        self.assertAlmostEqual(capped[6], 0.4, places=3)
+
+    def test_single_frame_ignores_force_rate(self):
+        result = run_node(
+            node_load_video.AusBossLoadVideo().load_video("clip.mp4", 0.5, 0, 0, 0, single_frame=True, force_rate=60.0)
+        )
+        self.assertEqual(result[2], 1)
+        self.assertAlmostEqual(result[3], FPS, places=3)
+
     def test_single_frame_returns_one_frame_at_the_in_time(self):
         # end_seconds deliberately sits before start_seconds: a stale trim
         # window left over from trim mode must not affect a single-frame load.

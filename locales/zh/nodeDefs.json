@@ -1026,6 +1026,9 @@
       },
       "single_frame": {
         "name": "单帧"
+      },
+      "force_rate": {
+        "name": "帧率"
       }
     },
     "outputs": {
@@ -1432,6 +1435,9 @@
       },
       "autosave": {
         "name": "自动保存"
+      },
+      "quality": {
+        "name": "质量"
       }
     },
     "outputs": {

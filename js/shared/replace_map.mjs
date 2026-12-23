@@ -52,9 +52,12 @@ function translateVhsLoadVideo(widgets, context = {}) {
   // the source fps there is no honest conversion, so the trim stays at the
   // default and the preview says to check it — a silently wrong trim would
   // look like data loss.
+  // With a forced rate the skipped frames are counted at that rate.
+  const forceRate = toNumber(widgets.force_rate);
+  if (forceRate !== null && forceRate > 0) out.force_rate = clamp(forceRate, 0, 1000);
   const skip = toNumber(widgets.skip_first_frames);
   if (skip !== null && skip > 0) {
-    const fps = toNumber(context.fps);
+    const fps = out.force_rate ?? toNumber(context.fps);
     if (fps !== null && fps > 0) {
       out.start_seconds = Math.round((skip / fps) * 100) / 100;
     } else {
@@ -65,13 +68,6 @@ function translateVhsLoadVideo(widgets, context = {}) {
     }
   }
 
-  const forceRate = toNumber(widgets.force_rate);
-  if (forceRate !== null && forceRate > 0) {
-    flags.push(
-      `force_rate=${forceRate} dropped — Load Video 🆎 keeps the source rate ` +
-        "(every_nth thins frames instead)"
-    );
-  }
   if (typeof widgets.force_size === "string" && widgets.force_size !== "Disabled") {
     flags.push(`force_size="${widgets.force_size}" dropped — use custom_width/custom_height`);
   }

@@ -20,6 +20,7 @@ export const LOAD_VIDEO_WIDGET_ORDER = [
   "every_nth",
   "max_frames",
   "single_frame",
+  "force_rate",
 ];
 
 // Widget ranges straight from INPUT_TYPES. The values come out of a file
@@ -31,6 +32,7 @@ const NUMERIC_RANGES = {
   custom_height: { min: 0, max: 16384, integer: true },
   every_nth: { min: 1, max: 512, integer: true },
   max_frames: { min: 0, max: 100000, integer: true },
+  force_rate: { min: 0, max: 1000, integer: false },
 };
 
 // Mirrors VIDEO_EXTENSIONS in nodes/_media_helpers.py - the set the node's
@@ -87,6 +89,8 @@ export function loadVideoRestoreValues(workflow) {
     // A restore needs at least the IN point to mean anything.
     if (!("start_seconds" in restored)) continue;
     if (!("single_frame" in restored)) restored.single_frame = false;
+    // Saved before the frame rate box: the clip ran at its own rate.
+    if (!("force_rate" in restored)) restored.force_rate = 0;
     return restored;
   }
   return null;

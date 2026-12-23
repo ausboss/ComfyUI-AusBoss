@@ -2,7 +2,7 @@ import { api } from "../../../scripts/api.js";
 import { app } from "../../../scripts/app.js";
 import { chainCallback, keepDomWidgetWidthAuto, notifyAusbossChange } from "../shared/index.mjs";
 import { WIDGET_FRAME, fillNodeHeight } from "../shared/panel_layout.mjs";
-import { inputNumber } from "../shared/clip_rate.mjs";
+import { clipOutputRate, inputNumber } from "../shared/clip_rate.mjs";
 import { clipInfo, windowSeconds } from "../shared/timeline_math.mjs";
 import { mountTransformTrim } from "../shared/transform_trim.mjs";
 import { linkedNodeInfo, timingUnits } from "../shared/timing_links.mjs";
@@ -149,6 +149,7 @@ function mountCard(state) {
     driven: (name) => widgetLinkDriven(node, name),
     number: (name, fallback) => inputNumber(node, name, fallback),
     metadata: () => state.metadata,
+    outputRate: () => clipOutputRate(node, fps(), widgetFor("every_nth")?.value ?? 1, widgetFor("force_rate")?.value ?? 0),
     trim: !single,
     play: false,
     isPlaying: () => !state.video.paused,
@@ -414,6 +415,7 @@ function buildPreview(node) {
   watchFrameWidget(state, frameWidget);
   watchTrimWidget(state, findWidget(node, "every_nth"));
   watchTrimWidget(state, findWidget(node, "max_frames"));
+  watchTrimWidget(state, findWidget(node, "force_rate"));
   applyMode(state);
 
   const priorVideoCallback = videoWidget.callback;

@@ -73,3 +73,9 @@ test('Layout Boxes reads a size from inside a subgraph', async () => {
   const node = { inputs: [{ name: 'width', link: 4 }], graph: { links: { 4: { origin_id: 3, origin_slot: 0 } }, getNodeById: (id) => (id === 3 ? box : null) } };
   assert.equal(wiredNumber(node, 'width'), 832);
 });
+
+test('a rate typed on the node counts', () => {
+  assert.equal(clipOutputRate({ inputs: [] }, 60, 1, 24), 24);
+  assert.equal(clipOutputRate({ inputs: [] }, 60, 2, 24), 12);
+  assert.equal(clipOutputRate({ inputs: [] }, 60, 2, 0), 30);
+});

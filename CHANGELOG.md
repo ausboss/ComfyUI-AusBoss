@@ -10,10 +10,20 @@ All notable changes to ComfyUI-AusBoss are documented here.
   frames at a time, for every method. The result is the same.
 - **Stitch Inpaint can paste the whole edit when you masked nothing.** It used
   to throw the edit away and give your picture back. A new node has **Empty
-  mask** on **paste all**; **keep picture** is the old behaviour, and saved
+  mask** on **paste all**; **keep** is the old behaviour, and saved
   workflows and API prompts keep it.
 - **Stitch Inpaint handles long clips without filling your memory.** With the
   classic seam it now works on 8 frames at a time. The result is the same.
+- **Save Image can make much smaller files.** Two new formats, a smaller WebP
+  and AVIF, come with a **Quality** setting. Both keep transparency and the
+  workflow. AVIF needs Pillow 11.3 or newer.
+- **Load Video can load any video at the frame rate you set.** Type a number
+  in **Frame rate**, such as 24, and the clip comes out at that rate and
+  still plays at real speed. Empty keeps the file's own rate. **Replace with
+  AusBoss nodes** now carries this setting over too.
+- **The nodes can be translated into more languages.** The words on the node
+  faces were wired to Chinese only. A new language is now two files of words
+  and one line; `docs/adding_a_language.md` shows how.
 
 ## 2.35.0 - 2026-12-23
 

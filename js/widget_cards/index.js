@@ -290,7 +290,7 @@ const CARDS = {
       { widget: "fix_edge_halo", label: "Fix edge halo", mute: isBlendIn, muteTitle: SEAM_MUTE_TITLES.fix_edge_halo },
       { widget: "follow_changes", label: "Follow changes", mute: isBlendIn, muteTitle: SEAM_MUTE_TITLES.follow_changes },
       { widget: "seamless_edges", label: "Seamless", mute: isBlendIn, muteTitle: SEAM_MUTE_TITLES.seamless_edges },
-      { widget: "empty_mask", label: "Empty mask" },
+      { widget: "empty_mask", label: "Empty mask", labels: { "keep picture": "keep" } },
     ],
   },
   AUSBOSS_NODES_CropForInpaint: {
@@ -602,10 +602,10 @@ const CARDS = {
     ],
   },
   AUSBOSS_NODES_LoadVideo: {
-    // Every nth and the frame limit (as Duration) are in the timing card
+    // Frame rate, Every nth and the frame limit (as Duration) are in the timing card
     // under the player (js/load_video). The card hides them, so App mode can
     // still show them as fields.
-    minWidth: 320, first: true, hide: ["upload", "every_nth", "max_frames"],
+    minWidth: 320, first: true, hide: ["upload", "every_nth", "max_frames", "force_rate"],
     rows: [
       { widget: "video", label: "Source", kind: "select", preview: { kind: "video", url: viewUrl },
         button: { text: PANEL_LABELS.load, title: "Upload a video into ComfyUI's input folder", onClick: (node) => node.widgets?.find((w) => w.name === "upload")?.callback?.() } },

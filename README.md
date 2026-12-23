@@ -208,7 +208,7 @@ Compares two pictures with a slider, or flips between them whole. Nothing covers
 
 ### Save Image
 
-Saves PNG, lossless WebP or lossless JPEG XL, with the workflow embedded if you want it. Pick a folder inside ComfyUI's output folder or browse its subfolders, edit the file name, and the path preview shows where the file will go. Chips add a counter, the date, the time, the size or a batch number to the name. Name tokens work as in ComfyUI's own Save Image: `%date:yyyy-MM-dd%`, `%width%`, `%KSampler.seed%`.
+Saves PNG, WebP, JPEG XL or AVIF, with the workflow embedded if you want it. PNG, WebP and JPEG XL can keep every pixel; the smaller WebP and AVIF have a Quality setting. Pick a folder inside ComfyUI's output folder or browse its subfolders, edit the file name, and the path preview shows where the file will go. Chips add a counter, the date, the time, the size or a batch number to the name. Name tokens work as in ComfyUI's own Save Image: `%date:yyyy-MM-dd%`, `%width%`, `%KSampler.seed%`.
 
 Link `filename` to keep a name from upstream, or `caption_text` to write a matching `.txt` next to each picture. The counter picks a name that isn't taken yet. Turn it off to reuse the same path on purpose. JPEG XL needs the optional `pillow-jxl-plugin` extra. The [help page](js/docs/AUSBOSS_NODES_SaveImage.md) has the full naming and compatibility notes.
 
@@ -224,7 +224,7 @@ The example keeps the clip's audio when there is any. The outpaint LoRA needs a 
 
 ### Load Video
 
-Upload a video, or pick one from the Source list, which plays the clip under the pointer. Set the part you want with Start, Duration and Ends at, in seconds or frames, or drag the handles under the player. The player plays the part you kept and can loop it. Width and height resize while decoding, and setting only one keeps the shape. `every_nth` skips frames and lowers the reported fps so the timing stays right, and the Duration caps how many frames load.
+Upload a video, or pick one from the Source list, which plays the clip under the pointer. Set the part you want with Start, Duration and Ends at, in seconds or frames, or drag the handles under the player. The player plays the part you kept and can loop it. Width and height resize while decoding, and setting only one keeps the shape. **Frame rate** loads any video at the rate you type, such as 24, at real speed. `every_nth` skips frames and lowers the reported fps so the timing stays right, and the Duration caps how many frames load.
 
 It returns the frames, audio, frame count, fps, width, height, duration and a core `VIDEO`. Only the part you kept is decoded, and it checks memory before a large load. When you save the frames, wire its fps into the save node.
 
@@ -563,7 +563,7 @@ If you share workflows, a few of these nodes help the people who download them:
 - **Image Compare A/B** shows the result against its source with a slider.
 - **Seed** keeps runs repeatable, and **Use last run** brings back the seed the last run used.
 - **Run Timer** shows how long the whole run took, so a speed note is measured.
-- **Save Image** embeds the workflow in PNG, lossless WebP or JPEG XL files, with names you control.
+- **Save Image** embeds the workflow in PNG, WebP, JPEG XL or AVIF files, with names you control.
 - **Workflow Switches** gives each optional part of your workflow one off | on switch, so people skip what they don't need without breaking the chain.
 - **Free Memory** between two heavy stages, and **Free VRAM** on Mask by Name and Mask by Touch, give the next model its room on a smaller graphics card.
 
