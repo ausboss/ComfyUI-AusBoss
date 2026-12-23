@@ -853,7 +853,8 @@
       "extra_image",
       "vlm_reference",
       "mask",
-      "reference_curve"
+      "reference_curve",
+      "reference_size"
     ],
     "outputs": [
       [
@@ -868,11 +869,11 @@
   },
   "AUSBOSS_NODES_Krea2OutpaintModelPatch": {
     "required": [
-      "model",
-      "stitcher",
-      "kv_cache"
+      "model"
     ],
     "optional": [
+      "stitcher",
+      "kv_cache",
       "placement"
     ],
     "outputs": [

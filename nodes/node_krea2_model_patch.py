@@ -21,6 +21,8 @@ class AusBossKrea2OutpaintModelPatch:
         "treats them as a loose style hint; this registers them into the "
         "target grid at the rectangle the stitcher reports, which is what "
         "makes an outpaint continue the source instead of reinventing it. "
+        "Without a stitcher the reference covers the whole canvas, which is "
+        "what a pose LoRA needs. "
         "Place it after any LoRA loader and before the sampler."
     )
     SEARCH_ALIASES = [
@@ -39,14 +41,18 @@ class AusBossKrea2OutpaintModelPatch:
                     "MODEL",
                     {"tooltip": "A Krea 2 model. Patch last, after any LoRAs."},
                 ),
+            },
+            # The order stays as released: saved links find an input by its slot.
+            "optional": {
                 "stitcher": (
                     "AUSBOSS_STITCHER",
                     {
                         "tooltip": (
                             "From Load Image + Pad 🆎 or a Crop + Rotate + "
                             "Pad 🆎 node — supplies the rectangle the source "
-                            "occupies on the canvas. A stitcher without one "
-                            "places the reference over the full frame."
+                            "occupies on the canvas. Leave it unwired to spread "
+                            "the reference over the whole canvas, such as a pose "
+                            "skeleton."
                         )
                     },
                 ),
@@ -62,8 +68,6 @@ class AusBossKrea2OutpaintModelPatch:
                         ),
                     },
                 ),
-            },
-            "optional": {
                 "placement": (
                     ["source rectangle", "whole canvas"],
                     {
@@ -91,7 +95,7 @@ class AusBossKrea2OutpaintModelPatch:
     )
     FUNCTION = "patch"
 
-    def patch(self, model, stitcher, kv_cache=True, placement="source rectangle"):
+    def patch(self, model, stitcher=None, kv_cache=True, placement="source rectangle"):
         import comfy.conds
         from comfy.patcher_extension import CallbacksMP
 

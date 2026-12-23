@@ -13,6 +13,9 @@ For an outpaint with the AnyPaint LoRA, also wire the **mask** from the node
 that padded your picture. Without it, a dark or very colourful picture can
 come back with the new area still gray, like a gray frame or a gray corner.
 
+For a pose skeleton, set **Reference size** to `full`, so the result lines up
+with it.
+
 ## Controls
 
 - **clip**: The Krea 2 text encoder.
@@ -44,6 +47,10 @@ come back with the new area still gray, like a gray frame or a gray corner.
   them. Hold the layout early and let go late (a fade out), or let the
   model find its own shapes first and pull the reference in for the details
   (a fade in). Leave it unwired for today's behaviour.
+- **Reference size** (`reference_size`, `small` by default): How much detail
+  of the references the model gets. `small` is for outpainting and
+  inpainting. Pick `full` when the result must line up with the reference,
+  such as a pose skeleton. `full` takes a bit longer and needs more memory.
 
 ## Outputs
 
@@ -52,13 +59,14 @@ come back with the new area still gray, like a gray frame or a gray corner.
 
 ## Notes and limitations
 
-- **References are downscaled to a 384px long edge and snapped to a multiple
-  of 16.** The VAE downsamples by 8 and the DiT patchifies by 2, so an edge off
-  a multiple of 16 lands on a partial patch and the token grid stops lining up
-  with the canvas grid. The cap is deliberate — a reference is there to say
-  "this is the picture", and the canvas latent carries the detail.
+- **A `small` reference is shrunk to 384 px on its long side; a `full` one
+  keeps its size up to about one megapixel.** Neither is ever enlarged. Both
+  are fitted to a multiple of 16, so the reference lines up with the canvas.
+  In an outpaint or inpaint the canvas itself carries the detail, so `small`
+  is enough there.
 - Attaching reference latents alone does not tell the model *where* they go.
-  Pair this with Krea 2 Outpaint Model Patch 🆎 for outpainting.
+  Pair this with Krea 2 Outpaint Model Patch 🆎 for outpainting, and for a
+  pose LoRA.
 - On a core without the Krea 2 prompt template, `vlm_reference` still works —
   it falls back to tokenizing without the template.
 

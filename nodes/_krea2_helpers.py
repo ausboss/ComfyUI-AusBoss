@@ -21,10 +21,14 @@ from ._inpaint_crop_helpers import STITCHER_KIND
 # stops lining up with the canvas grid.
 _PATCH_MULTIPLE = 16
 
-# A reference is there to say "this is the picture", not to carry detail -
-# the canvas latent carries that. Past a few hundred pixels the extra tokens
-# cost attention without changing the result.
+# In an outpaint or inpaint the reference only says "this is the picture" and
+# the canvas latent carries the detail. Past a few hundred pixels the extra
+# tokens cost attention without changing the result.
 REFERENCE_MAX_EDGE = 384
+
+# A pose skeleton is different: nothing else carries it, so the result only
+# lines up with what the reference itself still shows.
+REFERENCE_FULL_PIXELS = 1024 * 1024
 
 _FULL_CANVAS = [0.0, 0.0, 1.0, 1.0]
 
@@ -45,6 +49,14 @@ def reference_size(width: int, height: int, max_edge: int = REFERENCE_MAX_EDGE) 
         scale = float(max_edge) / float(max(width, height))
         return snap16(int(round(width * scale))), snap16(int(round(height * scale)))
     return snap16(width), snap16(height)
+
+
+def full_reference_edge(width: int, height: int) -> int:
+    """The long edge that keeps a picture whole, up to about a megapixel."""
+    width = max(1, int(width))
+    height = max(1, int(height))
+    scale = min(1.0, math.sqrt(REFERENCE_FULL_PIXELS / (width * height)))
+    return max(1, int(round(max(width, height) * scale)))
 
 
 def build_reference_image(
@@ -218,10 +230,12 @@ def placement_warning(stitcher: dict | None, tolerance_px: int = _SPAN_TOLERANCE
 
 
 __all__ = [
+    "REFERENCE_FULL_PIXELS",
     "REFERENCE_MAX_EDGE",
     "build_reference_image",
     "extract_bbox_norm",
     "fill_reference_holes",
+    "full_reference_edge",
     "placement_warning",
     "reference_size",
     "snap16",

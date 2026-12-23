@@ -174,9 +174,9 @@ const APPENDED_SINCE = {
     remove_specks: "number", close_gaps: "number", grow_frames: "number", smooth_frames: "number" },
   AUSBOSS_NODES_SelectFrame: { preview: "toggle" },
   AUSBOSS_NODES_LoraLoader: { on_missing: "combo", curve: "socket" },
+  AUSBOSS_NODES_Krea2Encode: { mask: "socket", reference_curve: "socket", reference_size: "combo" },
   // Sockets, which hold no saved value.
   AUSBOSS_NODES_Compare: { filename: "socket" },
-  AUSBOSS_NODES_Krea2Encode: { mask: "socket", reference_curve: "socket" },
   AUSBOSS_NODES_LoadImagePad: { source_image: "socket" },
   AUSBOSS_NODES_SelectEveryNth: { fps: "socket" },
 };

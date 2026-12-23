@@ -7,6 +7,7 @@ from ._krea2_helpers import (
     REFERENCE_MAX_EDGE,
     build_reference_image,
     fill_reference_holes,
+    full_reference_edge,
     reference_strength_hooks,
 )
 
@@ -31,7 +32,8 @@ class AusBossKrea2Encode:
         "same node so a turbo graph at CFG 1.0 still has something to plug in "
         "without a second text encode sitting there doing nothing. For an "
         "outpaint, wire the mask too, so the new area reaches the model in "
-        "the picture's own colour instead of gray."
+        "the picture's own colour instead of gray. For a pose skeleton, "
+        "set the reference size to full."
     )
     SEARCH_ALIASES = [
         "krea2 encode",
@@ -139,6 +141,18 @@ class AusBossKrea2Encode:
                         )
                     },
                 ),
+                "reference_size": (
+                    ["small", "full"],
+                    {
+                        "default": "small",
+                        "tooltip": (
+                            "How much detail of the reference the model gets. "
+                            "small is for outpainting and inpainting. Pick full "
+                            "when the result must line up with the reference, "
+                            "such as a pose skeleton."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -161,6 +175,7 @@ class AusBossKrea2Encode:
         vlm_reference=False,
         mask=None,
         reference_curve=None,
+        reference_size="small",
     ):
         if reference is not None and mask is not None:
             # The model and the vision tower both see the refilled picture:
@@ -193,10 +208,12 @@ class AusBossKrea2Encode:
         positive = clip.encode_from_tokens_scheduled(tokens)
 
         if vae is not None and references and node_helpers is not None:
-            latents = [
-                vae.encode(build_reference_image(image, REFERENCE_MAX_EDGE)[:, :, :, :3])
-                for image in references
-            ]
+            latents = []
+            for image in references:
+                edge = REFERENCE_MAX_EDGE
+                if reference_size == "full":
+                    edge = full_reference_edge(image.shape[2], image.shape[1])
+                latents.append(vae.encode(build_reference_image(image, edge)[:, :, :, :3]))
             positive = node_helpers.conditioning_set_values(
                 positive, {"reference_latents": latents}, append=True
             )
