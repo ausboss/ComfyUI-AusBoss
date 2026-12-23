@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.36.0 - 2026-12-23
 
 - **Color Match handles long clips without filling your memory.** It worked on
   the whole clip at once: `lab` on 749 frames of 848 x 480 needed about 27 GB
