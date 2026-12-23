@@ -151,9 +151,10 @@ example_workflows/  # example workflows (regular workflow JSON, not API JSON)
   the frontend as JSON and are never printed to the console at import time.
 - Every node gets `DESCRIPTION`, input `tooltip`s, and `OUTPUT_TOOLTIPS`.
 - Words a node face draws itself (card labels, buttons, choices, tooltips)
-  are translated for a Chinese ComfyUI by `js/i18n/index.js`: add the English
+  follow ComfyUI's language through `js/i18n/index.js`: add the English
   text and its Chinese to `js/shared/i18n_zh.mjs`, or to `STAYS_ENGLISH` there
-  when it should not change. Text with no entry stays English, and a widget's
+  when it should not change. Chinese is the one kept complete; other
+  languages may lag ([docs/adding_a_language.md](docs/adding_a_language.md)). Text with no entry stays English, and a widget's
   name and value are never translated. Never read a label back from the DOM
   to decide something; keep that in state (the translator changes the text).
   `tests/i18n.test.mjs` fails on a card word with no entry.

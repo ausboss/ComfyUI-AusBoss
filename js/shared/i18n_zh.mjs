@@ -7,7 +7,7 @@
 // Product and model names (H3, Pika, Qwen, FlashVSR, LoRA, VRAM, SAM 3) and
 // file names, codec names and algorithm names stay as they are.
 
-export const ZH = {
+export const TABLE = {
   // ---- card rows and group headers
   "Lens": "镜头视角", "Crop margin": "裁剪边距", "360 width": "360 宽度",
   "How wide the photo is, in degrees across. Wire Get FoV from MoGe here.": "照片横向有多宽，单位为度。把 MoGe 的“获取视角”接到这里。",
@@ -156,6 +156,17 @@ export const ZH = {
   "Clean up": "清理", "For a voice recording. On cuts the quiet bits at the start and end, takes out hum and hiss, and evens out the volume. Off hands on the sound as it is.": "用于人声录音。开启后会剪掉开头和结尾的安静部分，去掉嗡嗡声和嘶嘶声，并让音量保持均匀。关闭则按原样输出声音。",
   "Where the sound starts in the file, of 0:00.": "声音在文件中的起点，从 0:00 起算。", "Where the sound stops in the file. Typing it changes the Duration.": "声音在文件中的终点。输入它会改变时长。",
   "Keep a frame count the video model takes: LTX wants 8n+1 (49, 97, 121), Wan 4n+1, MiniMax H3 17n+5 (124, 226). The Duration steps to those counts. Any keeps every frame.": "保留视频模型能接受的帧数：LTX 需要 8n+1（49、97、121），Wan 需要 4n+1，MiniMax H3 需要 17n+5（124、226）。时长会按这些帧数步进。选“任意”则保留每一帧。",
+  "Frame rate": "帧率",
+  "Quality": "质量",
+  "lossless": "无损",
+  "Load the clip at this many frames per second, whatever rate the file has. It still plays at real speed. Empty keeps the file's own rate.": "不管文件本身是什么帧率，都按这个每秒帧数加载片段，播放速度不变。留空则保持文件自己的帧率。",
+  "Higher looks better and makes a bigger file. 90 is hard to tell from the original.": "数值越高画质越好，文件也越大。90 几乎看不出和原图的区别。",
+  "smaller": "更小",
+  "A much smaller file that looks the same at a high Quality. Preserves alpha; opens almost everywhere.": "文件小得多，质量调高时看起来一样。保留透明通道，几乎到处都能打开。",
+  "The smallest file at the same look, best for big photos. Preserves alpha; opens in current browsers. Needs Pillow 11.3 or newer.": "同样的观感下文件最小，适合大图。保留透明通道，新版浏览器都能打开。需要 Pillow 11.3 或更新版本。",
+  "Lossless and most compatible. Preserves alpha and can embed the workflow for drag-back into ComfyUI.": "无损，兼容性最好。保留透明通道，可以嵌入工作流，拖回 ComfyUI 即可恢复。",
+  "Lossless and usually smaller than PNG. Preserves alpha; the workflow rides in EXIF.": "无损，通常比 PNG 小。保留透明通道，工作流存在 EXIF 里。",
+  "Lossless and compact. Needs pillow-jxl-plugin in ComfyUI's python; browser and node preview support is limited.": "无损且体积小。需要在 ComfyUI 的 Python 里安装 pillow-jxl-plugin；浏览器和节点预览支持有限。",
   "Keep one frame in this many. Output fps is adjusted to keep real-time playback; the Duration counts the frames kept.": "每隔这么多帧保留一帧。输出帧率会随之调整以保持实时播放；时长按保留的帧数计算。",
   "Use the whole video: start at 0 with no Duration limit. Keeps Every nth and Frames for.": "使用整段视频：从 0 开始，不限制时长。“每隔几帧”和“帧数用于”仍然有效。",
   "Play it again and again": "循环播放", "Play the clip from its start": "从头播放片段", "Play the part that comes out": "播放最终输出的部分",
@@ -421,9 +432,8 @@ export const STAYS_ENGLISH = new Set([
   "big-lama.pt", "loras", "script", "video", "flashvsr_v1.1_fp16.safetensors", "f(a, b, c)", "a + b",
 ]);
 
-// The hint js/shared/scrub_input.mjs adds to every number box's tooltip.
-export const SCRUB_HINT_EN = "Drag to scrub, click to type a number or a sum (1024*1.5), arrows to step; Shift = fine.";
-export const SCRUB_HINT_ZH = "拖动调节，点击输入数字或算式（如 1024*1.5），方向键步进；按住 Shift 精细调节。";
+// The hint at the end of every number box's tooltip (SCRUB_HINT_EN in i18n.mjs).
+export const SCRUB_HINT = "拖动调节，点击输入数字或算式（如 1024*1.5），方向键步进；按住 Shift 精细调节。";
 
 // A few strings carry a number or a name; the number stays and the words around it change.
 export const PATTERNS = [
