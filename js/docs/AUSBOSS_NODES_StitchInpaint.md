@@ -15,7 +15,7 @@ Sometimes the whole picture is what you want to edit, so you mask nothing.
 - **paste all** (a new node starts here) gives you the whole edit. After a
   hand crop in **Image Crop + Rotate + Pad 🆎**, with **Paste onto** on
   **original**, it lands back where you cut it out.
-- **keep picture** gives your picture back untouched. Pick it when a node
+- **keep** (`keep picture`) gives your picture back untouched. Pick it when a node
   such as **Mask by Name 🆎** makes the mask and may find nothing, so a photo
   without the thing stays as it was.
 
