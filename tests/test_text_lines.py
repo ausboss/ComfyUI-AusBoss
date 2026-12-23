@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -129,6 +130,15 @@ class FileTests(unittest.TestCase):
         for name in ("../secret.txt", str(Path(self.dir.name) / "secret.txt"), "lists/../../secret.txt", "lists"):
             with self.assertRaises(FileNotFoundError):
                 AusBossTextLines().split("typed", file=name)
+
+    def test_a_refused_name_never_touches_the_disk(self):
+        """On Windows, resolving a network share signs in to it."""
+        for name in ("//elsewhere/share/a.txt", "\\\\elsewhere\\share\\a.txt", "/etc/a.txt", "../a.txt"):
+            with mock.patch("os.path.realpath") as resolved, mock.patch("os.path.isfile") as looked:
+                AusBossTextLines.IS_CHANGED("typed", file=name)
+                with self.assertRaises(FileNotFoundError):
+                    AusBossTextLines().split("typed", file=name)
+            self.assertEqual((resolved.call_count, looked.call_count), (0, 0), name)
 
     def test_a_changed_file_runs_again(self):
         before = AusBossTextLines.IS_CHANGED("typed", file="lists/shots.txt")
