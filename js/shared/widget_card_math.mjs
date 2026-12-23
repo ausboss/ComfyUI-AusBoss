@@ -200,6 +200,30 @@ export function resetUnknownValues(widgets, fallbacks = {}) {
   return reset;
 }
 
+// An input added after a release opens an older workflow on its default. When
+// a new node starts on something else than older workflows ran with, put
+// `values[name]` on each named widget the saved node knows nothing about.
+// `saved` is what the node was configured with; returns the names it set.
+export function keepOldValues(widgets, saved, values = {}) {
+  const set = [];
+  const kept = (widgets ?? []).filter((item) => item?.serialize !== false);
+  for (const [name, old] of Object.entries(values)) {
+    const at = kept.findIndex((item) => item?.name === name);
+    if (at < 0) continue;
+    const list = saved?.widgets_values;
+    // No values at all is a bare node, not an older save.
+    if (!list || typeof list !== "object") continue;
+    const named = saved.widgets_values_named;
+    const known = Array.isArray(list)
+      ? (named && typeof named === "object" ? name in named : at < list.length)
+      : name in list;
+    if (known) continue;
+    kept[at].value = old;
+    set.push(name);
+  }
+  return set;
+}
+
 // A widget the card sets from its own controls (a gear menu), or the node's
 // own face writes, is never wired. Its input gets one of the card's widget
 // types (js/widget_cards), which make the stock widget marked socketless, so

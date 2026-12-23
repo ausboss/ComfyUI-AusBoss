@@ -21,7 +21,7 @@ import { mountWidgetCard } from "../shared/widget_card.mjs";
 import { GRAPH_HEIGHT, videoControlGraph } from "../shared/video_control_graph.mjs";
 import { copiesGrain, grainFromLinked } from "../shared/grain_auto.mjs";
 import { FONT_UI, THEME } from "../shared/theme.mjs";
-import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE, commitWidgetValue, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
+import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE, commitWidgetValue, keepOldValues, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
 import { mediaViewQuery } from "../shared/media_list.mjs";
 import { readsFill, readsFit } from "../shared/image_resize_rows.mjs";
 import { gearIconSvg, openSettingsMenu } from "../shared/settings_menu.mjs";
@@ -277,7 +277,10 @@ const CARDS = {
     // A workflow saved before Seam existed holds the card's own empty value
     // in the slot Seam now takes; it loads as classic. One saved with Seam
     // holds it in Paste onto's slot, and loads as crop.
-    resetUnknown: { seam: "classic", paste_onto: "crop", follow_changes: false, seamless_edges: false },
+    resetUnknown: { seam: "classic", paste_onto: "crop", follow_changes: false, seamless_edges: false, empty_mask: "keep picture" },
+    // A new node pastes the whole edit; one saved before the choice existed
+    // gave the picture back, and still does.
+    keepOld: { empty_mask: "keep picture" },
     // Seam and Paste onto have no row and no socket: the gear menu sets them.
     hide: ["seam", "paste_onto"],
     socketless: ["seam", "paste_onto"],
@@ -287,6 +290,7 @@ const CARDS = {
       { widget: "fix_edge_halo", label: "Fix edge halo", mute: isBlendIn, muteTitle: SEAM_MUTE_TITLES.fix_edge_halo },
       { widget: "follow_changes", label: "Follow changes", mute: isBlendIn, muteTitle: SEAM_MUTE_TITLES.follow_changes },
       { widget: "seamless_edges", label: "Seamless", mute: isBlendIn, muteTitle: SEAM_MUTE_TITLES.seamless_edges },
+      { widget: "empty_mask", label: "Empty mask" },
     ],
   },
   AUSBOSS_NODES_CropForInpaint: {
@@ -874,6 +878,11 @@ app.registerExtension({
       // user sees.
       chainCallback(nodeType.prototype, "onConfigure", function () {
         resetUnknownValues(this.widgets, config.resetUnknown);
+      });
+    }
+    if (config.keepOld) {
+      chainCallback(nodeType.prototype, "onConfigure", function (saved) {
+        keepOldValues(this.widgets, saved, config.keepOld);
       });
     }
     if (config.runNote) {

@@ -1612,6 +1612,9 @@
       },
       "follow_changes": {
         "name": "跟随变化"
+      },
+      "empty_mask": {
+        "name": "空遮罩时"
       }
     },
     "outputs": {

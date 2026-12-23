@@ -7,6 +7,23 @@ from **Crop For Inpaint 🆎**, **Load Image + Pad 🆎** or any
 result, it is resized to fit first, then joined to your picture the way
 **Seam** says.
 
+## When nothing was masked
+
+Sometimes the whole picture is what you want to edit, so you mask nothing.
+**Empty mask** says what happens then:
+
+- **paste all** (a new node starts here) gives you the whole edit. After a
+  hand crop in **Image Crop + Rotate + Pad 🆎**, with **Paste onto** on
+  **original**, it lands back where you cut it out.
+- **keep picture** gives your picture back untouched. Pick it when a node
+  such as **Mask by Name 🆎** makes the mask and may find nothing, so a photo
+  without the thing stays as it was.
+
+Workflows saved before this choice existed keep the picture, as they always
+did. With **paste all** the edit goes in exactly as the model made it, with a
+hard edge: Seam, Tone match and the other switches have nothing to join. A
+clip counts as empty only when no frame has a mask.
+
 ## Follow changes
 
 Turn on **Follow changes** when the model draws past your box and the paste
@@ -153,6 +170,9 @@ hidden. Fill that area in first if the edit needs it.
   of the paste. Use it when the model's patch came back a little lighter,
   darker or a different colour. Pixels outside the paste stay exactly as
   they were. It needs nothing extra to install.
+
+- **Empty mask** (`empty_mask`): `paste all` or `keep picture`. Read "When
+  nothing was masked" above.
 
 ## Matching the tone
 

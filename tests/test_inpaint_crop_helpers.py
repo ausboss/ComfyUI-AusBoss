@@ -684,7 +684,7 @@ class EdgeHaloTests(unittest.TestCase):
         stitch_cls = NODE_CLASS_MAPPINGS["AUSBOSS_NODES_StitchInpaint"]
         types = stitch_cls.INPUT_TYPES()
         self.assertEqual(list(types["required"]), ["stitcher", "inpainted"])
-        self.assertEqual(list(types["optional"]), ["fix_edge_halo", "color_match", "seam", "paste_onto", "follow_changes", "seamless_edges"])
+        self.assertEqual(list(types["optional"]), ["fix_edge_halo", "color_match", "seam", "paste_onto", "follow_changes", "seamless_edges", "empty_mask"])
         kind, options = types["optional"]["fix_edge_halo"]
         self.assertEqual(kind, "BOOLEAN")
         self.assertIs(options["default"], False)
@@ -2499,6 +2499,87 @@ class CropSizeNoteTests(unittest.TestCase):
 
     def test_an_empty_mask_gives_no_hint(self):
         self.assertFalse(self.note(mask=torch.zeros((1, 256, 256)), size=256)["small"])
+
+
+class EmptyMaskTests(unittest.TestCase):
+    """Issue #498: with nothing masked the edit was silently thrown away."""
+
+    @staticmethod
+    def stitch(stitcher, inpainted, **options):
+        from nodes.node_inpaint_crop_stitch import NODE_CLASS_MAPPINGS
+
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            out = NODE_CLASS_MAPPINGS["AUSBOSS_NODES_StitchInpaint"]().stitch(stitcher, inpainted, **options)
+        return (*out, said.getvalue())
+
+    @staticmethod
+    def whole(frames=1, **options):
+        picture = rand_image(frames, 96, 128, seed=1)
+        crop, _mask, stitcher = build_crop(picture, torch.zeros((1, 96, 128)), 1.2, 16, 32, **options)
+        return picture, crop, stitcher
+
+    def test_a_new_node_pastes_the_whole_edit(self):
+        from nodes.node_inpaint_crop_stitch import NODE_CLASS_MAPPINGS
+
+        spec = NODE_CLASS_MAPPINGS["AUSBOSS_NODES_StitchInpaint"].INPUT_TYPES()["optional"]["empty_mask"]
+        self.assertEqual(spec[1]["default"], "paste all")
+        _picture, crop, stitcher = self.whole()
+        edit = shuffle_pixels(crop)
+        # Whatever else is switched on, the edit comes out as the model made it.
+        for options in ({}, {"color_match": 1.0, "fix_edge_halo": True, "seamless_edges": True, "follow_changes": True}, {"seam": "blend in"}):
+            image, mask, _said = self.stitch(stitcher, edit, empty_mask="paste all", **options)
+            self.assertTrue(torch.allclose(image, edit, atol=1e-6), options)
+            self.assertEqual(float(mask.min()), 1.0)
+
+    def test_an_edit_that_came_back_smaller_fills_the_picture(self):
+        picture, _crop, stitcher = self.whole()
+        image, _mask, _said = self.stitch(stitcher, torch.full((1, 48, 64, 3), 0.25), empty_mask="paste all")
+        self.assertEqual(image.shape, picture.shape)
+        self.assertTrue(torch.allclose(image, torch.full_like(image, 0.25), atol=1e-5))
+
+    def test_an_old_prompt_and_keep_picture_give_the_picture_back_and_say_so(self):
+        picture, crop, stitcher = self.whole()
+        for options in ({}, {"empty_mask": "keep picture"}):
+            image, mask, said = self.stitch(stitcher, shuffle_pixels(crop), **options)
+            self.assertTrue(torch.equal(image, picture))
+            self.assertEqual(float(mask.max()), 0.0)
+            self.assertIn("mask is empty", said)
+
+    def test_a_clip_with_a_few_empty_frames_is_not_an_empty_mask(self):
+        clip = rand_image(3, 64, 64, seed=2)
+        masks = torch.zeros((3, 64, 64))
+        masks[1, 20:40, 20:40] = 1.0
+        crop, _mask, stitcher = build_crop(clip, masks, 1.2, 0, 8)
+        image, _mask, _said = self.stitch(stitcher, shuffle_pixels(crop), empty_mask="paste all")
+        self.assertTrue(torch.equal(image[:, :10], clip[:, :10]))
+
+    def test_a_hand_crop_goes_back_where_it_came_from(self):
+        picture = rand_image(1, 96, 128, seed=3)
+        canvas = picture[:, 16:80, 32:112]
+        stitcher = build_canvas_stitcher(canvas, torch.zeros((1, 64, 80)))
+        geometry = types.SimpleNamespace(crop_x=32, crop_y=16, crop_width=80, crop_height=64)
+        stitcher["original"] = {"frames": picture, "geometry": geometry, "rotation": 0}
+        edit = torch.full_like(canvas, 0.5)
+        with mock.patch.object(inpaint_helpers, "transform_picture_box", lambda *_: (0, 0, 80, 64)):
+            image, mask, _said = self.stitch(stitcher, edit, empty_mask="paste all", paste_onto="original")
+        self.assertTrue(torch.equal(image[:, 16:80, 32:112], edit))
+        self.assertTrue(torch.equal(image[:, :16], picture[:, :16]))
+        self.assertEqual(float(mask.sum()), 64.0 * 80.0)
+
+
+class LongClipStitchTests(unittest.TestCase):
+    def test_a_long_clip_is_the_same_as_one_stitched_whole(self):
+        count = inpaint_helpers.STITCH_CHUNK + 3
+        still, clip = rand_image(1, 72, 88, seed=5) * 0.6, rand_image(count, 72, 88, seed=6) * 0.6
+        still_mask, moving = box_mask(72, 88, 16, 56, 20, 64), moving_box_mask(count, 72, 88)
+        for source, mask in ((still, still_mask), (clip, still_mask), (clip, moving)):
+            crop, _mask, stitcher = build_crop(source, mask, 1.2, 8, 8)
+            edit = (crop.expand(count, -1, -1, -1) * 0.9 + 0.05).clone()
+            for options in ({}, {"color_match": 1.0}, {"color_match": 0.5, "seamless": True}):
+                got = apply_stitch(stitcher, edit, **options)
+                with mock.patch.object(inpaint_helpers, "STITCH_CHUNK", 10_000):
+                    want = apply_stitch(stitcher, edit, **options)
+                self.assertTrue(torch.allclose(got, want, atol=1e-6), options)
 
 
 if __name__ == "__main__":

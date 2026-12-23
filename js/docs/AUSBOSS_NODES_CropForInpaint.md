@@ -22,7 +22,8 @@ side of the picture, which is how the pair outpaints.
 - **image**: BHWC image or video frames to crop around the mask.
 - **mask**: White marks the area to inpaint. A multi-frame mask is unioned
   into one crop window so a whole video shares one stitcher; an empty mask
-  selects the full image (and stitches back unchanged). A picture with no
+  selects the full image, and **Empty mask** on Stitch Inpaint 🆎 says
+  whether the whole edit is then pasted back. A picture with no
   mask painted on it stops the run with "No mask painted" and how to paint
   one (core Load Image sends a small blank stand-in in that case). A mask
   of another size than the picture also stops the run, and the message

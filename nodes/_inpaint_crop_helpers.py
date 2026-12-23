@@ -639,6 +639,29 @@ def build_canvas_stitcher(
     return stitcher
 
 
+# Frames stitched at a time with the classic seam. Tone match works in LAB,
+# which holds several copies of what it reads: a long clip stitched in one go
+# needed many times its own size in memory.
+STITCH_CHUNK = 8
+
+EMPTY_MASK_PASTE = "paste all"
+EMPTY_MASK_KEEP = "keep picture"
+EMPTY_MASK_MODES = (EMPTY_MASK_PASTE, EMPTY_MASK_KEEP)
+
+
+def pastes_nothing(stitcher: dict) -> bool:
+    """True when the stitcher's paste mask is empty on every frame."""
+    return isinstance(stitcher, dict) and stitcher.get("kind") == STITCHER_KIND and not bool(stitcher["blend"].any())
+
+
+def paste_everything(stitcher: dict) -> dict:
+    """The same stitcher with the whole crop as its paste area."""
+    cx, cy, cw, ch = stitcher["crop_to_canvas"]
+    blend = torch.zeros_like(stitcher["blend"][:1])
+    blend[:, cy : cy + ch, cx : cx + cw] = 1.0
+    return {**stitcher, "blend": blend}
+
+
 def apply_stitch(
     stitcher: dict,
     inpainted: torch.Tensor,
@@ -739,6 +762,23 @@ def apply_stitch(
             f"Blend mask batch {blend.shape[0]} cannot broadcast across "
             f"{frames} inpainted frame(s)."
         )
+
+    if frames > STITCH_CHUNK and (seam != SEAM_BLEND_IN or seam_plan(stitcher) is None):
+        # The classic seam reads and pastes every frame on its own, so the
+        # clip goes through in pieces. Blend in splits its own work.
+        generated = stitcher.get("generated")
+        for start in range(0, frames, STITCH_CHUNK):
+            part = slice(start, min(start + STITCH_CHUNK, frames))
+            piece = {
+                **stitcher,
+                "canvas": canvas if batch == 1 else canvas[part],
+                "blend": blend if blend.shape[0] == 1 else blend[part],
+                "canvas_to_original": (0, 0, canvas.shape[2], canvas.shape[1]),
+            }
+            if generated is not None and generated.shape[0] > 1:
+                piece["generated"] = generated[part]
+            out[part] = apply_stitch(piece, inpainted[part], fix_edge_halo, color_match, seam, seamless)
+        return out[:, oy : oy + oh, ox : ox + ow, :].contiguous()
 
     patch = inpainted.to(dtype=out.dtype, device=out.device)
     sent = stitcher.get("sampler_size")

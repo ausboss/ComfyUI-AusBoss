@@ -8,6 +8,12 @@ All notable changes to ComfyUI-AusBoss are documented here.
   the whole clip at once: `lab` on 749 frames of 848 x 480 needed about 27 GB
   on top of the clip and could freeze a 32 GB computer. It now works on 8
   frames at a time, for every method. The result is the same.
+- **Stitch Inpaint can paste the whole edit when you masked nothing.** It used
+  to throw the edit away and give your picture back. A new node has **Empty
+  mask** on **paste all**; **keep picture** is the old behaviour, and saved
+  workflows and API prompts keep it.
+- **Stitch Inpaint handles long clips without filling your memory.** With the
+  classic seam it now works on 8 frames at a time. The result is the same.
 
 ## 2.35.0 - 2026-12-23
 

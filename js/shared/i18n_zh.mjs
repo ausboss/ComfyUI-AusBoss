@@ -16,7 +16,7 @@ export const ZH = {
   "Lock": "锁定", "Tolerance": "容差", "Feather": "羽化", "Remove tint": "去除偏色", "Strength": "强度",
   "Method": "方法", "Reference": "参考", "Invert mask": "反转遮罩", "Megapixels": "百万像素",
   "More": "更多", "MORE": "更多", "Tile size": "分块大小", "Overlap": "重叠", "Redraw limit": "重绘上限",
-  "Keep colors": "保持颜色", "Tone match": "色调匹配", "Motion smear": "运动模糊", "Crop size": "裁剪尺寸", "Room": "留白", "Outline": "外沿", "Fix edge halo": "修复边缘光晕", "Follow changes": "跟随变化", "Seamless": "无缝",
+  "Keep colors": "保持颜色", "Tone match": "色调匹配", "Motion smear": "运动模糊", "Crop size": "裁剪尺寸", "Room": "留白", "Outline": "外沿", "Fix edge halo": "修复边缘光晕", "Follow changes": "跟随变化", "Seamless": "无缝", "Empty mask": "空遮罩时", "paste all": "全部贴回", "keep picture": "保留原图",
   "Context": "上下文", "Stay in picture": "不出画面", "Blend": "混合", "Grow": "扩大", "Blur": "模糊",
   "from the wire": "来自连线",
   "The model got a small picture, which often comes back jagged or blurry. Open this and set Target to 1 MP or more.": "模型拿到的图像很小，结果常会出现锯齿或模糊。展开此处，把目标设为 1 MP 或更高。",

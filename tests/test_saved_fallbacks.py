@@ -82,7 +82,7 @@ class SavedFallbackTests(unittest.TestCase):
         cls.fallbacks = saved_fallbacks()
 
     def test_the_known_fallbacks_are_read(self):
-        self.assertEqual(self.fallbacks["AUSBOSS_NODES_StitchInpaint"], {"seam": "classic", "paste_onto": "crop", "follow_changes": False, "seamless_edges": False})
+        self.assertEqual(self.fallbacks["AUSBOSS_NODES_StitchInpaint"], {"seam": "classic", "paste_onto": "crop", "follow_changes": False, "seamless_edges": False, "empty_mask": "keep picture"})
         self.assertEqual(self.fallbacks["AUSBOSS_NODES_CropForInpaint"], {"keep_inside": True})
         self.assertEqual(self.fallbacks["AUSBOSS_NODES_RefineMask"], {"preview": True, "max_hole_size": 0, "detail_range": 12, "fix_threshold": 0.01,
                                                                           "remove_specks": 0, "close_gaps": 0, "grow_frames": 0, "smooth_frames": 0})

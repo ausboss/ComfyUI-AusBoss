@@ -1556,7 +1556,8 @@
       "seam",
       "paste_onto",
       "follow_changes",
-      "seamless_edges"
+      "seamless_edges",
+      "empty_mask"
     ],
     "outputs": [
       [
