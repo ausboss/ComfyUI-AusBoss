@@ -588,10 +588,13 @@ const CARDS = {
   },
   AUSBOSS_NODES_Krea2Encode: {
     minWidth: 320,
+    // Older saves hand reference_size the card's empty value.
+    resetUnknown: { reference_size: "small" },
     rows: [
       { widget: "prompt", kind: "textarea", placeholder: "Prompt - describe the whole finished canvas", height: 96, grow: true },
       { widget: "negative_prompt", kind: "textarea", placeholder: "Negative prompt (ignored at CFG 1)", height: 44 },
       { widget: "vlm_reference", label: "VLM reference", title: "On, the vision tower also sees the reference images. Use on for AnyPaint with a whole-canvas reference; use off for Registered Outpaint with a source-rectangle reference. Match the adapter's conditioning contract." },
+      { widget: "reference_size", label: "Reference size", kind: "segment", title: "small is for outpainting and inpainting. Pick full when the result must line up with the reference, such as a pose skeleton." },
     ],
   },
   AUSBOSS_NODES_LoadVideo: {

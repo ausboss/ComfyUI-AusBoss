@@ -771,6 +771,9 @@
       },
       "reference_curve": {
         "name": "参考强度曲线"
+      },
+      "reference_size": {
+        "name": "参考尺寸"
       }
     },
     "outputs": {

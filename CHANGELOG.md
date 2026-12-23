@@ -23,6 +23,12 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **Mask by Name's help says how to get both lips.** Type "upper lip, lower
   lip": "lips" alone often finds only one.
 
+- **Krea 2 can follow a pose.** Krea 2 Encode has a new **Reference size**: pick
+  `full` for a pose skeleton, so the result lines up with it. `small` is the
+  default and works as before.
+- **Krea 2 Outpaint Model Patch works without a stitcher.** Leave it unwired and
+  the reference covers the whole canvas, which is what a pose LoRA needs.
+
 ## 2.34.0 - 2026-12-21
 
 - **New node: Cast Canvas, for pictures with several characters, each from

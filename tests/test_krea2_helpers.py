@@ -17,6 +17,7 @@ from nodes._krea2_helpers import (
     build_reference_image,
     extract_bbox_norm,
     fill_reference_holes,
+    full_reference_edge,
     placement_warning,
     reference_size,
     snap16,
@@ -61,6 +62,17 @@ class ReferenceSizeTests(unittest.TestCase):
     def test_zero_max_edge_means_snap_only(self):
         # 1000/16 is exactly 62.5, and round() breaks ties to even: 62 * 16.
         self.assertEqual(reference_size(1000, 500, 0), (992, 496))
+
+
+class FullReferenceEdgeTests(unittest.TestCase):
+    def test_a_picture_under_a_megapixel_keeps_its_size(self):
+        self.assertEqual(reference_size(960, 640, full_reference_edge(960, 640)), (960, 640))
+
+    def test_a_large_or_long_picture_comes_down_to_a_megapixel(self):
+        for width, height in ((4096, 4096), (832, 1248), (6000, 500)):
+            fitted = reference_size(width, height, full_reference_edge(width, height))
+            self.assertLessEqual(fitted[0] * fitted[1], 1.05 * 1024 * 1024)
+            self.assertGreater(fitted[0] * fitted[1], 0.9 * 1024 * 1024)
 
 
 class BuildReferenceImageTests(unittest.TestCase):
@@ -285,10 +297,14 @@ class Krea2NodeContractTests(unittest.TestCase):
         cls = NODE_CLASS_MAPPINGS[key]
         self.assertEqual(cls.CATEGORY, "🆎 AusBoss/Krea2")
         self.assertEqual(cls.RETURN_TYPES, ("MODEL",))
-        required = cls.INPUT_TYPES()["required"]
-        self.assertEqual(required["model"][0], "MODEL")
-        self.assertEqual(required["stitcher"][0], "AUSBOSS_STITCHER")
-        self.assertTrue(required["kv_cache"][1]["default"])
+        inputs = cls.INPUT_TYPES()
+        self.assertEqual(inputs["required"]["model"][0], "MODEL")
+        # A pose skeleton covers the whole canvas and has no stitcher.
+        # The order stays: saved links find an input by its slot.
+        self.assertEqual(list(inputs["required"]), ["model"])
+        self.assertEqual(list(inputs["optional"]), ["stitcher", "kv_cache", "placement"])
+        self.assertEqual(inputs["optional"]["stitcher"][0], "AUSBOSS_STITCHER")
+        self.assertTrue(inputs["optional"]["kv_cache"][1]["default"])
 
     def test_encode_contract(self):
         from nodes.node_krea2_encode import (
@@ -387,8 +403,30 @@ class Krea2NodeContractTests(unittest.TestCase):
         optional = list(NODE_CLASS_MAPPINGS["AUSBOSS_NODES_Krea2Encode"].INPUT_TYPES()["optional"])
         self.assertEqual(
             optional,
-            ["negative_prompt", "vae", "reference", "extra_image", "vlm_reference", "mask", "reference_curve"],
+            ["negative_prompt", "vae", "reference", "extra_image", "vlm_reference", "mask", "reference_curve",
+             "reference_size"],
         )
+
+    def test_the_reference_stays_small_unless_full_is_picked(self):
+        # An outpaint or inpaint saved before the choice existed keeps its size.
+        for kwargs in ({}, {"reference_size": "small"}):
+            seen = self.encode_with_stubs(reference=torch.rand(1, 1248, 832, 3), **kwargs)
+            self.assertEqual(tuple(seen["vae"][0].shape[1:3]), (384, 256))
+
+    def test_full_keeps_the_detail_a_pose_needs(self):
+        # At 384 px a skeleton's arms and legs land on too few tokens, and
+        # the result only roughly follows the pose.
+        seen = self.encode_with_stubs(
+            reference=torch.rand(1, 1248, 832, 3), extra_image=torch.rand(1, 640, 640, 3),
+            reference_size="full",
+        )
+        height, width = seen["vae"][0].shape[1:3]
+        self.assertGreater(width * height, 900_000)
+        self.assertLessEqual(width * height, 1.05 * 1024 * 1024)
+        self.assertAlmostEqual(width / height, 832 / 1248, delta=0.02)
+        self.assertEqual((height % 16, width % 16), (0, 0))
+        # Never enlarged.
+        self.assertEqual(tuple(seen["vae"][1].shape[1:3]), (640, 640))
 
 
 if __name__ == "__main__":

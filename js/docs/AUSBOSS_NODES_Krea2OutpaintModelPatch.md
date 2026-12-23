@@ -4,6 +4,9 @@ Tells Krea 2 **where** a reference image sits on the canvas. Use it when you
 extend a picture with Krea 2 (outpainting), so the model carries your picture
 on instead of painting something that only looks similar.
 
+It also makes a pose LoRA work: the reference is then a skeleton picture, and
+the person comes out in that pose. See "Following a pose" below.
+
 Place it **after** any LoRA loader and **before** the sampler.
 
 How it works: a reference normally reaches the model with no position, so
@@ -20,7 +23,8 @@ their saved values when the workflow is reloaded.
 - **model**: A Krea 2 model. Patch last, so a LoRA loaded afterwards does not
   replace the patched forward pass.
 - **stitcher**: From Load Image + Pad 🆎 or a Crop + Rotate + Pad 🆎 node.
-  It tells the patch where your picture sits on the canvas. With
+  It tells the patch where your picture sits on the canvas. Leave it
+  unwired to spread the reference over the whole canvas. With
   a stitcher from Crop For Inpaint 🆎, set **Reference** to `whole canvas`:
   on `source rect` the reference is pinned to where the crop sat in the
   full picture, not spread over the crop.
@@ -86,7 +90,25 @@ longer spans it. **Align** on the Crop + Rotate + Pad nodes and
 Load Image + Pad's **Multiple** never add a strip on a side you did not
 pad. The warning reports the spare pixels on each axis.
 
-Without either LoRA the patch still places the reference, but the bare
+## Following a pose
+
+A pose LoRA such as
+[Krea 2 pose](https://huggingface.co/thedeoxen/Krea-2-pose-controlnet) turns a
+skeleton picture into a person in that pose. Wire it like this:
+
+- The pose LoRA goes on the model, then this patch. **Stitcher** stays
+  unwired and **KV cache** stays on `once per run`.
+- Krea 2 Encode 🆎 gets the skeleton as its `reference`, with **VLM
+  reference** on and **Reference size** on `full`.
+- Give the skeleton picture the same shape as the result. The reference is
+  spread over the whole canvas, so another shape gets stretched.
+- Describe the person, the clothes and the place in the prompt. The skeleton
+  only carries the pose.
+
+**Reference size** matters most. On `small` the result only roughly follows
+the skeleton.
+
+Without a LoRA made for a reference the patch still places the reference, but the bare
 Turbo model treats it loosely and results are hit and miss.
 
 ## Notes and limitations
@@ -99,5 +121,5 @@ Turbo model treats it loosely and results are hit and miss.
   specifically. It imports those internals when you run it rather than at
   startup, so a break surfaces as an error on this node instead of the node
   disappearing from the menu.
-- Reference tokens cost attention. The reference is shrunk so its longest
-  side is 384 px before encoding for that reason — see Krea 2 Encode 🆎.
+- Reference tokens cost attention. That is why Krea 2 Encode 🆎 shrinks the
+  reference to 384 px on its long side unless **Reference size** is `full`.
