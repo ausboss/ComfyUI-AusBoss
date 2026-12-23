@@ -13,7 +13,7 @@ function workflowWith(widgetsValues, type = "AUSBOSS_NODES_LoadVideo") {
 
 test("a full positional widgets_values restores everything but the source", () => {
   const values = loadVideoRestoreValues(
-    workflowWith(["clip.mp4", 1.5, 4.25, 640, 0, 2, 10, true]),
+    workflowWith(["clip.mp4", 1.5, 4.25, 640, 0, 2, 10, true, 23.976]),
   );
   assert.deepEqual(values, {
     start_seconds: 1.5,
@@ -23,7 +23,15 @@ test("a full positional widgets_values restores everything but the source", () =
     every_nth: 2,
     max_frames: 10,
     single_frame: true,
+    force_rate: 23.976,
   });
+});
+
+test("a save from before the frame rate box restores the file's own rate", () => {
+  const values = loadVideoRestoreValues(
+    workflowWith(["clip.mp4", 0.5, 3, 0, 0, 1, 0, false]),
+  );
+  assert.equal(values.force_rate, 0);
 });
 
 test("a save from before the single_frame widget restores as a trim", () => {

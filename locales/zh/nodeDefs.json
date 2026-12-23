@@ -1026,6 +1026,9 @@
       },
       "single_frame": {
         "name": "单帧"
+      },
+      "force_rate": {
+        "name": "帧率"
       }
     },
     "outputs": {
@@ -1432,6 +1435,9 @@
       },
       "autosave": {
         "name": "自动保存"
+      },
+      "quality": {
+        "name": "质量"
       }
     },
     "outputs": {
@@ -1612,6 +1618,9 @@
       },
       "follow_changes": {
         "name": "跟随变化"
+      },
+      "empty_mask": {
+        "name": "空遮罩时"
       }
     },
     "outputs": {

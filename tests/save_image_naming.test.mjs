@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {
-  namingMode, previewFolder, previewName, stripImageExtension, tagsEnabled,
-} from "../js/shared/save_image_naming.mjs";
+import { namingMode, previewFolder, previewName, stripImageExtension, tagsEnabled, FORMAT_EXTENSIONS, FORMAT_LABELS, FORMAT_NOTES, usesQuality } from "../js/shared/save_image_naming.mjs";
 
 const now = new Date(2026, 8, 3, 14, 5, 9);
 
@@ -42,4 +40,10 @@ test("tags only decorate a local name; extensions strip like the backend", () =>
   assert.equal(tagsEnabled({ exact_name: "", filenameLinked: true }), false);
   assert.equal(stripImageExtension("photo.JPG"), "photo");
   assert.equal(stripImageExtension("photo.v2"), "photo.v2");
+});
+
+test("only the lossy formats use Quality, and every format has a name and a note", () => {
+  assert.deepEqual(Object.keys(FORMAT_LABELS).filter(usesQuality), ["webp lossy", "avif lossy"]);
+  assert.deepEqual(Object.keys(FORMAT_NOTES), Object.keys(FORMAT_LABELS));
+  assert.deepEqual(Object.keys(FORMAT_EXTENSIONS), Object.keys(FORMAT_LABELS));
 });

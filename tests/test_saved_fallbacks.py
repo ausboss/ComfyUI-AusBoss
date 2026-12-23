@@ -5,7 +5,9 @@ that card's or panel's empty value (tests/saved_widget_values.test.mjs), and
 the node puts a fallback there instead: its card's resetUnknown, or
 RESET_UNKNOWN beside NODE_CLASS in its own js/<name>/index.js. The fallback
 must be what a new node shows and what an API prompt without the input runs
-with, or the same workflow gives two results. Needs ComfyUI's Python:
+with, or the same workflow gives two results. The one exception is an input
+in the card's keepOld: a new node starts on something better, while saved
+workflows and API prompts without the input keep the old behaviour. Needs ComfyUI's Python:
 
     AUSBOSS_COMFY_ROOT=<ComfyUI> python tests/test_saved_fallbacks.py
 """
@@ -47,6 +49,18 @@ def saved_fallbacks() -> dict[str, dict]:
     return found
 
 
+def kept_old() -> set[tuple[str, str]]:
+    """{(node id, input)} of every input in a card's keepOld."""
+    source = (JS / "widget_cards" / "index.js").read_text(encoding="utf-8")
+    found, node_id = set(), None
+    for match in re.finditer(r"\n  (AUSBOSS_NODES_\w+): \{|\bkeepOld: (\{[^}]*\})", source):
+        if match.group(1):
+            node_id = match.group(1)
+        else:
+            found |= {(node_id, name) for name in literal(match.group(2))}
+    return found
+
+
 def input_default(cls, name):
     inputs = cls.INPUT_TYPES()
     spec = inputs.get("optional", {}).get(name) or inputs.get("required", {}).get(name)
@@ -82,7 +96,7 @@ class SavedFallbackTests(unittest.TestCase):
         cls.fallbacks = saved_fallbacks()
 
     def test_the_known_fallbacks_are_read(self):
-        self.assertEqual(self.fallbacks["AUSBOSS_NODES_StitchInpaint"], {"seam": "classic", "paste_onto": "crop", "follow_changes": False, "seamless_edges": False})
+        self.assertEqual(self.fallbacks["AUSBOSS_NODES_StitchInpaint"], {"seam": "classic", "paste_onto": "crop", "follow_changes": False, "seamless_edges": False, "empty_mask": "keep picture"})
         self.assertEqual(self.fallbacks["AUSBOSS_NODES_CropForInpaint"], {"keep_inside": True})
         self.assertEqual(self.fallbacks["AUSBOSS_NODES_RefineMask"], {"preview": True, "max_hole_size": 0, "detail_range": 12, "fix_threshold": 0.01,
                                                                           "remove_specks": 0, "close_gaps": 0, "grow_frames": 0, "smooth_frames": 0})
@@ -91,11 +105,14 @@ class SavedFallbackTests(unittest.TestCase):
         self.assertEqual(self.fallbacks["AUSBOSS_NODES_LoraLoader"], {"on_missing": "error"})
 
     def test_each_fallback_is_the_new_node_default_and_the_api_default(self):
+        kept = kept_old()
+        self.assertEqual(kept, {("AUSBOSS_NODES_StitchInpaint", "empty_mask")})
         for node_id, fallbacks in self.fallbacks.items():
             cls = self.pack.NODE_CLASS_MAPPINGS[node_id]
             for name, fallback in fallbacks.items():
                 with self.subTest(node=node_id, input=name):
-                    self.assertEqual(fallback, input_default(cls, name), "a new node's default")
+                    if (node_id, name) not in kept:
+                        self.assertEqual(fallback, input_default(cls, name), "a new node's default")
                     parameter = run_parameter(cls, name)
                     self.assertIsNotNone(parameter, f"{cls.FUNCTION}() does not take {name}")
                     self.assertEqual(

@@ -20,7 +20,8 @@ class AusBossLoadVideo:
         "Loads a video as a BHWC frame batch plus its audio, trimmed to an "
         "optional window set with Start, Duration and Ends at under the player, with frame count, "
         "fps, size, and duration outputs ready for downstream wiring, plus a lazy "
-        "core VIDEO output for nodes that consume whole videos. every_nth thins "
+        "core VIDEO output for nodes that consume whole videos. force_rate loads any "
+        "video at the frame rate you type, at real speed. every_nth thins "
         "the batch and max_frames caps it, so long clips load without filling "
         "memory. single_frame flips the loader into a frame picker that "
         "returns just the frame at the start time as a one-image batch."
@@ -129,7 +130,24 @@ class AusBossLoadVideo:
                             "one-image batch. The timing card "
                             "becomes a frame picker (the FRAME button "
                             "toggles this), and end_seconds, every_nth, "
-                            "and max_frames are ignored."
+                            "max_frames, and force_rate are ignored."
+                        ),
+                    },
+                ),
+                "force_rate": (
+                    "FLOAT",
+                    {
+                        "default": 0.0,
+                        "min": 0.0,
+                        "max": 1000.0,
+                        "step": 0.001,
+                        # Three places, so 23.976 stays 23.976.
+                        "round": 0.001,
+                        "tooltip": (
+                            "Load the video at this many frames per second, "
+                            "whatever rate the file has. It still plays at real "
+                            "speed: frames are dropped or repeated. 0 keeps the "
+                            "file's own rate."
                         ),
                     },
                 ),
@@ -142,8 +160,8 @@ class AusBossLoadVideo:
         "Trimmed BHWC frame batch.",
         "Audio for the same trim window; silent when the video has no audio track.",
         "Number of frames returned.",
-        "Frames per second of the returned batch: the source rate divided "
-        "by every_nth.",
+        "Frames per second of the returned batch: force_rate, or the source "
+        "rate, divided by every_nth.",
         "Frame width after any custom sizing.",
         "Frame height after any custom sizing.",
         "Duration in seconds of the returned frames.",
@@ -163,6 +181,7 @@ class AusBossLoadVideo:
         every_nth=1,
         max_frames=0,
         single_frame=False,
+        force_rate=0.0,
     ):
         path = resolve_input_path(video)
         # Single-frame mode collapses the trim to a one-frame cap; the rest
@@ -182,6 +201,7 @@ class AusBossLoadVideo:
             int(custom_height),
             nth,
             cap,
+            0.0 if single_frame else float(force_rate or 0.0),
         )
         # Thinned frames report a divided fps so real time survives the trip
         # through Save Video and interpolators.
@@ -194,7 +214,7 @@ class AusBossLoadVideo:
         audio = lazy_audio_range(path, float(start_seconds), float(start_seconds) + duration)
         # Lazy core VIDEO for the same window; None on cores without the API.
         # Building it probes the container for a duration, so it goes off the
-        # loop as well. every_nth does not apply to it — the VIDEO wire
+        # loop as well. force_rate and every_nth do not apply to it — the VIDEO wire
         # carries the source as-is — but a max_frames cap shortens it.
         core_end = float(end)
         if cap > 0 and duration > 0.0:

@@ -259,7 +259,8 @@ this node runs on an empty mask. Click a thing on the node's picture, or
 draw on it, then run again.
 
 Set **If nothing** to **empty mask** to let the run go on with a mask of
-nothing instead.
+nothing instead. If the picture should then come back untouched, set
+**Empty mask** on Stitch Inpaint 🆎 to **keep**.
 
 ## Which picture the picks belong to
 

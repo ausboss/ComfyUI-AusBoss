@@ -4,8 +4,12 @@
 // so the preview and the file agree. No DOM, no app import: tests run it
 // under node:test.
 
-export const FORMAT_EXTENSIONS = { png: "png", "webp lossless": "webp", "jxl lossless": "jxl" };
-export const FORMAT_LABELS = { png: "PNG", "webp lossless": "WebP", "jxl lossless": "JXL" };
+export const FORMAT_EXTENSIONS = { png: "png", "webp lossless": "webp", "jxl lossless": "jxl", "webp lossy": "webp", "avif lossy": "avif" };
+export const FORMAT_LABELS = { png: "PNG", "webp lossless": "WebP", "jxl lossless": "JXL", "webp lossy": "WebP", "avif lossy": "AVIF" };
+// The small line under each name: does it keep every pixel, or save space?
+export const FORMAT_NOTES = { png: "lossless", "webp lossless": "lossless", "jxl lossless": "lossless", "webp lossy": "smaller", "avif lossy": "smaller" };
+const LOSSY_FORMATS = new Set(["webp lossy", "avif lossy"]);
+export const usesQuality = (format) => LOSSY_FORMATS.has(format);
 
 export const TAGS = [
   { key: "name_counter", label: "Counter", token: "#####",

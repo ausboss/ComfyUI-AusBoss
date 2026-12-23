@@ -1058,7 +1058,8 @@
     "optional": [
       "every_nth",
       "max_frames",
-      "single_frame"
+      "single_frame",
+      "force_rate"
     ],
     "outputs": [
       [
@@ -1427,7 +1428,8 @@
       "step_preview",
       "autosave",
       "civitai_info",
-      "prompt_number"
+      "prompt_number",
+      "quality"
     ],
     "outputs": [
       [
@@ -1556,7 +1558,8 @@
       "seam",
       "paste_onto",
       "follow_changes",
-      "seamless_edges"
+      "seamless_edges",
+      "empty_mask"
     ],
     "outputs": [
       [

@@ -73,8 +73,9 @@ export function inputNumber(node, name, fallback) {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
-export function clipOutputRate(node, sourceFps, everyNth = 1) {
-  const forced = inputNumber(node, "force_rate", 0);
+// `forceRate`: the rate typed on the node, for a node that has the box.
+export function clipOutputRate(node, sourceFps, everyNth = 1, forceRate = 0) {
+  const forced = inputNumber(node, "force_rate", Number(forceRate) || 0);
   const nth = inputNumber(node, "every_nth", everyNth);
   if (forced === null || nth === null || forced < 0 || forced > 1000 || nth < 1) return null;
   const rate = forced || Number(sourceFps);

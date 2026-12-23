@@ -158,6 +158,10 @@ def lab_to_rgb(lab: torch.Tensor) -> torch.Tensor:
 # the pixels an edit left alone (see _kept_matched).
 COLOR_MATCH_METHODS = ("lab", "rgb", "mkl", "histogram", "kept")
 
+# Frames matched at a time. LAB keeps several copies of what it works on, so a
+# long clip matched in one go needed many times its own size in memory.
+_MATCH_CHUNK = 8
+
 
 def _weighted_lab_stats(
     lab: torch.Tensor, weights: torch.Tensor | None
@@ -383,6 +387,44 @@ def _kept_matched(
     return torch.stack(frames, dim=0)
 
 
+def _match_frames(
+    image: torch.Tensor,
+    reference: torch.Tensor,
+    strength: float,
+    mask: torch.Tensor | None,
+    method: str,
+) -> torch.Tensor:
+    """Match a few frames; ``match_colors`` has checked the inputs."""
+    rgb = image[..., :3]
+    ref_rgb = reference[..., :3]
+    if rgb.shape[-1] == 1:
+        rgb = rgb.expand(-1, -1, -1, 3)
+    if ref_rgb.shape[-1] == 1:
+        ref_rgb = ref_rgb.expand(-1, -1, -1, 3)
+    if method == "mkl":
+        matched = _mkl_matched(rgb, ref_rgb, mask)
+    elif method == "histogram":
+        matched = _histogram_matched(rgb, ref_rgb, mask)
+    elif method == "kept":
+        matched = _kept_matched(rgb, ref_rgb, mask)
+    else:
+        matched = _stats_matched(rgb, ref_rgb, mask, in_lab=method == "lab")
+
+    if mask is None:
+        blend = torch.full(
+            (image.shape[0], 1, 1, 1), strength, dtype=image.dtype, device=image.device
+        ).expand(image.shape[0], image.shape[1], image.shape[2], 1)
+    else:
+        blend = (mask * strength).unsqueeze(-1)
+    mixed = rgb + blend * (matched - rgb)
+    # The where-guard pins zero-blend pixels bit-exactly, whatever the
+    # LAB round trip produced there.
+    mixed = torch.where(blend > 0, mixed, rgb)
+    if image.shape[3] > 3:
+        mixed = torch.cat([mixed, image[..., 3:]], dim=-1)
+    return mixed
+
+
 def match_colors(
     image: torch.Tensor,
     reference: torch.Tensor,
@@ -440,40 +482,32 @@ def match_colors(
                 f"Mask batch {mask.shape[0]} cannot broadcast across "
                 f"image batch {image.shape[0]}."
             )
-        mask = mask.float().clamp(0.0, 1.0)
-        if invert_mask:
-            mask = 1.0 - mask
-        if mask.shape[0] == 1 and image.shape[0] > 1:
-            mask = mask.expand(image.shape[0], -1, -1)
 
-    rgb = image[..., :3]
-    ref_rgb = reference[..., :3]
-    if rgb.shape[-1] == 1:
-        rgb = rgb.expand(-1, -1, -1, 3)
-    if ref_rgb.shape[-1] == 1:
-        ref_rgb = ref_rgb.expand(-1, -1, -1, 3)
-    if method == "mkl":
-        matched = _mkl_matched(rgb, ref_rgb, mask)
-    elif method == "histogram":
-        matched = _histogram_matched(rgb, ref_rgb, mask)
-    elif method == "kept":
-        matched = _kept_matched(rgb, ref_rgb, mask)
-    else:
-        matched = _stats_matched(rgb, ref_rgb, mask, in_lab=method == "lab")
-
-    if mask is None:
-        blend = torch.full(
-            (image.shape[0], 1, 1, 1), strength, dtype=image.dtype, device=image.device
-        ).expand(image.shape[0], image.shape[1], image.shape[2], 1)
-    else:
-        blend = (mask * strength).unsqueeze(-1)
-    mixed = rgb + blend * (matched - rgb)
-    # The where-guard pins zero-blend pixels bit-exactly, whatever the
-    # LAB round trip produced there.
-    mixed = torch.where(blend > 0, mixed, rgb)
-    if image.shape[3] > 3:
-        mixed = torch.cat([mixed, image[..., 3:]], dim=-1)
-    return mixed
+    # Every method works frame by frame, so a few frames at a time give the
+    # same picture as the whole clip at once.
+    frames = image.shape[0]
+    channels = max(3, image.shape[3])
+    result = torch.empty(
+        (frames, image.shape[1], image.shape[2], channels),
+        dtype=image.dtype,
+        device=image.device,
+    )
+    for start in range(0, frames, _MATCH_CHUNK):
+        part = slice(start, min(start + _MATCH_CHUNK, frames))
+        part_mask = None
+        if mask is not None:
+            part_mask = (mask if mask.shape[0] == 1 else mask[part]).float().clamp(0.0, 1.0)
+            if invert_mask:
+                part_mask = 1.0 - part_mask
+            part_mask = part_mask.expand(part.stop - part.start, -1, -1)
+        result[part] = _match_frames(
+            image[part],
+            reference if reference.shape[0] == 1 else reference[part],
+            strength,
+            part_mask,
+            method,
+        )
+    return result
 
 
 __all__ = [

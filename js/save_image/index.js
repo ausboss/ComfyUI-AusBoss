@@ -16,10 +16,11 @@ import { keepKeyInField } from "../shared/canvas_passthrough.mjs";
 import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyAusbossChange } from "../shared/index.mjs";
 import { installNameTokens, previewName as previewTokens } from "../shared/name_tokens.mjs";
 import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs";
+import { makeScrubInput } from "../shared/scrub_input.mjs";
 import { ensureCardCss } from "../shared/widget_card.mjs";
 import { holdNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs";
 import {
-  FORMAT_LABELS, TAGS, namingMode, previewFolder, previewName, tagsEnabled,
+  FORMAT_LABELS, FORMAT_NOTES, TAGS, namingMode, previewFolder, previewName, tagsEnabled, usesQuality,
 } from "../shared/save_image_naming.mjs";
 
 const NODE_CLASS = "AUSBOSS_NODES_SaveImage";
@@ -33,7 +34,7 @@ const CARD_HEIGHT = 288;
 const WRAPPER_INSET = 16;
 const HIDDEN = [
   "filename_prefix", "format", "save_metadata", "exact_name", "on_existing",
-  "output_dir", "caption", "name_counter", "name_date", "name_time", "name_size", "name_batch", "autosave", "civitai_info",
+  "output_dir", "caption", "name_counter", "name_date", "name_time", "name_size", "name_batch", "autosave", "civitai_info", "quality",
 ];
 const FONT = `-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif`;
 const MONO = `ui-monospace,SFMono-Regular,Menlo,Consolas,monospace`;
@@ -47,8 +48,12 @@ function ensureCss() {
 .ausboss-save{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;gap:6px;padding:8px 9px;overflow:hidden;border:1px solid rgba(0,180,170,.22);border-radius:8px;background:rgba(0,0,0,.28);font:12px/1.3 ${FONT};color:#c8dddd;pointer-events:none}
 .ausboss-save-cap{height:14px;flex:none;color:#5f7674;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;user-select:none}
 .ausboss-save-row{display:flex;align-items:center;gap:6px;flex:none;height:26px;pointer-events:auto}
-.ausboss-save .ausboss-card-seg.ausboss-save-format{height:36px;flex:none;pointer-events:auto}
-.ausboss-save .ausboss-save-format button{font-size:12px}
+.ausboss-save .ausboss-card-seg.ausboss-save-format{height:36px;flex:1 1 0;width:auto;min-width:0;pointer-events:auto}
+.ausboss-save-formats{height:36px}
+.ausboss-save .ausboss-save-format button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:0 2px;font-size:12px;line-height:1.1}
+.ausboss-save-format-note{font-size:9px;font-weight:400;opacity:.75}
+.ausboss-save-quality{flex:none;width:74px;display:flex;flex-direction:column;gap:2px;color:#8ba3a1;font-size:9.5px;line-height:1;text-align:center;user-select:none}
+.ausboss-save-quality[hidden]{display:none}
 .ausboss-save-row.linked .ausboss-card-text{color:#8ba3a1;font-family:${MONO}}
 .ausboss-save-tag{flex:none;color:${BRAND};font-size:11px;padding:0 4px;user-select:none}
 .ausboss-save-preview{flex:none;padding:6px 9px;border:1px solid #2a3437;border-radius:6px;background:#0b0f10;font-family:${MONO};overflow:hidden;pointer-events:auto}
@@ -257,22 +262,35 @@ function buildCard(node) {
   }
   root.append(chips);
 
-  // Format: the pill alone, tall enough to read as the one big choice on
-  // the card - the three names say what it is.
+  // Format: tall enough to read as the one big choice on the card. Under
+  // each name, whether it keeps every pixel or makes a small file; a small
+  // one brings its Quality box into the same row.
   const seg = el("div", "ausboss-card-seg ausboss-save-format");
   const formatButtons = new Map();
   const formatTitles = {
     png: "Lossless and most compatible. Preserves alpha and can embed the workflow for drag-back into ComfyUI.",
     "webp lossless": "Lossless and usually smaller than PNG. Preserves alpha; the workflow rides in EXIF.",
     "jxl lossless": "Lossless and compact. Needs pillow-jxl-plugin in ComfyUI's python; browser and node preview support is limited.",
+    "webp lossy": "A much smaller file that looks the same at a high Quality. Preserves alpha; opens almost everywhere.",
+    "avif lossy": "The smallest file at the same look, best for big photos. Preserves alpha; opens in current browsers. Needs Pillow 11.3 or newer.",
   };
   for (const [key, label] of Object.entries(FORMAT_LABELS)) {
-    const button = el("button", "", label);
+    const button = el("button");
+    button.append(el("span", "", label), el("span", "ausboss-save-format-note", FORMAT_NOTES[key]));
     button.type = "button"; button.title = formatTitles[key] ?? key;
     button.addEventListener("click", () => { if (setValue(node, "format", key)) { state.savedPath = null; notifyAusbossChange(); } state.refresh(); });
     seg.append(button); formatButtons.set(key, button);
   }
-  root.append(seg);
+  const formatRow = el("div", "ausboss-save-row ausboss-save-formats");
+  const qualityBox = el("div", "ausboss-save-quality");
+  const quality = makeScrubInput({
+    value: value(node, "quality", 90), min: 1, max: 100, step: 1, decimals: 0,
+    title: "Higher looks better and makes a bigger file. 90 is hard to tell from the original.",
+    onChange: (next) => setValue(node, "quality", next), onSettle: notifyAusbossChange,
+  });
+  qualityBox.append(el("span", "", "Quality"), quality.root);
+  formatRow.append(seg, qualityBox);
+  root.append(formatRow);
 
   // Embed: what goes in the file, in one pill. Off is a clean picture; On
   // stores the prompt and workflow for drag-back; Civitai stores them too and
@@ -360,6 +378,8 @@ function buildCard(node) {
     chips.classList.toggle("off", !tagsEnabled(values));
     for (const [key, chip] of chipButtons) chip.classList.toggle("on", Boolean(values[key]));
     for (const [key, button] of formatButtons) button.classList.toggle("on", values.format === key);
+    qualityBox.hidden = !usesQuality(values.format);
+    if (Number.isFinite(values.quality)) quality.set(values.quality);
     const embed = !values.save_metadata ? "off" : values.civitai_info ? "civitai" : "on";
     for (const [key, button] of embedButtons) {
       button.classList.toggle("on", key === embed);

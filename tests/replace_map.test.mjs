@@ -105,7 +105,7 @@ test("Load Video: without fps the trim stays default and is flagged", () => {
   assert.match(flags[0], /skip_first_frames=30/);
 });
 
-test("Load Video: force_rate and force_size are dropped loudly, sizes carry", () => {
+test("Load Video: force_size is dropped loudly, the rate and sizes carry", () => {
   const entry = entryFor("VHS_LoadVideo");
   const { widgets, flags } = translateWidgets(entry, {
     force_rate: 8,
@@ -115,9 +115,15 @@ test("Load Video: force_rate and force_size are dropped loudly, sizes carry", ()
   });
   assert.equal(widgets.custom_width, 640);
   assert.equal(widgets.custom_height, 360);
-  assert.equal(flags.length, 2);
-  assert.match(flags[0], /force_rate/);
-  assert.match(flags[1], /force_size/);
+  assert.equal(widgets.force_rate, 8);
+  assert.equal(flags.length, 1);
+  assert.match(flags[0], /force_size/);
+});
+
+test("Load Video: skipped frames are counted at the forced rate", () => {
+  const { widgets, flags } = translateWidgets(entryFor("VHS_LoadVideo"), { skip_first_frames: 24, force_rate: 16 }, { fps: 60 });
+  assert.equal(widgets.start_seconds, 1.5);
+  assert.deepEqual(flags, []);
 });
 
 test("Load Video: zero/default trim values produce no widgets and no flags", () => {

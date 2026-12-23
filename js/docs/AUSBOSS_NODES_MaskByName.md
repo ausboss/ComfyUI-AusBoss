@@ -30,7 +30,8 @@ Try another name, or open **More** and lower **Sureness**. A small thing,
 such as lips or a strap, often needs 0.6.
 
 Set **If nothing** to **empty mask** to let the run go on with a mask of
-nothing instead.
+nothing instead. If the picture should then come back untouched, set
+**Empty mask** on Stitch Inpaint 🆎 to **keep**.
 
 ## The card
 

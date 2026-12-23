@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from ._execution_helpers import ignore_extra_inputs
 from ._inpaint_crop_helpers import (
+    EMPTY_MASK_KEEP,
+    EMPTY_MASK_MODES,
+    EMPTY_MASK_PASTE,
     PASTE_ONTO_CROP,
     PASTE_ONTO_MODES,
     PASTE_ONTO_ORIGINAL,
@@ -15,6 +18,8 @@ from ._inpaint_crop_helpers import (
     build_crop,
     paste_on_original,
     stitch_blend_mask,
+    paste_everything,
+    pastes_nothing,
 )
 from ._follow_changes_helpers import follow_changes as _follow_changes
 from ._unpainted_helpers import unpainted_notice, unpainted_share
@@ -44,7 +49,8 @@ class AusBossCropForInpaint:
         "friendly area, and the extend inputs grow the frame itself for "
         "outpainting. By default the sampling mask stays hard-edged; "
         "feathering lives in a separate blend mask used only while pasting. "
-        "An empty mask selects the full image and stitches back unchanged."
+        "An empty mask sends the full image; Empty mask on Stitch Inpaint "
+        "says whether the edit is then pasted back."
     )
     SEARCH_ALIASES = [
         "inpaint crop",
@@ -391,7 +397,8 @@ class AusBossStitchInpaint:
         "Turn on Follow changes when the model draws past the box (a boot or "
         "a plate rim cut off at its edge): the paste then grows to every "
         "change that touches the box, after lining the model's crop up with "
-        "your picture."
+        "your picture. When nothing was masked, Empty mask picks between "
+        "pasting the whole edit and keeping your picture."
     )
     SEARCH_ALIASES = [
         "stitch inpaint",
@@ -502,6 +509,21 @@ class AusBossStitchInpaint:
                         ),
                     },
                 ),
+                # A node put on the graph starts on paste all. stitch() keeps
+                # the picture for an API prompt that leaves this out, and the
+                # card does for a saved workflow, so neither changes.
+                "empty_mask": (
+                    list(EMPTY_MASK_MODES),
+                    {
+                        "default": EMPTY_MASK_PASTE,
+                        "tooltip": (
+                            "What to do when nothing was masked. paste all "
+                            "gives you the whole edit. keep picture gives your "
+                            "picture back untouched, for a mask that sometimes "
+                            "finds nothing."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -522,12 +544,26 @@ class AusBossStitchInpaint:
 
     def stitch(
         self, stitcher, inpainted, fix_edge_halo=False, color_match=0.0, seam=SEAM_CLASSIC, paste_onto=PASTE_ONTO_CROP,
-        follow_changes=False, seamless_edges=False,
+        follow_changes=False, seamless_edges=False, empty_mask=EMPTY_MASK_KEEP,
     ):
         if seam in _UNSET_SEAM:
             seam = SEAM_CLASSIC
         if seam not in SEAM_MODES:
             raise ValueError(f"Stitch Inpaint: seam must be 'classic' or 'blend in', not {seam!r}.")
+        if empty_mask not in EMPTY_MASK_MODES:
+            raise ValueError(f"Stitch Inpaint: empty_mask must be 'paste all' or 'keep picture', not {empty_mask!r}.")
+        if pastes_nothing(stitcher):
+            if empty_mask == EMPTY_MASK_PASTE:
+                # The whole edit goes in as it came back: there is no seam to
+                # soften, and no kept part to match a tone to.
+                stitcher = paste_everything(stitcher)
+                seam, color_match = SEAM_CLASSIC, 0.0
+                fix_edge_halo = follow_changes = seamless_edges = False
+            else:
+                print(
+                    "[AusBoss] Stitch Inpaint: the mask is empty, so nothing was pasted. "
+                    "Set Empty mask to paste all to get the whole edit."
+                )
         if follow_changes is True and seam == SEAM_CLASSIC and isinstance(stitcher, dict) \
                 and "canvas" in stitcher and stitcher.get("source_bbox") is None:
             # An inpaint crop only: an outpaint's new area has no picture

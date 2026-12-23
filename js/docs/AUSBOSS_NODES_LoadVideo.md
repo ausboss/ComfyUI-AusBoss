@@ -35,7 +35,7 @@ Dropping a video file onto this node makes it the node's source: the file is
 copied into ComfyUI's input folder (re-dropping identical content reuses the
 existing copy) and selected, while the rest of your canvas stays put. If the
 file is an mp4 or mov saved by Save Video 🆎, the workflow embedded in it is read too, and the
-trim, `every_nth`, `max_frames`, sizing and FRAME values its Load Video node
+trim, `force_rate`, `every_nth`, `max_frames`, sizing and FRAME values its Load Video node
 stored are restored onto this one — the clip reopens the way it was loaded
 before. The same file dropped on empty canvas keeps its old meaning: the
 embedded workflow replaces the whole graph.
@@ -51,13 +51,18 @@ embedded workflow replaces the whole graph.
   quick.
 - **Ends at**: Where the clip stops. Typing it sets the Duration. A
   workflow saved with an end time (`end_seconds`) keeps it and runs the same.
+- **Frame rate** (`force_rate`): Load the clip at this many frames per
+  second, whatever rate the file has. It still plays at real speed: frames
+  are dropped or repeated to fit. Use it when a model wants one rate, such as
+  16 or 24. Empty (`0`) keeps the file's own rate.
 - **Every nth** (`every_nth`): Keep one frame in this many; `2` halves the
   frame count. The `fps` output divides to match, so the clip still plays at
   real speed downstream.
 - **LOOP**: Repeat the clip during preview. It starts on and is saved with
   the workflow.
 - **FRAME** (`single_frame`): Load only the frame at the marker as a
-  one-image batch; the Duration and Every nth are ignored while it is on.
+  one-image batch; the Duration, Frame rate and Every nth are ignored while
+  it is on.
 - **↻**: Reload the source preview.
 - **Width** / **Height** (`custom_width` / `custom_height`): `0` keeps the
   source size. Set one side only and the other follows the aspect ratio,
@@ -68,11 +73,11 @@ embedded workflow replaces the whole graph.
 - **frames**: Trimmed BHWC frame batch.
 - **audio**: The same trim window; a silent track when the file has no audio.
 - **frame_count / fps / width / height / duration**: Ready-made wiring for
-  video combine nodes and info displays. `fps` is the source rate divided by
-  `every_nth`; `duration` covers the returned frames, not the whole file.
+  video combine nodes and info displays. `fps` is the Frame rate you set, or
+  the source rate, divided by `every_nth`; `duration` covers the returned frames, not the whole file.
 - **video**: A lazy core `VIDEO` handle for the same source trim at its native
   size. Connect it directly to core video-aware nodes without materializing a
-  second frame batch. `every_nth` does not apply to it — the `VIDEO` wire
+  second frame batch. `force_rate` and `every_nth` do not apply to it — the `VIDEO` wire
   carries the source as-is — though a `max_frames` cap shortens its window
   to match the kept frames. Older ComfyUI cores without the `VIDEO` API return no
   handle; the original seven outputs remain unchanged.

@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { savedWorkflowPolicy } from "../js/shared/resolution_math.mjs";
-import { resetUnknownValues } from "../js/shared/widget_card_math.mjs";
+import { keepOldValues, resetUnknownValues } from "../js/shared/widget_card_math.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const JS_ROOT = join(ROOT, "js");
@@ -163,7 +163,7 @@ const APPENDED_SINCE = {
   AUSBOSS_NODES_Resolution: { workflow_sizes: "workflow-policy" },
   // Added in 2.4.0; 2.0.0 - 2.3.0 saves hold the card's value there.
   AUSBOSS_NODES_CropForInpaint: { keep_inside: "toggle" },
-  AUSBOSS_NODES_StitchInpaint: { seam: "combo", paste_onto: "combo", follow_changes: "toggle", seamless_edges: "toggle" },
+  AUSBOSS_NODES_StitchInpaint: { seam: "combo", paste_onto: "combo", follow_changes: "toggle", seamless_edges: "toggle", empty_mask: "combo" },
   // Added in 2.0.0; 1.x saves hold the preview panel's value there (Select
   // Frame's from 1.2.0), or the LoRA panel's. Mask Refine's max_hole_size
   // came after 2.4.0; 2.x saves hold the card's value there.
@@ -275,6 +275,22 @@ test("an added widget input opens an older save with its fallback, not the old s
       assert.deepEqual(resetUnknownValues([saved], { [name]: fallback }), []);
     }
   }
+});
+
+test("a workflow saved before Empty mask existed keeps its picture; a new save is left alone", () => {
+  const widgets = () => [
+    { name: "color_match", value: 0 },
+    { name: "ausboss_card", value: "", serialize: false },
+    { name: "empty_mask", type: "combo", value: "paste all" },
+  ];
+  const old = { empty_mask: "keep picture" };
+  const opened = (saved) => { const list = widgets(); keepOldValues(list, saved, old); return list[2].value; };
+  assert.equal(opened({ widgets_values: [0] }), "keep picture");
+  assert.equal(opened({ widgets_values: [0, ""], widgets_values_named: { color_match: 0, ausboss_card: "" } }), "keep picture");
+  assert.equal(opened({ widgets_values: { color_match: 0 } }), "keep picture");
+  assert.equal(opened({ widgets_values: [0, "paste all"] }), "paste all");
+  assert.equal(opened({ widgets_values: [0, "paste all"], widgets_values_named: { color_match: 0, empty_mask: "paste all" } }), "paste all");
+  assert.equal(opened({}), "paste all");
 });
 
 test("a node without a card applies its own RESET_UNKNOWN when a workflow opens", () => {

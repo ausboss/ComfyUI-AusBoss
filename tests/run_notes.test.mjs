@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 
 import { CROP_NOTE, SEARCH_NOTE, cropFromExecuted, cropHint, keepRunNote, wiredSearchText } from "../js/shared/run_notes.mjs";
 import { translateText } from "../js/shared/i18n.mjs";
+import * as zh from "../js/shared/i18n_zh.mjs";
 
 const wired = (link = 7) => ({ inputs: [{ name: "name", widget: { name: "name" }, link }] });
 const untouched = { target_width: 0, target_height: 0, target_megapixels: 0 };
@@ -46,9 +47,9 @@ test("a message without a crop, or with a broken one, says nothing", () => {
 });
 
 test("both notes have a Chinese text", () => {
-  assert.notEqual(translateText("from the wire"), "from the wire");
-  assert.match(translateText("192 × 160, raise Target"), /192 × 160/);
-  assert.notEqual(translateText("192 × 160, raise Target"), "192 × 160, raise Target");
+  assert.notEqual(translateText("from the wire", zh), "from the wire");
+  assert.match(translateText("192 × 160, raise Target", zh), /192 × 160/);
+  assert.notEqual(translateText("192 × 160, raise Target", zh), "192 × 160, raise Target");
 });
 
 test("the two cards use them", () => {

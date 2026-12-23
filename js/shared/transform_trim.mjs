@@ -191,6 +191,9 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
     return number(name, get(name, 0)) ?? get(name, 0);
   };
   const countAtRunTime = () => COUNT_INPUTS.some((name) => driven(name) && number(name, null) == null);
+  // A set frame rate, wired or typed: source frames and clip frames no longer
+  // count one for one.
+  const resampled = () => driven("force_rate") || Number(get("force_rate", 0)) > 0;
   const outFps = () => (outputRate ? outputRate() : info().fps / everyNth());
   // min_seconds / max_seconds: the clip's length stays inside them. A
   // connected limit only the run knows counts as none here.
@@ -217,7 +220,7 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
       wired,
       wiredFrames: wired ? number(wired, null) : null,
       outputFps: outputRate ? outputRate() : info().fps,
-      resampled: driven("force_rate"),
+      resampled: resampled(),
     };
     // The window the run uses under the limits (the backend's
     // limit_clip_length), so the rail shows what will come out. An exact
@@ -252,7 +255,7 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
   // (the 2.25 face stopped a 240-frame Length at IN 7 on a 247-frame clip).
   const latestIn = (current) => {
     const clip = info();
-    if (driven("force_rate")) {
+    if (resampled()) {
       if (current.latestStart == null) return clip.count - 1;
       return current.latestStart > 0 ? current.latestStart : clip.count - 1;
     }
@@ -357,7 +360,7 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
       const target = Math.max(current.first, clampFrame(frame, clip));
       stopNote = "";
       let frames = framesThrough(current.first, target, nth, snapRule());
-      if (driven("force_rate") && outFps() > 0) {
+      if (resampled() && outFps() > 0) {
         // Output frames at the linked rate from IN to the handle's boundary.
         frames = snapToValid(Math.max(1, Math.round(((target + 1) / clip.fps - planValues().start) * outFps())), snapRule());
         const room = roomFrames();
@@ -372,7 +375,7 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
         set("end_seconds", 0);
         parked = plan()?.last ?? Math.min(clip.count - 1, lastFrameFor(current.first, frames, nth));
       } else {
-        parked = driven("force_rate") ? target : lastFrameFor(current.first, frames, nth);
+        parked = resampled() ? target : lastFrameFor(current.first, frames, nth);
         writeEnd(current.first, parked);
       }
     }
@@ -381,19 +384,22 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
   };
   // The grip slides the kept part: a Length moves with IN (OUT follows), a
   // free window keeps its span and both edges move.
+  const slideBounds = (current) => (current.mode === "length" && resampled()
+    ? { min: 0, max: Math.max(0, current.latestStart ?? 0) }
+    : slideRange(info(), current, everyNth()));
   const canSlide = () => {
     // With a connected rate, IN itself slides the clip at its Duration.
     if (!trim || locked("start") || driven("force_rate")) return false;
     const current = plan();
     if (!current || !["length", "fixed", "free"].includes(current.mode)) return false;
     if (current.mode === "free" && locked("end")) return false;
-    const range = slideRange(info(), current, everyNth());
+    const range = slideBounds(current);
     return range.max > range.min;
   };
   const slideTo = (target, settled) => {
     const clip = info();
     const current = plan();
-    const range = slideRange(clip, current, everyNth());
+    const range = slideBounds(current);
     const first = Math.max(range.min, Math.min(range.max, Math.round(target)));
     if (current.mode === "free") {
       const spanFrames = current.windowLast - current.first;
@@ -489,6 +495,8 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
       controls.reset.title = free ? `Use the whole video: start at 0 with no Duration limit. Keeps Every nth${has("frame_snap") ? " and Frames for" : ""}.` : "Move the start to the beginning of the video; the linked length stays.";
       controls.reset.disabled = locked("start") && !free;
     }
+    controls.force_rate?.set(Number(get("force_rate", 0)) || null);
+    disableControl(controls.force_rate, driven("force_rate"), "The frame rate is supplied by a connected input.");
     controls.every_nth?.set(get("every_nth", 1));
     disableControl(controls.every_nth, driven("every_nth"), "Every nth is supplied by a connected input.");
     if (controls.frame_snap) {
@@ -673,7 +681,7 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
       const clip = info();
       const current = plan();
       const end = getUnits() === "f" ? (Math.round(value) + 1) / clip.fps : value;
-      if (driven("force_rate")) {
+      if (resampled()) {
         const rate = outFps();
         return rate > 0 ? Math.round((end - boundSeconds("start")) * rate) : null;
       }
@@ -873,6 +881,16 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
 
   if (trim) {
     const sampling = el("div", "ausboss-transform-trim-line wrap");
+    if (has("force_rate")) {
+      const rateLabel = el("label", "", "Frame rate");
+      controls.force_rate = makeScrubInput({ value: Number(get("force_rate", 0)) || null, min: 0, max: 1000, step: 1, decimals: 3, minDecimals: 0,
+        allowEmpty: true, emptyStart: 24, placeholder: "auto",
+        title: "Load the clip at this many frames per second, whatever rate the file has. It still plays at real speed. Empty keeps the file's own rate.",
+        onChange: (next) => { if (!driven("force_rate")) set("force_rate", next ?? 0); sync(); }, onSettle: onCommit,
+      });
+      rateLabel.append(controls.force_rate.root);
+      sampling.append(rateLabel);
+    }
     const nthLabel = el("label", "", "Every nth");
     controls.every_nth = makeScrubInput({ value: get("every_nth", 1), min: 1, max: 512, step: 1, decimals: 0,
       title: "Keep one frame in this many. Output fps is adjusted to keep real-time playback; the Duration counts the frames kept.",
@@ -919,8 +937,13 @@ export function mountTransformTrim({ get, set, has = () => true, driven = () => 
         moveEdge("start", 0, true);
       }
     });
-    sampling.append(unitPill);
-    footer.append(useStart, el("span", "spacer"), reset);
+    // The Frame rate box takes the unit pill's room, so the pill sits between
+    // the two buttons there and the panel keeps its height.
+    if (has("force_rate")) footer.append(useStart, el("span", "spacer"), unitPill, el("span", "spacer"), reset);
+    else {
+      sampling.append(unitPill);
+      footer.append(useStart, el("span", "spacer"), reset);
+    }
     root.append(sampling, footer);
   }
   root.addEventListener("pointerdown", (event) => {
