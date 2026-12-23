@@ -8,6 +8,7 @@ from pathlib import Path
 import os
 import sys
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -131,6 +132,39 @@ class RoomTests(unittest.TestCase):
             self.assertEqual(regions.make_room([FakeLora(10)], torch.device("cpu")), 0)
             self.assertEqual(regions.make_room([FakeLora(10, on=("cuda:0",))], torch.device("cuda:0")), 0)
         free.assert_not_called()
+
+
+@unittest.skipIf(regions is None, "set AUSBOSS_COMFY_ROOT to a ComfyUI checkout")
+class TokenBytesTests(unittest.TestCase):
+    """ComfyUI's development version replaced the tokenizer class, and Cast Canvas stopped at every run."""
+
+    PROMPT = "  Zoë in a café, 東京 at night, a sign that says \"OPEN\" 🎉\nShe's 25.  "
+
+    def check(self, tokenizer):
+        from nodes import node_cast_canvas as canvas
+
+        clip = SimpleNamespace(tokenizer=tokenizer)
+        read = b"".join(canvas._token_bytes(clip, tokenizer.tokenize_with_weights(self.PROMPT)))
+        self.assertIn(self.PROMPT.strip().encode("utf-8"), read)
+        self.assertTrue(read.startswith(b"<|im_start|>"), read[:40])
+
+    def test_krea_2_prompt_is_found_among_its_tokens(self):
+        from comfy.text_encoders.krea2 import Krea2Tokenizer
+
+        self.check(Krea2Tokenizer())
+
+    def test_moss_image_prompt_is_found_among_its_tokens(self):
+        from comfy.text_encoders.moss_image import MOSSImageTokenizer
+
+        self.check(MOSSImageTokenizer())
+
+    def test_another_text_encoder_is_named_as_the_wrong_one(self):
+        from nodes import node_cast_canvas as canvas
+
+        for inner in (None, SimpleNamespace(get_vocab=lambda: {"hello": 7})):
+            clip = SimpleNamespace(tokenizer=SimpleNamespace(clip="clip_l", clip_l=SimpleNamespace(tokenizer=inner)))
+            with self.assertRaisesRegex(ValueError, "does not fit"):
+                canvas._token_bytes(clip, {"l": [[(7, 1.0)]]})
 
 
 if __name__ == "__main__":
