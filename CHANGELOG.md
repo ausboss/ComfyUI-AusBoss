@@ -2,8 +2,19 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.35.0 - 2026-12-23
 
+- **Cast Canvas runs on the newest ComfyUI again.** On ComfyUI's development
+  version it stopped with "'Qwen2Tokenizer' object has no attribute
+  'convert_ids_to_tokens'". Both versions of the node are fixed.
+- **LaMa Inpaint works on PyTorch 2.16.** That version dropped the function the
+  node opened its model with. The same model file still works, and the results
+  are the same.
+- **Text Lines and Cast Prompt Sets refuse a file name that is not on their
+  list before looking for it.** A made-up network address no longer makes the
+  server reach out to it.
+- **Cast Canvas sends its body outlines only to the browser that queued the
+  run.** Every open browser on the same ComfyUI used to get them.
 - **Image Crop + Rotate + Pad gives your picture from before the MaskEditor
   paint.** The new `unpainted` output is the clean picture, turned, cropped,
   padded and resized like `image`, so it can sit beside the edited result.
@@ -22,18 +33,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
   almost gone.
 - **Mask by Name's help says how to get both lips.** Type "upper lip, lower
   lip": "lips" alone often finds only one.
-
 - **Krea 2 can follow a pose.** Krea 2 Encode has a new **Reference size**: pick
   `full` for a pose skeleton, so the result lines up with it. `small` is the
   default and works as before.
 - **Krea 2 Outpaint Model Patch works without a stitcher.** Leave it unwired and
   the reference covers the whole canvas, which is what a pose LoRA needs.
-- **Cast Canvas runs on the newest ComfyUI again.** On ComfyUI's development
-  version it stopped with "'Qwen2Tokenizer' object has no attribute
-  'convert_ids_to_tokens'". Both versions of the node are fixed.
-- **LaMa Inpaint works on PyTorch 2.16.** That version dropped the function the
-  node opened its model with. The same model file still works, and the results
-  are the same.
 
 ## 2.34.0 - 2026-12-21
 

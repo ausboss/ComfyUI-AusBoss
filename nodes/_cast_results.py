@@ -34,9 +34,12 @@ def remember(node_id, outlines):
 
 
 def send(node_id, outlines):
-    PromptServer.instance.send_sync(
+    """Shows the outlines in the browser that queued the run."""
+    server = PromptServer.instance
+    server.send_sync(
         "ausboss.cast_canvas.outlines",
         {"node": str(node_id), "outlines": outlines, "workflow": remember(node_id, outlines)},
+        getattr(server, "client_id", None),
     )
 
 

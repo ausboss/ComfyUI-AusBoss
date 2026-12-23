@@ -31,10 +31,14 @@ def picked(name):
 
 
 def read_text_file(name, owner="This node"):
-    """Reads a file picked from the list; anything that is not a .txt below the input folder is refused."""
+    """Reads a file picked from the list; anything that is not a .txt below the input folder is refused.
+
+    The name is compared with the list first, so a whole path or a network share never touches the disk."""
+    if str(name).replace("\\", "/") not in text_files():
+        raise FileNotFoundError("{}: pick a .txt file from the list. '{}' is not one.".format(owner, name))
     root = os.path.realpath(folder_paths.get_input_directory())
     path = os.path.realpath(os.path.join(root, name))
-    if os.path.commonpath([root, path]) != root or not name.lower().endswith(".txt") or not os.path.isfile(path):
+    if os.path.commonpath([root, path]) != root or not os.path.isfile(path):
         raise FileNotFoundError("{}: pick a .txt file from the list. '{}' is not one.".format(owner, name))
     with open(path, "r", encoding="utf-8-sig") as handle:
         return handle.read()
