@@ -198,6 +198,28 @@ def limit_clip_length(start_seconds, end_seconds, cap, duration, frame_seconds,
     return start, new_end, cap
 
 
+# The timeline stores seconds to two places, just under the frame it means.
+_SECONDS_GRID = 0.01
+
+
+def start_on_frame(metadata, start_seconds: float) -> float:
+    """The time of the source frame a stored start means.
+
+    A run at the file's own rate opens on the first frame at or after the
+    start. At a set rate the frame before would still be on screen at that
+    stored time, so the clip would open one frame early; this moves the start
+    onto the frame. A start further from a frame than the rounding is a real
+    time and stays.
+    js/shared/timeline_math.mjs startOnFrame mirrors this.
+    """
+    start = max(0.0, float(start_seconds))
+    fps = float(metadata.get("fps") or 0)
+    if not math.isfinite(fps) or fps <= 0:
+        return start
+    frame = math.ceil((start - _TIME_EPSILON) * fps) / fps
+    return frame if 0 <= frame - start <= _SECONDS_GRID - _TIME_EPSILON + 1e-9 else start
+
+
 def fixed_clip_window(metadata, start_seconds, frames, force_rate=0, every_nth=1):
     """Place an exact output-frame window on the source grid, sliding at ends."""
     fps = float(metadata.get("fps") or 0)
@@ -221,13 +243,18 @@ def _frames_at_rate(decoded, stream, fps, start, end, rate):
     """Sample-and-hold on a uniform grid; stream frames without a second batch.
 
     A positive rate drops or repeats source frames, preserving playback time.
-    Zero retains the original decode path. The last frame lasts one source tick.
+    Zero retains the original decode path. The last frame lasts as long as the
+    file says, or one source tick when it does not say.
     Times are on the video clock (stream_seconds), like start and end.
     """
     previous = None
     tick = 0
     index = 0
     previous_time = 0.0
+    # Matroska and WebM round frame times to a millisecond, so a tick on a
+    # frame's exact time can fall just before the time the file gives it.
+    slack = max(_TIME_EPSILON, 0.6 * float(stream.time_base or 0))
+    slack = min(slack, 0.25 / fps)
     for frame in decoded:
         raise_if_interrupted()
         time = stream_seconds(frame.time, stream)
@@ -238,21 +265,22 @@ def _frames_at_rate(decoded, stream, fps, start, end, rate):
             yield frame, time
             continue
         if previous is not None:
-            boundary = min(time, end)
-            while start + tick / rate < boundary - _TIME_EPSILON:
+            boundary = min(time - slack, end - _TIME_EPSILON)
+            while start + tick / rate < boundary:
                 target = start + tick / rate
                 tick += 1
-                if target >= previous_time - _TIME_EPSILON:
+                if target >= previous_time - slack:
                     yield previous, target
         previous, previous_time = frame, time
         if time >= end - _TIME_EPSILON:
             return
     if rate > 0 and previous is not None:
-        boundary = min(previous_time + 1 / fps, end)
-        while start + tick / rate < boundary - _TIME_EPSILON:
+        held = float((previous.duration or 0) * (previous.time_base or 0)) or 1 / fps
+        boundary = min(previous_time + held, end) - _TIME_EPSILON
+        while start + tick / rate < boundary:
             target = start + tick / rate
             tick += 1
-            if target >= previous_time - _TIME_EPSILON:
+            if target >= previous_time - slack:
                 yield previous, target
 
 

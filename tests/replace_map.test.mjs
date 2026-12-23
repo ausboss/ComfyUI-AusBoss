@@ -123,6 +123,9 @@ test("Load Video: force_size is dropped loudly, the rate and sizes carry", () =>
 test("Load Video: skipped frames are counted at the forced rate", () => {
   const { widgets, flags } = translateWidgets(entryFor("VHS_LoadVideo"), { skip_first_frames: 24, force_rate: 16 }, { fps: 60 });
   assert.equal(widgets.start_seconds, 1.5);
+  // 0.21 s would start a 24 fps clip on frame 6.
+  const five = translateWidgets(entryFor("VHS_LoadVideo"), { skip_first_frames: 5 }, { fps: 24 }).widgets;
+  assert.equal(five.start_seconds, 0.208333);
   assert.deepEqual(flags, []);
 });
 

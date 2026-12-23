@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 
 from ._execution_helpers import ignore_extra_inputs
-from ._media_helpers import list_input_videos, resolve_input_path
+from ._media_helpers import list_input_videos, resolve_input_path, video_metadata
 from ._video_load_helpers import (
     core_trimmed_video,
     decode_video_range,
     effective_load_args,
     lazy_audio_range,
+    start_on_frame,
 )
 
 
@@ -189,6 +190,9 @@ class AusBossLoadVideo:
         end, nth, cap = effective_load_args(
             bool(single_frame), end_seconds, every_nth, max_frames
         )
+        rate = 0.0 if single_frame else float(force_rate or 0.0)
+        if rate > 0:
+            start_seconds = start_on_frame(video_metadata(path), start_seconds)
         # PyAV decoding blocks for as long as the trim is; to_thread keeps the
         # executor's event loop answering while it runs, and carries the
         # context ComfyUI needs to attribute progress and interrupts here.
@@ -201,7 +205,7 @@ class AusBossLoadVideo:
             int(custom_height),
             nth,
             cap,
-            0.0 if single_frame else float(force_rate or 0.0),
+            rate,
         )
         # Thinned frames report a divided fps so real time survives the trip
         # through Save Video and interpolators.
@@ -211,14 +215,20 @@ class AusBossLoadVideo:
         # Deferred: the audio track is only decoded if a downstream node
         # actually reads the AUDIO output. The window ends where the kept
         # frames end, so a max_frames cap keeps picture and sound aligned.
-        audio = lazy_audio_range(path, float(start_seconds), float(start_seconds) + duration)
+        # Every nth can hold the last frame past a trimmed end; the sound stops
+        # at the end that was asked for.
+        audio_end = float(start_seconds) + duration
+        if float(end) > 0:
+            audio_end = min(audio_end, float(end))
+        audio = lazy_audio_range(path, float(start_seconds), audio_end)
         # Lazy core VIDEO for the same window; None on cores without the API.
         # Building it probes the container for a duration, so it goes off the
         # loop as well. force_rate and every_nth do not apply to it — the VIDEO wire
         # carries the source as-is — but a max_frames cap shortens it.
         core_end = float(end)
         if cap > 0 and duration > 0.0:
-            core_end = float(start_seconds) + duration
+            capped_end = float(start_seconds) + duration
+            core_end = min(core_end, capped_end) if core_end > 0 else capped_end
         core_video = await asyncio.to_thread(
             core_trimmed_video, path, float(start_seconds), core_end
         )

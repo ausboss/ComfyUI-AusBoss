@@ -7,7 +7,9 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **Color Match handles long clips without filling your memory.** It worked on
   the whole clip at once: `lab` on 749 frames of 848 x 480 needed about 27 GB
   on top of the clip and could freeze a 32 GB computer. It now works on 8
-  frames at a time, for every method. The result is the same.
+  frames at a time, for every method. The result is the same, except on black
+  and white footage: `lab` used to put coloured specks on it and no longer
+  does.
 - **Stitch Inpaint can paste the whole edit when you masked nothing.** It used
   to throw the edit away and give your picture back. A new node has **Empty
   mask** on **paste all**; **keep** is the old behaviour, and saved
@@ -21,6 +23,17 @@ All notable changes to ComfyUI-AusBoss are documented here.
   in **Frame rate**, such as 24, and the clip comes out at that rate and
   still plays at real speed. Empty keeps the file's own rate. **Replace with
   AusBoss nodes** now carries this setting over too.
+- **A wired frame rate on Video Crop + Rotate + Pad gives the frames the panel
+  shows.** The clip could start one frame early, the arrow keys on the end
+  handle could jump the wrong way, and a file with uneven frame times lost the
+  end of its last frame.
+- **Moving the start of a whole video keeps the end open.** It used to turn the
+  length into a fixed number of frames, so the start could stick near zero.
+- **Clicking a trim handle no longer changes the clip.** Only a drag does.
+- **Fix edge halo treats every frame of a clip on its own.** One frame with a
+  soft edge used to change how the others were fixed.
+- **Replace with AusBoss nodes keeps the exact start of a video.** The skipped
+  frames were rounded to hundredths of a second, which could skip one more.
 - **The nodes can be translated into more languages.** The words on the node
   faces were wired to Chinese only. A new language is now two files of words
   and one line; `docs/adding_a_language.md` shows how.

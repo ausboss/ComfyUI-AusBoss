@@ -59,7 +59,9 @@ function translateVhsLoadVideo(widgets, context = {}) {
   if (skip !== null && skip > 0) {
     const fps = out.force_rate ?? toNumber(context.fps);
     if (fps !== null && fps > 0) {
-      out.start_seconds = Math.round((skip / fps) * 100) / 100;
+      // Whole microseconds, not hundredths: 5 frames at 24 fps is 0.2083 s,
+      // and 0.21 would start on frame 6.
+      out.start_seconds = Math.round((skip / fps) * 1e6) / 1e6;
     } else {
       flags.push(
         `check trim: skip_first_frames=${Math.round(skip)} needs the source fps ` +

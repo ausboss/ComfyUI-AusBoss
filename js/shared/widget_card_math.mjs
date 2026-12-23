@@ -224,6 +224,28 @@ export function keepOldValues(widgets, saved, values = {}) {
   return set;
 }
 
+// The same for a prompt in API format, once its nodes are on the graph.
+// `keep` is { node type: values }. ComfyUI gives each node its id from the
+// prompt; an id from inside a subgraph ("4:7") becomes "4_7".
+export function keepOldPromptValues(graph, prompt, keep = {}) {
+  const set = [];
+  for (const [id, saved] of Object.entries(prompt ?? {})) {
+    const values = keep[saved?.class_type];
+    if (!values) continue;
+    const key = id.includes(":") ? id.replaceAll(":", "_") : Number.isNaN(Number(id)) ? id : Number(id);
+    const node = graph?.getNodeById?.(key);
+    if (!node || (node.comfyClass ?? node.type) !== saved.class_type) continue;
+    for (const [name, old] of Object.entries(values)) {
+      const widget = node.widgets?.find((item) => item?.name === name);
+      if (!widget || name in (saved.inputs ?? {})) continue;
+      widget.value = old;
+      set.push([key, name]);
+    }
+    node.__ausbossCard?.refresh?.();
+  }
+  return set;
+}
+
 // A widget the card sets from its own controls (a gear menu), or the node's
 // own face writes, is never wired. Its input gets one of the card's widget
 // types (js/widget_cards), which make the stock widget marked socketless, so

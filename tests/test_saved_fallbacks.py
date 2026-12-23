@@ -49,15 +49,15 @@ def saved_fallbacks() -> dict[str, dict]:
     return found
 
 
-def kept_old() -> set[tuple[str, str]]:
-    """{(node id, input)} of every input in a card's keepOld."""
+def kept_old() -> dict[tuple[str, str], object]:
+    """{(node id, input): old value} of every input in a card's keepOld."""
     source = (JS / "widget_cards" / "index.js").read_text(encoding="utf-8")
-    found, node_id = set(), None
+    found, node_id = {}, None
     for match in re.finditer(r"\n  (AUSBOSS_NODES_\w+): \{|\bkeepOld: (\{[^}]*\})", source):
         if match.group(1):
             node_id = match.group(1)
         else:
-            found |= {(node_id, name) for name in literal(match.group(2))}
+            found |= {(node_id, name): value for name, value in literal(match.group(2)).items()}
     return found
 
 
@@ -106,7 +106,10 @@ class SavedFallbackTests(unittest.TestCase):
 
     def test_each_fallback_is_the_new_node_default_and_the_api_default(self):
         kept = kept_old()
-        self.assertEqual(kept, {("AUSBOSS_NODES_StitchInpaint", "empty_mask")})
+        self.assertEqual(kept, {("AUSBOSS_NODES_StitchInpaint", "empty_mask"): "keep picture"})
+        for (node_id, name), old in kept.items():
+            parameter = run_parameter(self.pack.NODE_CLASS_MAPPINGS[node_id], name)
+            self.assertEqual(old, parameter.default, "an older workflow opens on what an API prompt without the input runs with")
         for node_id, fallbacks in self.fallbacks.items():
             cls = self.pack.NODE_CLASS_MAPPINGS[node_id]
             for name, fallback in fallbacks.items():

@@ -21,7 +21,7 @@ import { mountWidgetCard } from "../shared/widget_card.mjs";
 import { GRAPH_HEIGHT, videoControlGraph } from "../shared/video_control_graph.mjs";
 import { copiesGrain, grainFromLinked } from "../shared/grain_auto.mjs";
 import { FONT_UI, THEME } from "../shared/theme.mjs";
-import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE, commitWidgetValue, keepOldValues, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
+import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE, commitWidgetValue, keepOldPromptValues, keepOldValues, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
 import { mediaViewQuery } from "../shared/media_list.mjs";
 import { readsFill, readsFit } from "../shared/image_resize_rows.mjs";
 import { gearIconSvg, openSettingsMenu } from "../shared/settings_menu.mjs";
@@ -814,6 +814,24 @@ function cardWidgetNames(config) {
 
 app.registerExtension({
   name: "ausboss.widget_cards",
+  // A prompt in API format has no saved node to configure: ComfyUI makes new
+  // nodes and fills in what the prompt holds. An input it leaves out ran on
+  // the old default, so the `keepOld` values go on here.
+  setup() {
+    const original = app.loadApiJson;
+    if (typeof original !== "function" || app.__ausbossKeepOldPrompts) return;
+    app.__ausbossKeepOldPrompts = true;
+    app.loadApiJson = async function (prompt, ...rest) {
+      const result = await original.apply(this, [prompt, ...rest]);
+      try {
+        const keep = Object.fromEntries(Object.entries(CARDS).filter(([, card]) => card.keepOld).map(([type, card]) => [type, card.keepOld]));
+        keepOldPromptValues(app.rootGraph ?? app.graph, prompt, keep);
+      } catch (error) {
+        console.warn("[AusBoss] could not check an older prompt's values:", error);
+      }
+      return result;
+    };
+  },
   // The widgets of the inputs a card lists as socketless (markSocketless in
   // shared/widget_card_math.mjs): the stock ones, marked socketless so the
   // frontend gives them no input slot - no dot to draw or aim at in either

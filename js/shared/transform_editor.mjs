@@ -2608,7 +2608,7 @@ function startPlayback(state) {
   const info = clipInfo(state.metadata);
   if (!info.count || state.disposed) return;
   const trim = [...state.trimViews][0];
-  const { first, last } = trim.window();
+  const { first, last } = trim.playback();
   const head = clampFrame(value(state.node, "frame_index", 0), info);
   // Play shows the clip from its start, so what plays is what the run
   // keeps; only a resume right after a pause inside the clip carries on.

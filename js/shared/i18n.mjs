@@ -85,13 +85,31 @@ function inScope(element, text = false) {
   return !(text && element.closest(VALUE_HOLDERS));
 }
 
+// What the translator last wrote on each text and attribute. Its own writes
+// come back through the observer, and a translated word can be another
+// entry's English ("Format" is both): without this it would be translated
+// again.
+const written = new WeakMap();
+
+function ownWrite(node, name, value) {
+  return written.get(node)?.[name] === value;
+}
+
+function remember(node, name, value) {
+  written.set(node, { ...written.get(node), [name]: value });
+}
+
 function translateNode(node, language) {
   if (node.nodeType === 3) {
+    if (ownWrite(node, "#text", node.nodeValue)) return;
     const parent = node.parentElement;
     // An <option>'s text is what the list shows; its value is its own attribute.
     if (!parent || !inScope(parent, true)) return;
     const next = translateText(node.nodeValue, language);
-    if (next !== node.nodeValue) node.nodeValue = next;
+    if (next !== node.nodeValue) {
+      remember(node, "#text", next);
+      node.nodeValue = next;
+    }
     return;
   }
   if (node.nodeType !== 1 || !(node.matches?.(SCOPE) || node.querySelector?.(SCOPE) || node.closest?.(SCOPE))) return;
@@ -101,9 +119,12 @@ function translateNode(node, language) {
     else if (current.nodeType === 1 && inScope(current)) {
       for (const name of ATTRIBUTES) {
         const value = current.getAttribute(name);
-        if (!value) continue;
+        if (!value || ownWrite(current, name, value)) continue;
         const next = translateText(value, language);
-        if (next !== value) current.setAttribute(name, next);
+        if (next !== value) {
+          remember(current, name, next);
+          current.setAttribute(name, next);
+        }
       }
     }
   };
