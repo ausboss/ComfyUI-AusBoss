@@ -1,9 +1,12 @@
-"""Dependency-light TorchScript LaMa inference for AusBoss nodes."""
+"""LaMa inference for AusBoss nodes, from the TorchScript build of big-lama."""
 
 from __future__ import annotations
 
 import hashlib
 import logging
+import pickle
+import zipfile
+from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 
@@ -24,8 +27,8 @@ MODEL_FOLDER = "lama"
 MODEL_EXTENSIONS = {".pt", ".pth"}
 DEFAULT_MODEL_NAME = "big-lama.pt"
 # The two builds of big-lama.pt in common use: the release the help page links,
-# and the one on Hugging Face (fashn-ai/LaMa). TorchScript has no safe mode and
-# a file can run code when it opens, so nothing else reaches torch.jit.load.
+# and the one on Hugging Face (fashn-ai/LaMa). Nothing else is opened: PyTorch's
+# own loader runs code from the file, and another model would not fit anyway.
 KNOWN_MODEL_SHA256 = {
     "344c77bbcb158f17dd143070d1e789f38a66c04202311ae3a258ef66667a9ea9",
     "7ba7aa7ac37a4d41fdbbeba3a2af7ead18058552997e3a3cd1a3b2210c9e6b4c",
@@ -89,14 +92,66 @@ def _verify_known_model(path: Path) -> None:
         )
 
 
+_STORAGE_TYPES = {"FloatStorage": torch.float32, "LongStorage": torch.int64}
+
+
+class _Module(dict):
+    """One module of the saved model: its weights and the modules inside it."""
+
+    def __setstate__(self, state):
+        self.update(state)
+
+
+class _WeightsReader(pickle.Unpickler):
+    """Reads the numbers of a TorchScript file. Nothing in the file can run."""
+
+    def __init__(self, archive: zipfile.ZipFile, folder: str):
+        super().__init__(archive.open(f"{folder}/data.pkl"))
+        self._archive, self._folder = archive, folder
+
+    def find_class(self, module, name):
+        if module.startswith("__torch__"):
+            return _Module
+        if module == "torch" and name in _STORAGE_TYPES:
+            return name
+        if (module, name) == ("torch._utils", "_rebuild_tensor_v2"):
+            return lambda numbers, offset, size, stride, *_: torch.as_strided(numbers, size, stride, offset)
+        if (module, name) == ("collections", "OrderedDict"):
+            return OrderedDict
+        raise pickle.UnpicklingError(f"The LaMa model file holds something unexpected: {module}.{name}")
+
+    def persistent_load(self, reference):
+        _, kind, key, *_ = reference
+        data = self._archive.read(f"{self._folder}/data/{key}")
+        return torch.frombuffer(bytearray(data), dtype=_STORAGE_TYPES[kind])
+
+
+def _read_weights(path: str) -> dict[str, torch.Tensor]:
+    """The state dict of a TorchScript file, without torch.jit.load, which PyTorch 2.16 removed."""
+    with zipfile.ZipFile(path) as archive:
+        saved = _WeightsReader(archive, archive.namelist()[0].split("/")[0]).load()
+    weights = {}
+
+    def collect(module, prefix):
+        for name, value in module.items():
+            if isinstance(value, torch.Tensor):
+                weights[prefix + name] = value
+            elif isinstance(value, _Module):
+                collect(value, f"{prefix}{name}.")
+
+    collect(saved, "")
+    return weights
+
+
 @lru_cache(maxsize=2)
 def load_lama_model(model_path: str):
     _verify_known_model(Path(model_path))
     # Cached on CPU so ComfyUI's VRAM stays free between runs; run_lama_inpaint
     # moves the module to the compute device only for the duration of a batch.
-    model = torch.jit.load(model_path, map_location="cpu")
-    model.eval()
-    return model
+    from spandrel.architectures.LaMa import LaMaArch  # comes with ComfyUI
+
+    weights = {name.removeprefix("model."): value for name, value in _read_weights(model_path).items()}
+    return LaMaArch().load(weights).model.eval()
 
 
 def frame_tensor_to_pil(frame: torch.Tensor):
