@@ -461,6 +461,78 @@ class WebpEncodeTests(unittest.TestCase):
             self.assertEqual(exif.get(0x010F), 'workflow:{"a": 1}')
 
 
+class LossyEncodeTests(unittest.TestCase):
+    """webp lossy and avif lossy: a smaller file, close to the original,
+    with the workflow and the transparency still in it."""
+
+    def formats(self):
+        from nodes._image_save_helpers import LOSSY_FORMATS, avif_available
+
+        return [name for name in LOSSY_FORMATS if name != "avif lossy" or avif_available()]
+
+    def picture(self):
+        yy, xx = torch.meshgrid(torch.linspace(0, 1, 128), torch.linspace(0, 1, 128), indexing="ij")
+        frame = torch.stack([xx, yy, (xx * 9).sin() * 0.5 + 0.5], dim=-1)
+        noise = torch.rand(frame.shape, generator=torch.Generator().manual_seed(1))
+        return (frame * 0.95 + noise * 0.05).clamp(0, 1)
+
+    def test_quality_sets_the_size_and_the_metadata_survives(self):
+        from nodes._image_save_helpers import encode_image
+
+        for name in self.formats():
+            with self.subTest(format=name), tempfile.TemporaryDirectory() as tmp:
+                sizes = {}
+                for quality in (40, 90):
+                    path = Path(tmp) / f"{quality}.img"
+                    encode_image(path, self.picture(), name, {"prompt": "{}", "workflow": '{"a": 1}'}, quality)
+                    sizes[quality] = path.stat().st_size
+                encode_image(Path(tmp) / "x.png", self.picture(), "png", None)
+                self.assertLess(sizes[40], sizes[90])
+                self.assertLess(sizes[90], (Path(tmp) / "x.png").stat().st_size)
+                with Image.open(path) as image:
+                    self.assertEqual(image.format, "WEBP" if name == "webp lossy" else "AVIF")
+                    back = torch.from_numpy(__import__("numpy").array(image.convert("RGB"))).float() / 255
+                    exif = image.getexif()
+                self.assertLess(float((back - self.picture()).abs().mean()), 0.02)
+                self.assertEqual(exif.get(0x0110), "prompt:{}")
+                self.assertEqual(exif.get(0x010F), 'workflow:{"a": 1}')
+
+    def test_transparency_is_kept_and_a_clean_save_has_no_metadata(self):
+        from nodes._image_save_helpers import encode_image
+
+        alpha = torch.ones(128, 128, 1)
+        alpha[:, :64] = 0
+        for name in self.formats():
+            with self.subTest(format=name), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "x.img"
+                encode_image(path, torch.cat([self.picture(), alpha], dim=-1), name, None)
+                with Image.open(path) as image:
+                    self.assertEqual(image.mode, "RGBA")
+                    self.assertLess(image.getpixel((10, 60))[3], 10)
+                    self.assertGreater(image.getpixel((110, 60))[3], 245)
+                    self.assertFalse(dict(image.getexif()))
+
+    def test_avif_without_support_says_what_to_do(self):
+        from unittest.mock import patch
+        from nodes import _image_save_helpers as helpers
+
+        with patch.object(helpers, "avif_available", return_value=False), tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(RuntimeError, "Pillow 11.3"):
+                helpers.encode_image(Path(tmp) / "x.avif", self.picture(), "avif lossy", None)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+
+class SaveImageLossyTests(SaveImageNodeTests):
+    def test_the_node_passes_quality_on_and_names_the_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            images = torch.rand(1, 64, 64, 3, generator=torch.Generator().manual_seed(2))
+            low = self.run_node(tmp, images=images, filename_prefix="low", format="webp lossy", quality=10)
+            high = self.run_node(tmp, images=images, filename_prefix="high", format="webp lossy", quality=100)
+            low, high = Path(low["result"][0]), Path(high["result"][0])
+            self.assertEqual((low.name, high.name), ("low_00001.webp", "high_00001.webp"))
+            self.assertLess(low.stat().st_size, high.stat().st_size)
+
+
 class SaveImageLocalModeTests(SaveImageNodeTests):
     def test_local_mode_appends_tags_and_takes_the_next_free_counter(self):
         with tempfile.TemporaryDirectory() as tmp:

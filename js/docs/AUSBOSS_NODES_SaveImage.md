@@ -1,6 +1,6 @@
 # Save Image
 
-Saves an `IMAGE` batch as **PNG**, **lossless WebP** or **lossless JPEG XL**,
+Saves an `IMAGE` batch as **PNG**, **WebP**, **JPEG XL** or **AVIF**,
 with the workflow embedded or deliberately left out. The name is either
 composed on the node from a prefix plus the tags you switch on, or supplied
 exactly by the `filename` input, so a caption or edit pass keeps the source
@@ -36,13 +36,20 @@ file's name. A caption on the `caption_text` input writes the paired `.txt`.
   shares one counter; without it each frame takes the next number. With the
   counter off a single image reuses the same path and replaces the file - the
   dataset replacement case - and a batch still numbers its frames.
-- **Format**: **PNG** saves everywhere and keeps alpha. **WebP**
+- **Format**: the first three are lossless, so every pixel is kept. The last
+  two make much smaller files that look the same at a high quality.
+  **PNG** saves everywhere and keeps alpha. **WebP**
   (`webp lossless`) is usually smaller than PNG, keeps alpha, and carries the
   workflow in EXIF. **JXL** (`jxl lossless`, lossless JPEG XL) is the most
   compact; it needs the optional `pillow-jxl-plugin` in ComfyUI's python
-  (also the pack's `jxl` extra) and few browsers preview it.
+  (also the pack's `jxl` extra) and few browsers preview it. The smaller
+  **WebP** (`webp lossy`) opens almost everywhere. **AVIF** (`avif lossy`) is
+  the smallest and opens in current browsers. Both keep alpha and the
+  workflow. AVIF needs Pillow 11.3 or newer in ComfyUI's python.
+- **Quality** (`quality`): shows beside the two smaller formats. Higher looks
+  better and makes a bigger file; `90` is hard to tell from the original.
 - **Embed** (`save_metadata`, `civitai_info`): **On** stores the prompt and
-  workflow in the file (PNG text chunks, EXIF in webp and jxl) so it drags
+  workflow in the file (PNG text chunks, EXIF in the others) so it drags
   back into ComfyUI; **Off** writes a clean file for sharing or datasets.
   `--disable-metadata` on the server wins.
 - **Civitai** (the Embed switch's third choice, `civitai_info` on): stores
@@ -144,7 +151,7 @@ upload.
 ### Technical details
 
 - The line is the one A1111 writes (`parameters` text in PNG, EXIF
-  UserComment in WebP and JPEG XL): prompt, `Negative prompt:`, then
+  UserComment in the other formats): prompt, `Negative prompt:`, then
   `Steps`, `Sampler`, `Schedule type`, `CFG scale`, `Seed`, `Size`,
   `Model hash`, `Model`, `Lora hashes` and a `Hashes` JSON block. Civitai
   reads it before the ComfyUI graph.

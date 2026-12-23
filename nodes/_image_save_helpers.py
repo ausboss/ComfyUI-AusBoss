@@ -2,7 +2,7 @@
 shares its name check, output-folder check and --disable-metadata switch.
 
 The naming and collision logic is pure so tests can drive it without a
-filesystem; the three encoders (PNG, lossless WebP, JPEG XL) sit at the
+filesystem; the encoders (PNG, WebP, JPEG XL, AVIF) sit at the
 bottom and are the only functions that touch PIL.
 """
 
@@ -26,10 +26,16 @@ IMAGE_EXTENSIONS = {
     ".png", ".tif", ".tiff", ".webp",
 }
 
-IMAGE_FORMATS = ("png", "webp lossless", "jxl lossless")
+IMAGE_FORMATS = ("png", "webp lossless", "jxl lossless", "webp lossy", "avif lossy")
+# The formats that throw detail away to make a small file; Quality is theirs.
+LOSSY_FORMATS = ("webp lossy", "avif lossy")
+DEFAULT_QUALITY = 90
 EXISTING_POLICIES = ("overwrite", "skip", "error")
 
-FORMAT_EXTENSIONS = {"png": "png", "webp lossless": "webp", "jxl lossless": "jxl"}
+FORMAT_EXTENSIONS = {
+    "png": "png", "webp lossless": "webp", "jxl lossless": "jxl",
+    "webp lossy": "webp", "avif lossy": "avif",
+}
 
 COUNTER_WIDTH = 5
 BATCH_WIDTH = 3
@@ -58,6 +64,30 @@ def jxl_available() -> bool:
     except Exception:
         return False
     return True
+
+
+def avif_available() -> bool:
+    """True when this Pillow can write AVIF (11.3 and newer, as a rule)."""
+    try:
+        from PIL import features
+
+        return bool(features.check("avif"))
+    except Exception:
+        return False
+
+
+def require_format(format_name: str) -> None:
+    """Stop with what to install when this ComfyUI cannot write a format."""
+    if format_name == "jxl lossless" and not jxl_available():
+        raise RuntimeError(
+            "Save Image: JPEG XL needs the optional pillow-jxl-plugin "
+            "(add the pillow-jxl-plugin package to ComfyUI's python)."
+        )
+    if format_name == "avif lossy" and not avif_available():
+        raise RuntimeError(
+            "Save Image: AVIF needs Pillow 11.3 or newer in ComfyUI's python. "
+            "Update the Pillow package, or pick WebP."
+        )
 
 
 def strip_image_extension(name: str) -> str:
@@ -345,8 +375,12 @@ def exif_bytes(metadata: dict | None) -> bytes | None:
     return exif.tobytes()
 
 
-def encode_image(path: Path, frame: torch.Tensor, format_name: str, metadata: dict | None) -> None:
-    """Write one frame; metadata=None saves clean."""
+def encode_image(
+    path: Path, frame: torch.Tensor, format_name: str, metadata: dict | None, quality: int = DEFAULT_QUALITY,
+) -> None:
+    """Write one frame; metadata=None saves clean. ``quality`` (1-100) is
+    for the lossy formats and changes nothing in the others."""
+    require_format(format_name)
     image = frame_to_pil(frame)
     if format_name == "png":
         image.save(path, format="PNG", pnginfo=_png_info(metadata), compress_level=4)
@@ -358,12 +392,20 @@ def encode_image(path: Path, frame: torch.Tensor, format_name: str, metadata: di
             kwargs["exif"] = exif
         image.save(path, **kwargs)
         return
+    if format_name in LOSSY_FORMATS:
+        kwargs = {"quality": max(1, min(100, int(quality)))}
+        if format_name == "webp lossy":
+            kwargs.update(format="WEBP", lossless=False, method=4)
+        else:
+            # Full colour detail: the usual halved colour smears red text
+            # and thin coloured lines.
+            kwargs.update(format="AVIF", subsampling="4:4:4")
+        exif = exif_bytes(metadata)
+        if exif is not None:
+            kwargs["exif"] = exif
+        image.save(path, **kwargs)
+        return
     if format_name == "jxl lossless":
-        if not jxl_available():
-            raise RuntimeError(
-                "Save Image: JPEG XL needs the optional pillow-jxl-plugin "
-                "(add the pillow-jxl-plugin package to ComfyUI's python)."
-            )
         kwargs = {"format": "JXL", "lossless": True}
         exif = exif_bytes(metadata)
         if exif is not None:
@@ -381,14 +423,17 @@ def encode_image(path: Path, frame: torch.Tensor, format_name: str, metadata: di
 __all__ = [
     "BATCH_WIDTH",
     "COUNTER_WIDTH",
+    "DEFAULT_QUALITY",
     "EXISTING_POLICIES",
     "FORMAT_EXTENSIONS",
     "IMAGE_EXTENSIONS",
     "IMAGE_FORMATS",
     "IMAGE_SAVE_LOCK",
+    "LOSSY_FORMATS",
     "OUTPUT_DIR_RULE",
     "PREVIEW_EDGE",
     "PREVIEW_FOLDER",
+    "avif_available",
     "counter_pattern",
     "encode_image",
     "exif_bytes",
@@ -401,6 +446,7 @@ __all__ = [
     "next_free_counter",
     "plan_exact_names",
     "plan_local_names",
+    "require_format",
     "require_output_path",
     "resolve_output_root",
     "sanitize_exact_name",
