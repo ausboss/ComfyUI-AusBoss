@@ -2,6 +2,13 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Color Match handles long clips without filling your memory.** It worked on
+  the whole clip at once: `lab` on 749 frames of 848 x 480 needed about 27 GB
+  on top of the clip and could freeze a 32 GB computer. It now works on 8
+  frames at a time, for every method. The result is the same.
+
 ## 2.35.0 - 2026-12-23
 
 - **Cast Canvas runs on the newest ComfyUI again.** On ComfyUI's development

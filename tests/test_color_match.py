@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 import torch
 
@@ -11,6 +12,7 @@ sys.path.insert(0, str(ROOT))
 if "nodes" in sys.modules and not hasattr(sys.modules["nodes"], "__path__"):
     del sys.modules["nodes"]
 
+from nodes import _color_helpers
 from nodes._color_helpers import lab_to_rgb, match_colors, rgb_to_lab
 from nodes.node_color_match import AusBossColorMatch
 
@@ -24,6 +26,44 @@ def box_mask(height: int, width: int, y0: int, y1: int, x0: int, x1: int) -> tor
     mask = torch.zeros((1, height, width), dtype=torch.float32)
     mask[:, y0:y1, x0:x1] = 1.0
     return mask
+
+
+class LongClipTests(unittest.TestCase):
+    """A long clip is matched a few frames at a time (issue #494)."""
+
+    def test_never_converts_the_whole_clip_at_once(self):
+        clip = rand_image(40, 8, 8, seed=2)
+        seen = []
+
+        def counted(rgb):
+            seen.append(rgb.shape[0])
+            return rgb_to_lab(rgb)
+
+        with mock.patch.object(_color_helpers, "rgb_to_lab", counted):
+            match_colors(clip, rand_image(40, 8, 8, seed=3), 1.0)
+        self.assertLessEqual(max(seen), _color_helpers._MATCH_CHUNK)
+
+    def test_every_method_gives_the_frame_by_frame_result(self):
+        count = _color_helpers._MATCH_CHUNK * 2 + 3
+        clip = rand_image(count, 12, 10, seed=4)
+        masks = rand_image(count, 12, 10, seed=5)[..., 0]
+        for method in _color_helpers.COLOR_MATCH_METHODS:
+            for reference in (rand_image(1, 12, 10, seed=6), rand_image(count, 12, 10, seed=7)):
+                for mask in (None, masks[:1], masks):
+                    for invert in (False, True):
+                        got = match_colors(clip, reference, 0.8, mask, method, invert)
+                        for index in range(count):
+                            alone = match_colors(
+                                clip[index : index + 1],
+                                reference[index : index + 1] if len(reference) > 1 else reference,
+                                0.8,
+                                None if mask is None else mask[index : index + 1] if len(mask) > 1 else mask,
+                                method,
+                                invert,
+                            )
+                            self.assertTrue(
+                                torch.allclose(got[index], alone[0], atol=1e-5), (method, index)
+                            )
 
 
 class LabConversionTests(unittest.TestCase):
