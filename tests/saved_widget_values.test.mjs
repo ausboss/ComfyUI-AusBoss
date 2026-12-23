@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { savedWorkflowPolicy } from "../js/shared/resolution_math.mjs";
-import { keepOldValues, resetUnknownValues } from "../js/shared/widget_card_math.mjs";
+import { keepOldPromptValues, keepOldValues, resetUnknownValues } from "../js/shared/widget_card_math.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const JS_ROOT = join(ROOT, "js");
@@ -291,6 +291,23 @@ test("a workflow saved before Empty mask existed keeps its picture; a new save i
   assert.equal(opened({ widgets_values: [0, "paste all"] }), "paste all");
   assert.equal(opened({ widgets_values: [0, "paste all"], widgets_values_named: { color_match: 0, empty_mask: "paste all" } }), "paste all");
   assert.equal(opened({}), "paste all");
+});
+
+test("an API prompt that leaves the input out opens on the old value too", () => {
+  const type = "AUSBOSS_NODES_StitchInpaint";
+  const keep = { [type]: { empty_mask: "keep picture" } };
+  const node = (id) => ({ id, type, widgets: [{ name: "empty_mask", value: "paste all" }] });
+  const nodes = [node(3), node(5), node("4_7"), { id: 9, type: "Other", widgets: [{ name: "empty_mask", value: "paste all" }] }];
+  const graph = { getNodeById: (id) => nodes.find((item) => item.id === id) };
+  const prompt = {
+    3: { class_type: type, inputs: { stitcher: ["1", 0] } },
+    5: { class_type: type, inputs: { empty_mask: "paste all" } },
+    "4:7": { class_type: type, inputs: {} },
+    9: { class_type: "Other", inputs: {} },
+    12: { class_type: type, inputs: {} },
+  };
+  assert.deepEqual(keepOldPromptValues(graph, prompt, keep), [[3, "empty_mask"], ["4_7", "empty_mask"]]);
+  assert.deepEqual(nodes.map((item) => item.widgets[0].value), ["keep picture", "paste all", "keep picture", "paste all"]);
 });
 
 test("a node without a card applies its own RESET_UNKNOWN when a workflow opens", () => {

@@ -43,6 +43,39 @@ class LongClipTests(unittest.TestCase):
             match_colors(clip, rand_image(40, 8, 8, seed=3), 1.0)
         self.assertLessEqual(max(seen), _color_helpers._MATCH_CHUNK)
 
+    def test_a_half_precision_clip_is_converted_in_pieces(self):
+        image = rand_image(20, 8, 8, seed=3).half()
+        converted, matched = [], []
+        to_float, match = torch.Tensor.float, _color_helpers._match_frames
+
+        def spy_float(tensor):
+            converted.append(len(tensor))
+            return to_float(tensor)
+
+        def spy_match(frames, *rest):
+            matched.append(frames.dtype)
+            return match(frames, *rest)
+
+        with mock.patch.object(torch.Tensor, "float", spy_float), mock.patch.object(_color_helpers, "_match_frames", spy_match):
+            result = match_colors(image, image[:1], 1.0)
+        self.assertEqual(result.dtype, torch.float32)
+        self.assertEqual(set(matched), {torch.float32})
+        self.assertLessEqual(max(converted), _color_helpers._MATCH_CHUNK)
+
+    def test_gray_footage_keeps_one_colour_across_the_pieces(self):
+        # A gray picture's a and b are rounding noise; stretching them to the
+        # reference painted speckles that changed every 8 frames.
+        for height, width in ((13, 15), (63, 65), (64, 64)):
+            gray = torch.rand((1, height, width, 1), generator=torch.Generator().manual_seed(4)).expand(9, -1, -1, 3)
+            result = match_colors(gray, rand_image(1, 32, 32, seed=5), 1.0)
+            self.assertLess(float((result - result[:1]).abs().max()), 1e-3, (height, width))
+            lab = rgb_to_lab(result[:1])
+            self.assertLess(float(lab[..., 1:].std(dim=(1, 2)).max()), 12.0)
+
+    def test_two_channel_pictures_work(self):
+        pictures = torch.rand((2, 8, 8, 2), generator=torch.Generator().manual_seed(6))
+        self.assertEqual(match_colors(pictures, pictures[:1], 1.0, method="rgb").shape[:3], (2, 8, 8))
+
     def test_every_method_gives_the_frame_by_frame_result(self):
         count = _color_helpers._MATCH_CHUNK * 2 + 3
         clip = rand_image(count, 12, 10, seed=4)

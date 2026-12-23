@@ -36,15 +36,16 @@ file's name. A caption on the `caption_text` input writes the paired `.txt`.
   shares one counter; without it each frame takes the next number. With the
   counter off a single image reuses the same path and replaces the file - the
   dataset replacement case - and a batch still numbers its frames.
-- **Format**: the first three are lossless, so every pixel is kept. The last
-  two make much smaller files that look the same at a high quality.
+- **Format**: the first three are lossless, so the picture comes back exactly. The last
+  two usually make much smaller files that look the same at a high quality.
   **PNG** saves everywhere and keeps alpha. **WebP**
   (`webp lossless`) is usually smaller than PNG, keeps alpha, and carries the
   workflow in EXIF. **JXL** (`jxl lossless`, lossless JPEG XL) is the most
   compact; it needs the optional `pillow-jxl-plugin` in ComfyUI's python
   (also the pack's `jxl` extra) and few browsers preview it. The smaller
   **WebP** (`webp lossy`) opens almost everywhere. **AVIF** (`avif lossy`) is
-  the smallest and opens in current browsers. Both keep alpha and the
+  usually the smallest for photos and opens in current browsers; a flat
+  drawing can be smaller as PNG or lossless WebP. Both keep alpha and the
   workflow. AVIF needs Pillow 11.3 or newer in ComfyUI's python.
 - **Quality** (`quality`): shows beside the two smaller formats. Higher looks
   better and makes a bigger file; `90` is hard to tell from the original.

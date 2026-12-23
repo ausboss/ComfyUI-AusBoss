@@ -321,6 +321,23 @@ test("a wired 49-frame selection stops at IN 48 on the 97-frame pier clip", () =
   assert.equal(clipLengthPlan(info, { ...values, wired: "fixed_frames", outputFps: 24 }).latestStart, 48);
 });
 
+test('a set rate counts frames the way the decoder does', async () => {
+  const { framesUntil, startOnFrame, resampledFrames } = await import('../js/shared/timeline_math.mjs');
+  // Lengths that land a hair over a whole frame: the real loader gives 199.
+  for (const [count, fps, rate] of [[249, 30, 23.976], [166, 25, 29.97], [83, 25, 59.94]]) {
+    const info = clipInfo({ fps, frame_count: count, duration: count / fps });
+    assert.equal(resampledFrames(info, { start: 0, end: 0, outputFps: rate }).frames, 199);
+  }
+  assert.equal(framesUntil(0, 0.1, 24), 3);
+  assert.equal(framesUntil(0, 4, 24, 5), 20);
+  const info = clipInfo(PIER);
+  for (let frame = 0; frame < 97; frame++) {
+    const stored = windowSeconds(info, frame, frame).start_seconds;
+    assert.ok(Math.abs(startOnFrame(info, stored) - frame / 24) < 1e-6, String(frame));
+  }
+  assert.equal(startOnFrame(info, 0.02), 0.02);
+});
+
 test('a linked 24 fps rate on a 60 fps clip: 48 frames from 1 s end at 3 s', () => {
   const info = clipInfo({ fps: 60, frame_count: 247, duration: 247 / 60 });
   const values = { start: 1, end: 0, everyNth: 1, frameSnap: 'free', maxFrames: 48, fixedFrames: 0, wired: null, wiredFrames: null, outputFps: 24, resampled: true };

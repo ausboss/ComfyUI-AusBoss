@@ -13,7 +13,7 @@ import test from "node:test";
 
 import { LANGUAGES } from "../js/shared/i18n_languages.mjs";
 import * as zh from "../js/shared/i18n_zh.mjs";
-import { SCRUB_HINT_EN, currentLocale, languageFor, t, translateText, useLocaleSource } from "../js/shared/i18n.mjs";
+import { SCRUB_HINT_EN, currentLocale, followFaces, languageFor, t, translateText, useLocaleSource } from "../js/shared/i18n.mjs";
 import { PANEL_LABELS } from "../js/shared/panel_controls.mjs";
 
 const { STAYS_ENGLISH, TABLE: ZH } = zh;
@@ -73,6 +73,33 @@ test("t follows ComfyUI's setting", () => {
     assert.equal(t("Feather"), "Feather");
   } finally {
     useLocaleSource(null);
+  }
+});
+
+test("a translated word is not translated again", () => {
+  // "Format" is what "Size" becomes here, and an English word of the pack too.
+  const language = { TABLE: { Size: "Format", Format: "Dateiformat" } };
+  let observe;
+  const kept = globalThis.MutationObserver;
+  globalThis.MutationObserver = class { constructor(callback) { observe = callback; } observe() {} disconnect() {} };
+  try {
+    const attributes = { title: "Size" };
+    const face = {
+      nodeType: 1, childNodes: [], closest: (selector) => (selector === "[class*='ausboss']" ? face : null), matches: () => true,
+      getAttribute: (name) => attributes[name] ?? null, setAttribute: (name, value) => { attributes[name] = value; },
+      ownerDocument: { createTreeWalker: () => ({ nextNode: () => null }) },
+    };
+    const words = { nodeType: 3, nodeValue: "Size", parentElement: face };
+    const stop = followFaces(face, language);
+    observe([{ type: "childList", addedNodes: [words] }]);
+    observe([{ type: "characterData", target: words }, { type: "attributes", target: face }]);
+    assert.deepEqual([words.nodeValue, attributes.title], ["Format", "Format"]);
+    words.nodeValue = "Size";
+    observe([{ type: "characterData", target: words }]);
+    assert.equal(words.nodeValue, "Format");
+    stop();
+  } finally {
+    globalThis.MutationObserver = kept;
   }
 });
 

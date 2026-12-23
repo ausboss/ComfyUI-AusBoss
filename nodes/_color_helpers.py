@@ -178,6 +178,10 @@ def _weighted_lab_stats(
     return mean, var.clamp_min(0.0).sqrt()
 
 
+# A LAB channel spread less than this is flat (L runs to 100).
+_FLAT_LAB_STD = 0.01
+
+
 def _stats_matched(
     rgb: torch.Tensor,
     reference: torch.Tensor,
@@ -190,6 +194,11 @@ def _stats_matched(
     img_mean, img_std = _weighted_lab_stats(source, mask)
     ref_mean, ref_std = _weighted_lab_stats(ref, None)
     gain = ref_std / img_std.clamp_min(1e-6)
+    if in_lab:
+        # A gray picture has no colour to stretch: what its a and b hold is
+        # rounding noise, and stretching that paints coloured speckles. Such
+        # a channel only moves to the reference's average.
+        gain = torch.where(img_std < _FLAT_LAB_STD, torch.ones_like(gain), gain)
     matched = (source - img_mean) * gain + ref_mean
     return lab_to_rgb(matched) if in_lab else matched.clamp(0.0, 1.0)
 
@@ -462,11 +471,9 @@ def match_colors(
             f"Color Match method must be one of {COLOR_MATCH_METHODS}, "
             f"not '{method}'."
         )
-    image = image.float()
-    reference = reference.float()
     strength = max(0.0, min(1.0, float(strength)))
     if strength == 0.0:
-        return image
+        return image.float()
 
     if mask is not None:
         if mask.ndim == 2:
@@ -486,12 +493,9 @@ def match_colors(
     # Every method works frame by frame, so a few frames at a time give the
     # same picture as the whole clip at once.
     frames = image.shape[0]
-    channels = max(3, image.shape[3])
-    result = torch.empty(
-        (frames, image.shape[1], image.shape[2], channels),
-        dtype=image.dtype,
-        device=image.device,
-    )
+    if reference.shape[0] == 1:
+        reference = reference.float()
+    result = None
     for start in range(0, frames, _MATCH_CHUNK):
         part = slice(start, min(start + _MATCH_CHUNK, frames))
         part_mask = None
@@ -500,13 +504,16 @@ def match_colors(
             if invert_mask:
                 part_mask = 1.0 - part_mask
             part_mask = part_mask.expand(part.stop - part.start, -1, -1)
-        result[part] = _match_frames(
-            image[part],
-            reference if reference.shape[0] == 1 else reference[part],
+        matched = _match_frames(
+            image[part].float(),
+            reference if reference.shape[0] == 1 else reference[part].float(),
             strength,
             part_mask,
             method,
         )
+        if result is None:
+            result = matched.new_empty((frames, *matched.shape[1:]))
+        result[part] = matched
     return result
 
 

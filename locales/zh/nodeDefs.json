@@ -1380,7 +1380,7 @@
   },
   "AUSBOSS_NODES_SaveImage": {
     "display_name": "保存图像 🆎",
-    "description": "把 IMAGE 批次保存为 PNG、无损 WebP 或无损 JPEG XL，可以嵌入工作流，也可以特意不嵌入。文件名可以在这里组合（前缀加上你打开的标签：日期、时间、尺寸、防重名计数器、批次编号），也可以由 filename 输入直接指定，这样编辑或打标的流程能保留源文件名。caption 不为空时，会写一个同名的 .txt 文件，正好组成数据集的图片和标注。",
+    "description": "把 IMAGE 批次保存为 PNG、WebP、JPEG XL 或 AVIF，可以嵌入工作流，也可以特意不嵌入。文件名可以在这里组合（前缀加上你打开的标签：日期、时间、尺寸、防重名计数器、批次编号），也可以由 filename 输入直接指定，这样编辑或打标的流程能保留源文件名。caption 不为空时，会写一个同名的 .txt 文件，正好组成数据集的图片和标注。",
     "inputs": {
       "images": {
         "name": "图像"

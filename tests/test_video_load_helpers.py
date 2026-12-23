@@ -462,6 +462,29 @@ class LoadVideoNodeTests(unittest.TestCase):
         self.assertEqual(capped[2], 10)
         self.assertAlmostEqual(capped[6], 0.4, places=3)
 
+    def test_a_set_rate_starts_on_the_frame_the_timeline_stored(self):
+        # Frame 1 of a 12 fps clip is 0.0833 s and is stored as 0.08; frame
+        # 7 is 0.5833 s, stored as 0.58.
+        load = node_load_video.AusBossLoadVideo().load_video
+        for first in (1, 7):
+            stored, _ = frame_window_seconds(FPS, FRAMES, first, first)
+            natural = run_node(load("clip.mp4", stored, 0.0, 0, 0, max_frames=3))[0]
+            forced = run_node(load("clip.mp4", stored, 0.0, 0, 0, max_frames=3, force_rate=float(FPS)))[0]
+            self.assertTrue(torch.equal(natural, forced), first)
+
+    def test_sound_and_video_stop_at_the_trimmed_end(self):
+        # Two frames a second, every 2nd one: the only frame kept stands for
+        # a whole second, but the trim is half a second.
+        load = node_load_video.AusBossLoadVideo().load_video
+        ends = []
+        with patch.object(node_load_video, "core_trimmed_video", lambda _path, start, end: ends.append((start, end))):
+            for cap in (0, 5):
+                run_node(load("clip.mp4", 0.5, 1.0, 0, 0, every_nth=2, max_frames=cap, force_rate=2.0))
+        self.assertEqual(ends, [(0.5, 1.0), (0.5, 1.0)])
+        with patch.object(node_load_video, "lazy_audio_range", lambda _path, start, end: (start, end)):
+            window = run_node(load("clip.mp4", 0.5, 1.0, 0, 0, every_nth=2, force_rate=2.0))[1]
+        self.assertEqual(window, (0.5, 1.0))
+
     def test_single_frame_ignores_force_rate(self):
         result = run_node(
             node_load_video.AusBossLoadVideo().load_video("clip.mp4", 0.5, 0, 0, 0, single_frame=True, force_rate=60.0)
@@ -533,6 +556,52 @@ class LoadVideoNodeTests(unittest.TestCase):
         # A blocking decode inside the coroutine would have starved the
         # heartbeat entirely; off the loop it keeps being scheduled.
         self.assertGreater(ticks, 10)
+
+
+class SetRateTests(unittest.TestCase):
+    """force_rate on files whose frames are not evenly spaced, and the start
+    it opens on."""
+
+    def video(self, folder: Path, hundredths: list[int]) -> Path:
+        """Frame i starts at hundredths[i]; the last value is the end."""
+        path = folder / "uneven.mp4"
+        with av.open(str(path), "w") as container:
+            stream = container.add_stream("mpeg4", rate=100)
+            stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+            stream.codec_context.time_base = Fraction(1, 100)
+            stream.codec_context.max_b_frames = 0
+            packets = []
+            for index, start in enumerate(hundredths[:-1]):
+                frame = av.VideoFrame.from_ndarray(np.full((48, 64, 3), index * 40, dtype=np.uint8), format="rgb24")
+                frame.pts, frame.time_base = start, Fraction(1, 100)
+                packets += stream.encode(frame)
+            for packet in [*packets, *stream.encode()]:
+                at = hundredths.index(packet.pts)
+                packet.duration = hundredths[at + 1] - packet.pts
+                container.mux(packet)
+        return path
+
+    def test_the_last_frame_lasts_as_long_as_the_file_says(self):
+        cases = {
+            (0, 10, 20, 30, 100): [0, 1, 2] + [3] * 7,
+            (0, 10, 20, 90, 100): [0, 1] + [2] * 7 + [3],
+        }
+        for starts, expected in cases.items():
+            with self.subTest(starts=starts), tempfile.TemporaryDirectory() as tmp:
+                frames, _fps = decode_video_range(self.video(Path(tmp), list(starts)), 0, 0, 0, 0, 1, 0, 10.0)
+                self.assertEqual([round(float(frame.mean()) * 255 / 40) for frame in frames], expected)
+
+    def test_a_start_moves_onto_a_frame_only_across_the_stored_rounding(self):
+        from nodes._video_load_helpers import start_on_frame
+
+        for fps in (12.0, 23.976, 24.0, 30000 / 1001, 60.0):
+            for frame in range(0, 90):
+                stored, _ = frame_window_seconds(fps, 100, frame, frame)
+                self.assertAlmostEqual(start_on_frame({"fps": fps}, stored), frame / fps, places=6)
+        # A typed time in the middle of a frame is that time.
+        self.assertEqual(start_on_frame({"fps": 24.0}, 0.02), 0.02)
+        self.assertEqual(start_on_frame({"fps": 60.0}, 0.04), 0.04)
+        self.assertEqual(start_on_frame({"fps": 0}, 0.04), 0.04)
 
 
 class RecordingBar:

@@ -14,6 +14,7 @@ import { app } from "../../../scripts/app.js";
 import { isForeignRun } from "../shared/prompt_scope.mjs";
 import { keepKeyInField } from "../shared/canvas_passthrough.mjs";
 import { BRAND, chainCallback, keepDomWidgetWidthAuto, notifyAusbossChange } from "../shared/index.mjs";
+import { inputNumber } from "../shared/clip_rate.mjs";
 import { installNameTokens, previewName as previewTokens } from "../shared/name_tokens.mjs";
 import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs";
 import { makeScrubInput } from "../shared/scrub_input.mjs";
@@ -54,6 +55,7 @@ function ensureCss() {
 .ausboss-save-format-note{font-size:9px;font-weight:400;opacity:.75}
 .ausboss-save-quality{flex:none;width:74px;display:flex;flex-direction:column;gap:2px;color:#8ba3a1;font-size:9.5px;line-height:1;text-align:center;user-select:none}
 .ausboss-save-quality[hidden]{display:none}
+.ausboss-save-quality.linked{opacity:.5}
 .ausboss-save-row.linked .ausboss-card-text{color:#8ba3a1;font-family:${MONO}}
 .ausboss-save-tag{flex:none;color:${BRAND};font-size:11px;padding:0 4px;user-select:none}
 .ausboss-save-preview{flex:none;padding:6px 9px;border:1px solid #2a3437;border-radius:6px;background:#0b0f10;font-family:${MONO};overflow:hidden;pointer-events:auto}
@@ -93,6 +95,10 @@ function widget(node, name) {
 function value(node, name, fallback) {
   const target = widget(node, name);
   return target ? target.value : fallback;
+}
+
+function widgetLinkDriven(node, name) {
+  return Boolean(node.inputs?.some((input) => input?.widget?.name === name && input.link != null));
 }
 
 function filenameLinked(node) {
@@ -271,8 +277,8 @@ function buildCard(node) {
     png: "Lossless and most compatible. Preserves alpha and can embed the workflow for drag-back into ComfyUI.",
     "webp lossless": "Lossless and usually smaller than PNG. Preserves alpha; the workflow rides in EXIF.",
     "jxl lossless": "Lossless and compact. Needs pillow-jxl-plugin in ComfyUI's python; browser and node preview support is limited.",
-    "webp lossy": "A much smaller file that looks the same at a high Quality. Preserves alpha; opens almost everywhere.",
-    "avif lossy": "The smallest file at the same look, best for big photos. Preserves alpha; opens in current browsers. Needs Pillow 11.3 or newer.",
+    "webp lossy": "Usually a much smaller file that looks the same at a high Quality. Preserves alpha; opens almost everywhere.",
+    "avif lossy": "Usually the smallest file for photos at the same look. Preserves alpha; opens in current browsers. Needs Pillow 11.3 or newer.",
   };
   for (const [key, label] of Object.entries(FORMAT_LABELS)) {
     const button = el("button");
@@ -286,7 +292,7 @@ function buildCard(node) {
   const quality = makeScrubInput({
     value: value(node, "quality", 90), min: 1, max: 100, step: 1, decimals: 0,
     title: "Higher looks better and makes a bigger file. 90 is hard to tell from the original.",
-    onChange: (next) => setValue(node, "quality", next), onSettle: notifyAusbossChange,
+    onChange: (next) => { if (!widgetLinkDriven(node, "quality")) setValue(node, "quality", next); }, onSettle: notifyAusbossChange,
   });
   qualityBox.append(el("span", "", "Quality"), quality.root);
   formatRow.append(seg, qualityBox);
@@ -379,7 +385,15 @@ function buildCard(node) {
     for (const [key, chip] of chipButtons) chip.classList.toggle("on", Boolean(values[key]));
     for (const [key, button] of formatButtons) button.classList.toggle("on", values.format === key);
     qualityBox.hidden = !usesQuality(values.format);
-    if (Number.isFinite(values.quality)) quality.set(values.quality);
+    // A connected Quality shows what comes in, and cannot be typed over.
+    const linked = widgetLinkDriven(node, "quality");
+    const incoming = inputNumber(node, "quality", values.quality);
+    qualityBox.classList.toggle("linked", linked);
+    quality.root.inert = linked;
+    quality.set(Number.isFinite(incoming) ? incoming : null);
+    if (linked && incoming == null) quality.input.value = "";
+    quality.input.placeholder = linked ? "linked" : "";
+    qualityBox.title = linked ? "Quality comes from a connected input. Disconnect it to set it here." : "";
     const embed = !values.save_metadata ? "off" : values.civitai_info ? "civitai" : "on";
     for (const [key, button] of embedButtons) {
       button.classList.toggle("on", key === embed);

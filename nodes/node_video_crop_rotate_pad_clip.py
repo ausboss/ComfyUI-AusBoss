@@ -20,6 +20,7 @@ from ._video_load_helpers import (
     fixed_clip_window,
     lazy_audio_range,
     limit_clip_length,
+    start_on_frame,
 )
 
 
@@ -372,6 +373,8 @@ class AusBossVideoCropRotatePadClip:
             max_frames, last_seconds, fixed_frames = 0, 0.0, 0
         path = resolve_video_path(source_mode, video, local_path)
         nth = max(1, int(every_nth))
+        if float(force_rate or 0) > 0 and not clip_settings:
+            start_seconds = start_on_frame(video_metadata(path), start_seconds)
         window = clip_window_settings(path, video, source_mode, local_path, start_seconds, end_seconds, start_frame,
                                       end_frame, last_seconds, nth, force_rate, resize_to_megapixels, megapixels,
                                       resize_method, resolution_steps, values, max_frames)

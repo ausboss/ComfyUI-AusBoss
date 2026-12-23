@@ -534,6 +534,46 @@ class EdgeHaloTests(unittest.TestCase):
         out = apply_stitch(stitcher, shuffle_pixels(cropped), True)
         self.assertTrue(torch.equal(out, self.image))
 
+    def test_the_halo_fix_does_not_depend_on_how_the_clip_is_split(self):
+        # One soft edge on frame 0 used to switch the fix on for the first 8
+        # frames, and the brightest frame of the 8 set the limit for all.
+        count = 11
+        mask = torch.zeros((count, 32, 32))
+        mask[:, 8:24, 8:24] = 1.0
+        mask[0, 8:24, 8] = 0.5
+        patch = rand_image(1, 32, 32, seed=9).expand(count, -1, -1, -1).clone()
+        patch[0] *= 0.5
+        stitcher = build_canvas_stitcher(torch.zeros((count, 32, 32, 3)), mask)
+        out = apply_stitch(stitcher, patch, True)
+        for index in range(2, count):
+            self.assertTrue(torch.equal(out[index], out[1]), index)
+
+    def test_a_paste_area_shrunk_to_nothing_is_not_an_empty_mask(self):
+        from nodes._inpaint_crop_helpers import pastes_nothing, stitch_blend_from_mask
+
+        cropped, _, stitcher = build_crop(self.image, box_mask(64, 96, 30, 33, 40, 43), 1.2, 0, 8, mask_grow=-4)
+        self.assertFalse(bool(stitcher["blend"].any()))
+        self.assertFalse(pastes_nothing(stitcher))
+        self.assertTrue(pastes_nothing(build_crop(self.image, torch.zeros((1, 64, 96)), 1.2, 0, 8)[2]))
+        # A stitcher from a node that does not say goes by its paste mask.
+        band = torch.zeros((1, 64, 96))
+        band[:, :, :4] = 1.0
+        shrunk = stitch_blend_from_mask(band, 0, -4)
+        self.assertTrue(pastes_nothing(build_canvas_stitcher(self.image, shrunk)))
+
+    def test_grow_paste_can_empty_a_transform_without_pasting_everything(self):
+        from types import SimpleNamespace
+        from nodes._inpaint_crop_helpers import build_transform_stitcher
+        from nodes.node_inpaint_crop_stitch import AusBossStitchInpaint
+
+        mask = torch.zeros((1, 64, 96))
+        mask[:, :, :4] = 1.0
+        geometry = SimpleNamespace(output_width=96, output_height=64, pad_left=4, pad_top=0, crop_width=92, crop_height=64)
+        stitcher = build_transform_stitcher(self.image, mask, geometry, 0, -4)
+        self.assertFalse(bool(stitcher["blend"].any()))
+        out = AusBossStitchInpaint().stitch(stitcher, 1.0 - self.image, empty_mask="paste all")[0]
+        self.assertTrue(torch.equal(out, self.image))
+
     def test_spread_keeps_the_untouched_region_bit_identical(self):
         patch = shuffle_pixels(self.cropped)
         untouched, band = blend_bands(self.stitcher)

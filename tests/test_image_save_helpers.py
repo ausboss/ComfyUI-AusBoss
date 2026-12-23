@@ -466,9 +466,17 @@ class LossyEncodeTests(unittest.TestCase):
     with the workflow and the transparency still in it."""
 
     def formats(self):
+        from PIL import features
         from nodes._image_save_helpers import LOSSY_FORMATS, avif_available
 
-        return [name for name in LOSSY_FORMATS if name != "avif lossy" or avif_available()]
+        # Pillow's own answer, so a broken avif_available cannot skip AVIF.
+        self.assertEqual(avif_available(), bool(features.check("avif")))
+        for name in LOSSY_FORMATS:
+            if name == "avif lossy" and not features.check("avif"):
+                with self.subTest(format=name):
+                    self.skipTest("this Pillow has no AVIF")
+                continue
+            yield name
 
     def picture(self):
         yy, xx = torch.meshgrid(torch.linspace(0, 1, 128), torch.linspace(0, 1, 128), indexing="ij")
@@ -523,6 +531,20 @@ class LossyEncodeTests(unittest.TestCase):
 
 
 class SaveImageLossyTests(SaveImageNodeTests):
+    def test_a_missing_encoder_only_matters_when_something_is_written(self):
+        from unittest.mock import patch
+        from nodes import _image_save_helpers as helpers
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(helpers, "avif_available", return_value=False):
+            images = torch.rand(1, 32, 32, 3)
+            settings = {"images": images, "filename_prefix": "x", "format": "avif lossy", "name_counter": False}
+            with self.assertRaisesRegex(RuntimeError, "Pillow 11.3"):
+                self.run_node(tmp, **settings)
+            self.assertEqual([path for path in Path(tmp).rglob("*") if path.is_file()], [])
+            (Path(tmp) / "x.avif").write_bytes(b"kept")
+            self.run_node(tmp, **settings, on_existing="skip")
+            self.assertEqual((Path(tmp) / "x.avif").read_bytes(), b"kept")
+
     def test_the_node_passes_quality_on_and_names_the_file(self):
         with tempfile.TemporaryDirectory() as tmp:
             images = torch.rand(1, 64, 64, 3, generator=torch.Generator().manual_seed(2))

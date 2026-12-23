@@ -179,8 +179,8 @@ class AusBossSaveImage:
                             "jxl lossless is the most compact; it needs the "
                             "optional pillow-jxl-plugin in ComfyUI's python and "
                             "few browsers preview it. webp lossy and avif lossy "
-                            "make much smaller files that look the same at a "
-                            "high quality; avif is the smallest."
+                            "usually make much smaller files that look the same at a "
+                            "high quality; avif is usually the smallest for photos."
                         ),
                     },
                 ),
@@ -430,7 +430,6 @@ class AusBossSaveImage:
         if folder_paths is None:
             raise RuntimeError("Save Image requires ComfyUI's folder_paths at runtime.")
         extension = FORMAT_EXTENSIONS[format]
-        require_format(format)
         # --disable-metadata is the server owner's call and beats the widget.
         embed = save_metadata and not metadata_disabled()
         if embed and prompt_number is not None:
@@ -509,6 +508,9 @@ class AusBossSaveImage:
             # the run before the first frame lands, not after.
             planned = plan_destinations(settings, count, now, root, output_root)
             actions = settle_destinations(planned, has_caption, output_root)
+            if any(action != "skip" for action in actions):
+                # Before the first folder or file is made.
+                require_format(format)
 
             saved: list[Path] = []
             saved_frames = []
