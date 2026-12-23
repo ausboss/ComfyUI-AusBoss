@@ -28,6 +28,9 @@ All notable changes to ComfyUI-AusBoss are documented here.
   default and works as before.
 - **Krea 2 Outpaint Model Patch works without a stitcher.** Leave it unwired and
   the reference covers the whole canvas, which is what a pose LoRA needs.
+- **Cast Canvas runs on the newest ComfyUI again.** On ComfyUI's development
+  version it stopped with "'Qwen2Tokenizer' object has no attribute
+  'convert_ids_to_tokens'". Both versions of the node are fixed.
 
 ## 2.34.0 - 2026-12-21
 

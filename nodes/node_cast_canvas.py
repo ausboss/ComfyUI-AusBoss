@@ -149,25 +149,23 @@ def _hf_tokenizer(clip):
 
 def _token_bytes(clip, tokens):
     """The bytes each token of the first chunk stands for; an embedding stands for none."""
-    hf = _hf_tokenizer(clip)
+    tokenizer = _hf_tokenizer(clip)
     entries = next(iter(tokens.values()))[0]
-    if hf is None or not entries or not isinstance(entries[0][0], int) or hf.convert_ids_to_tokens(entries[0][0]) != "<|im_start|>":
+    # the word list is the one lookup every tokenizer class ComfyUI has used offers
+    pieces = {} if tokenizer is None else {number: piece for piece, number in tokenizer.get_vocab().items()}
+    if not entries or not isinstance(entries[0][0], int) or pieces.get(entries[0][0]) != "<|im_start|>":
         raise ValueError(
             "This text encoder does not fit. Cast Canvas · MOSS-Image needs Qwen3.5 9B loaded as type "
             "moss_image; Cast Canvas · Krea 2 needs Qwen3-VL 4B loaded as type krea2."
         )
-    special = set(hf.all_special_tokens) | set(hf.get_added_vocab())
     table = _byte_table()
     out = []
     for entry in entries:
         if not isinstance(entry[0], int):
             out.append(b"")
             continue
-        piece = hf.convert_ids_to_tokens(entry[0])
-        if piece in special:
-            out.append(piece.encode("utf-8"))
-        else:
-            out.append(bytes(table.get(ch, 0x3F) for ch in piece))
+        # special tokens are plain ASCII, which the table maps to itself
+        out.append(bytes(table.get(ch, 0x3F) for ch in pieces.get(entry[0], "")))
     return out
 
 
