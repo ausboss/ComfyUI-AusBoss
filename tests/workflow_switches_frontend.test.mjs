@@ -98,7 +98,7 @@ function page() {
       proto[name] = function (...args) { const result = previous?.apply(this, args); callback.apply(this, args); return result; };
     },
     keepDomWidgetWidthAuto() {}, holdNodeMinWidth() {}, holdVueNodeMinWidth() {}, pinVuePanelHeight() {},
-    ensureCardCss() {}, keepKeyInField() {}, notifyAusbossChange() {}, showToast() {}, commitWidgetValue() {}, onPaste() {},
+    ensureCardCss() {}, keepKeyInField() {}, notifyAusbossChange() {}, showToast() {}, commitWidgetValue() {}, followTargets() {},
     queueMicrotask: (callback) => microtasks.push(callback),
     setTimeout: (callback) => { const id = ++nextTimer; timers.set(id, callback); return id; },
     clearTimeout: (id) => timers.delete(id),

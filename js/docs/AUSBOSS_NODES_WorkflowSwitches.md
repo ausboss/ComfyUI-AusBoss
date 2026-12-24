@@ -217,11 +217,15 @@ page tells it what to write.
   wire the picture that should pass through into the first one. A node with
   no input of that kind (a decode: latent in, picture out) passes nothing,
   so the nodes that read it belong in the same switch.
-- **A switch finds its nodes by id.** A deleted node drops out of its
-  switch. A copy of a node is not in the switch. A card copied together with
-  its nodes and groups switches the copies, so a whole workflow pasted into
-  a new tab keeps working switches. A card copied on its own switches the
-  same nodes as the original.
+- **Copying a card to another workflow.** Copy the card together with its
+  nodes and it switches the copies, also when the lot is inside one subgraph
+  box. Copied on its own, it looks for a node of the same kind with the same
+  title in the workflow it lands in. When there is none, or more than one, it
+  lets go of that node, so it never changes a node it was not made for. Add
+  your own node from the switch's menu. Files brought in with **Insert
+  Workflow** need to be saved with this version first.
+- **A copy of a node is not in the switch**, and a deleted node drops out of
+  its switch.
 - **"empty" next to a switch** means none of its nodes are in this workflow,
   so there is nothing to turn on. A workflow pasted and saved on a version
   before 2.20.3 stays this way. Open the original file again, or add nodes

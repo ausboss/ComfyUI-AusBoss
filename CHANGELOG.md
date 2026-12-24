@@ -2,6 +2,16 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Workflow Switches keep working when you copy them into another workflow.**
+  Since a recent ComfyUI update a pasted switch still pointed at the old node
+  numbers, so it went grey, or changed an unrelated node that had the number.
+  It now follows its own nodes, also inside a pasted subgraph box. A card
+  copied without its nodes finds the matching node in the new workflow, or
+  lets go. Callout links follow too, and pasted Workflow Bookmarks get a free
+  key again.
+
 ## 2.36.0 - 2026-12-23
 
 - **Color Match handles long clips without filling your memory.** It worked on

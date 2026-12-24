@@ -269,6 +269,20 @@ export function pastedLink(selected, pasted) {
   return `[${words}](${target.url})`;
 }
 
+// The nodes and groups a note's links name, for js/shared/paste_ids.mjs.
+export function linkTargets(text) {
+  const targets = { nodes: [], groups: [] };
+  const note = (raw) => {
+    const target = linkTarget(raw);
+    if (target?.group !== undefined) targets.groups.push(target.group);
+    else if (target?.link !== undefined) targets.nodes.push(target.link);
+  };
+  const source = String(text ?? "");
+  for (const match of source.matchAll(WORDS_LINK_RE)) note(match[2]);
+  for (const match of source.matchAll(ARROW_RE)) if (match[2] !== undefined) note(`#${match[2]}`);
+  return targets;
+}
+
 // A pasted note's text, its links pointed at the pasted copies of the nodes
 // and groups they name. `nodes` and `groups` map an old id (as text) to its
 // copy's id (js/shared/paste_ids.mjs). A link to anything the paste did not

@@ -42,9 +42,9 @@ import {
   choiceState, choosePlan, flipTo, frameBounds, freeForChoice, groupBounds, hasChoices, hasOffSide, heldCount, listedRows, modeMatters, moveSwitch,
   normalizeSettings, offFreshCount, offHeldCount, pairValue, placeNodes, readGroups, readSwitches, removeMembers, removeOffMembers,
   removeSwitch, renameSwitch, repointSwitches, rowLabel, rowsSignature, sameChoice, saveValues, settlePlan, snapshotNode, suggestTitle,
-  switchAllPlan, switchPlan, valueAllPlan, valuePlan,
+  switchAllPlan, switchPlan, switchTargets, valueAllPlan, valuePlan,
 } from "../shared/workflow_switches.mjs";
-import { onPaste } from "../shared/paste_ids.mjs";
+import { followTargets } from "../shared/paste_ids.mjs";
 
 const NODE_CLASS = "AUSBOSS_NODES_WorkflowSwitches";
 const CSS_ID = "ausboss-workflow-switches-css";
@@ -1274,23 +1274,25 @@ app.registerExtension({
   name: "AusBoss.WorkflowSwitches",
   setup() {
     ensureRedrawHook();
-    // A card copied with its parts follows the copies. Without this a whole
-    // workflow pasted into a new tab reads "empty" on every row.
-    onPaste(({ nodes, groups, created }) => {
-      for (const node of created) {
-        if (!isSwitches(node)) continue;
-        const moved = repointSwitches(node.properties?.[SETTINGS_PROPERTY], nodes, groups);
-        if (!moved) continue;
-        node.properties[SETTINGS_PROPERTY] = moved;
-        const state = node.__ausbossWorkflowSwitches;
-        if (state) refresh(state);
-      }
-    });
   },
   beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData?.name !== NODE_CLASS) return;
     // Never part of a prompt: the frontend leaves virtual nodes out.
     nodeType.prototype.isVirtualNode = true;
+
+    // A copied card follows its parts: their copies when they came along, or
+    // the same nodes in the workflow it lands in.
+    followTargets(nodeType, {
+      chainCallback,
+      targets: (node) => switchTargets(node.properties?.[SETTINGS_PROPERTY]),
+      follow(node, nodes, groups) {
+        const moved = repointSwitches(node.properties?.[SETTINGS_PROPERTY], nodes, groups);
+        if (!moved) return;
+        node.properties[SETTINGS_PROPERTY] = moved;
+        const state = node.__ausbossWorkflowSwitches;
+        if (state) refresh(state);
+      },
+    });
 
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
       this.isVirtualNode = true;

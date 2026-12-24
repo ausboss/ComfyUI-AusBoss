@@ -17,6 +17,7 @@ import {
   DOUBLE_ARROWS,
   arrowText,
   fitFontSize,
+  linkTargets,
   parseBlocks,
   parseCard,
   pastedLink,
@@ -28,7 +29,7 @@ import {
   urlLabel,
   wrapLink,
 } from "../shared/callout.mjs";
-import { onPaste } from "../shared/paste_ids.mjs";
+import { followTargets } from "../shared/paste_ids.mjs";
 import { keepKeyInField } from "../shared/canvas_passthrough.mjs";
 import { WIDGET_FRAME, fillNodeHeight } from "../shared/panel_layout.mjs";
 import { hideInputsInDef, hideWidget } from "../shared/widget_visibility.mjs";
@@ -740,23 +741,21 @@ function buildPanel(node) {
 
 app.registerExtension({
   name: "AusBoss.Callout",
-  setup() {
-    // A note copied with what its links name follows the copies.
-    onPaste(({ nodes, groups, created }) => {
-      for (const node of created) {
-        if (!CALLOUT_TYPES.has(node?.comfyClass) && !CALLOUT_TYPES.has(node?.type)) continue;
-        const state = buildPanel(node);
-        if (!state) continue;
-        const text = repointLinks(state.valueWidget.value, nodes, groups);
-        if (text === null) continue;
-        state.valueWidget.value = text;
-        renderText(state);
-      }
-    });
-  },
   beforeRegisterNodeDef(nodeType, nodeData) {
     if (!CALLOUT_TYPES.has(nodeData?.name)) return;
     hideInputsInDef(nodeData, ["text"]);
+    // A copied note's links follow what they name.
+    followTargets(nodeType, {
+      chainCallback,
+      targets: (node) => linkTargets(node.__ausbossCallout?.valueWidget?.value),
+      follow(node, nodes, groups) {
+        const state = buildPanel(node);
+        const text = state && repointLinks(state.valueWidget.value, nodes, groups);
+        if (typeof text !== "string") return;
+        state.valueWidget.value = text;
+        renderText(state);
+      },
+    });
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
       if (nodeData.name === "AUSBOSS_NODES_CalloutTile") {
         this.properties ??= {};

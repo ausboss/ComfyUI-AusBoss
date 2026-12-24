@@ -1,58 +1,121 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { onPaste, pastedIds } from "../js/shared/paste_ids.mjs";
+import { TARGETS_PROPERTY, describeTargets, findTargets, followTargets, onPasted } from "../js/shared/paste_ids.mjs";
+import { repointSwitches, switchTargets } from "../js/shared/workflow_switches.mjs";
 
-class Group {
-  constructor(id) {
-    this.id = id;
-  }
-}
+const node = (id, type, pos, title = type, more = {}) => ({ id, type, pos, title, ...more });
+const put = (graph, ...items) => {
+  for (const item of items) item.graph = graph;
+  graph._nodes.push(...items);
+  return graph;
+};
+const graphOf = (...items) => put({ _nodes: [], _groups: [] }, ...items);
+const maps = (found) => [[...found.nodes], [...found.groups]];
 
-test("a paste's old ids map to the copies' ids; groups by the order they were made", () => {
-  const isGroup = (item) => item instanceof Group;
-  const result = {
-    nodes: new Map([[41, { id: 151 }], ["105", { id: "152" }]]),
-    created: [new Group(7), new Group(8), { id: 151 }, { id: "152" }],
-  };
-  const ids = pastedIds(result, [3, 4], isGroup);
-  assert.deepEqual([...ids.nodes], [["41", 151], ["105", "152"]]);
-  assert.deepEqual([...ids.groups], [["3", 7], ["4", 8]]);
-  assert.equal(ids.created.length, 4);
-  // A group the frontend did not make: none is matched rather than a wrong one.
-  assert.deepEqual([...pastedIds(result, [3], isGroup).groups], []);
-  assert.deepEqual(pastedIds(undefined), { nodes: new Map(), groups: new Map(), created: [] });
+test("a card says what its targets are: kind, title and place from the card", () => {
+  const card = node(1, "Card", [100, 100]);
+  const graph = graphOf(card, node(5, "Loader", [400, 90]), node(6, "9f0c-uuid", [0, 0], "Box", { subgraph: {} }));
+  graph._groups.push({ id: 3, title: "Models", pos: [380, 40] });
+  assert.deepEqual(describeTargets(card, { nodes: ["5", 6, 99], groups: [3] }), {
+    nodes: { 5: ["Loader", "Loader", 300, -10], 6: ["subgraph", "Box", -100, -100] },
+    groups: { 3: ["group", "Models", 280, -60] },
+  });
+  assert.equal(describeTargets(card, { nodes: [99], groups: [] }), null);
 });
 
-test("every paste reaches the handlers, and the frontend gets its own result back", () => {
-  const calls = [];
-  class Canvas {
-    _deserializeItems(items) {
-      for (const group of items.groups) group.id = -1; // the frontend renumbers what it is handed
-      return { nodes: new Map([[5, { id: 20 }]]), created: [new Group(30), { id: 20 }] };
+test("a whole paste: every target is its copy, not the node that has the old number", () => {
+  const source = graphOf(node(1, "Card", [0, 0]), node(39, "uuid-a", [500, 0], "Make", { subgraph: {} }), node(10, "Loader", [0, 200]));
+  source._groups.push({ id: 2, title: "Models", pos: [-10, 150] });
+  const described = describeTargets(source._nodes[0], { nodes: [39, 10], groups: [2] });
+  const card = node(200, "Card", [9000, 50]);
+  // 39 and 10 are in use here: another box, and a loader just like the source's.
+  const graph = graphOf(
+    node(39, "uuid-z", [1, 1], "Other", { subgraph: {} }), node(10, "Loader", [5, 5]),
+    card, node(201, "uuid-new", [9500, 50], "Make", { subgraph: {} }), node(202, "Loader", [9000, 250]),
+  );
+  graph._groups.push({ id: 2, title: "Models", pos: [0, 0] }, { id: 7, title: "Models", pos: [8990, 200] });
+  assert.deepEqual(maps(findTargets(card, described, true)), [[["10", 202], ["39", 201]], [["2", 7]]]);
+});
+
+test("a card pasted without its nodes finds the only one like it, and lets go of the rest", () => {
+  const described = { nodes: { 5: ["Loader", "Main", 1, 1], 6: ["Size", "Size", 2, 2], 7: ["Loader", "Two", 3, 3] } };
+  const card = node(200, "Card", [0, 0]);
+  const graph = graphOf(
+    node(5, "Unrelated", [900, 0]), card, node(31, "Loader", [500, 0], "Main"),
+    node(32, "Loader", [600, 0], "Two"), node(33, "Loader", [700, 0], "Two"),
+  );
+  assert.deepEqual([...findTargets(card, described, true).nodes], [["5", 31], ["6", null], ["7", null]]);
+  // On its own in the same workflow it keeps switching the same node.
+  assert.deepEqual([...findTargets(node(201, "Card", [50, 50], "Card", { graph }), { nodes: { 31: ["Loader", "Main", 9, 9] } }, true).nodes], []);
+});
+
+test("a file that opens keeps its ids; a renumbered box inside a paste is followed", () => {
+  const described = { nodes: { 5: ["Loader", "Main", 100, 0] } };
+  const card = node(1, "Card", [0, 0]);
+  graphOf(card, node(5, "Loader", [700, 0], "Renamed"), node(6, "Loader", [100, 0], "Main"));
+  assert.deepEqual([...findTargets(card, described, false).nodes], []);
+  const inside = node(1, "Card", [0, 0]);
+  graphOf(inside, node(88, "Loader", [100, 0], "Main"));
+  assert.deepEqual([...findTargets(inside, described, false).nodes], [["5", 88]]);
+  const gone = node(1, "Card", [0, 0]);
+  graphOf(gone, node(9, "Size", [100, 0]));
+  assert.deepEqual([...findTargets(gone, described, false).nodes], []);
+});
+
+// The way the frontend copies: serialize, configure a copy that is in no
+// graph, serialize that one, then configure the pasted node with id -1.
+test("copy, then paste, through the node's own callbacks", async () => {
+  class Card {
+    constructor(id, pos) {
+      Object.assign(this, { id, pos, type: "Card", title: "Card", properties: {} });
+    }
+    serialize() {
+      const saved = { id: this.id, pos: [...this.pos], properties: structuredClone(this.properties) };
+      this.onSerialize?.(saved);
+      return saved;
+    }
+    configure(saved) {
+      this.properties = structuredClone(saved.properties);
+      this.onConfigure?.(saved);
     }
   }
-  globalThis.LiteGraph = { LGraphCanvas: Canvas, LGraphGroup: Group };
-  const warn = console.warn;
-  const warned = [];
-  console.warn = (...args) => warned.push(args);
-  try {
-    onPaste((ids) => calls.push(ids));
-    onPaste(() => {
-      throw new Error("one handler failing never breaks the paste");
-    });
-    const result = new Canvas()._deserializeItems({ nodes: [{ id: 5 }], groups: [{ id: 2 }] });
-    assert.deepEqual([...result.nodes.keys()], [5]);
-    assert.equal(calls.length, 1);
-    assert.deepEqual([...calls[0].nodes], [["5", 20]]);
-    assert.deepEqual([...calls[0].groups], [["2", 30]]);
-    // Wrapped once, however many handlers.
-    onPaste(() => {});
-    new Canvas()._deserializeItems({ nodes: [], groups: [] });
-    assert.equal(calls.length, 2);
-    assert.equal(warned.length, 2);
-  } finally {
-    console.warn = warn;
-    delete globalThis.LiteGraph;
-  }
+  const pastes = [];
+  const chainCallback = (proto, name, fn) => {
+    const prior = proto[name];
+    proto[name] = function (...args) {
+      prior?.apply(this, args);
+      fn.apply(this, args);
+    };
+  };
+  followTargets(Card, {
+    chainCallback,
+    targets: (card) => switchTargets(card.properties.set),
+    follow(card, nodes, groups) {
+      card.properties.set = repointSwitches(card.properties.set, nodes, groups) ?? card.properties.set;
+    },
+  });
+  onPasted(Card, chainCallback, (cards) => pastes.push(cards.length));
+
+  const card = new Card(1, [0, 0]);
+  graphOf(card, node(39, "Loader", [300, 0]), node(40, "Size", [600, 0]));
+  card.properties.set = { switches: [{ id: 1, title: "VRAM", nodes: [40], on: { 39: { name: "a" } }, off: { 39: { name: "b" } } }] };
+  const copy = new Card(undefined, [0, 0]);
+  copy.configure(card.serialize());
+  const clip = copy.serialize();
+  assert.equal(TARGETS_PROPERTY in card.properties, false);
+  await null;
+
+  const pasted = new Card(undefined, [0, 0]);
+  pasted.configure({ ...clip, id: -1 });
+  Object.assign(pasted, { id: 71, pos: [1000, 500] });
+  graphOf(node(39, "Other", [0, 0]), pasted, node(72, "Loader", [1300, 500]));
+  await null;
+  const [entry] = pasted.properties.set.switches;
+  assert.deepEqual(Object.keys(entry.on), ["72"]);
+  assert.deepEqual(Object.keys(entry.off), ["72"]);
+  // Not copied and not here: let go, so no unrelated node 40 is ever switched.
+  assert.deepEqual(entry.nodes, []);
+  assert.equal(TARGETS_PROPERTY in pasted.properties, false);
+  assert.deepEqual(pastes, [1]);
 });
