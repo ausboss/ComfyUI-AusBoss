@@ -17,7 +17,7 @@ import {
   notifyAusbossChange,
   showToast,
 } from "../shared/index.mjs";
-import { onPaste } from "../shared/paste_ids.mjs";
+import { onPasted } from "../shared/paste_ids.mjs";
 import { holdNodeMinWidth, pinVuePanelHeight } from "../shared/panel_layout.mjs";
 import { makeScrubInput } from "../shared/scrub_input.mjs";
 import { makeSlideSwitch } from "../shared/slide_switch.mjs";
@@ -1092,21 +1092,6 @@ app.registerExtension({
       if (recordingState) stopRecording(recordingState);
     });
 
-    // Auto-increment colliding shortcut keys on paste/duplicate.
-    onPaste(({ created }) => {
-      const pasted = created.filter(isBookmarkNode);
-      if (!pasted.length) return;
-      const entries = activeEntries();
-      const changes = reassignPastedShortcuts(pasted, entries, { separateNumpad: separateNumpad() });
-      for (const { node, nextKey } of changes) {
-        const cur = readBookmark(node);
-        node.properties ??= {};
-        node.properties[BOOKMARK_PROPERTY] = normalizeBookmark({ ...cur, key: nextKey });
-      }
-      if (changes.length) notifyAusbossChange();
-      syncAll();
-    });
-
     scheduleSync();
   },
   getCanvasMenuItems() {
@@ -1134,6 +1119,19 @@ app.registerExtension({
   beforeRegisterNodeDef(nodeType, nodeData) {
     if (nodeData?.name !== NODE_CLASS) return;
     nodeType.prototype.isVirtualNode = true;
+
+    // Auto-increment colliding shortcut keys on paste/duplicate.
+    onPasted(nodeType, chainCallback, (pasted) => {
+      const entries = activeEntries();
+      const changes = reassignPastedShortcuts(pasted, entries, { separateNumpad: separateNumpad() });
+      for (const { node, nextKey } of changes) {
+        const cur = readBookmark(node);
+        node.properties ??= {};
+        node.properties[BOOKMARK_PROPERTY] = normalizeBookmark({ ...cur, key: nextKey });
+      }
+      if (changes.length) notifyAusbossChange();
+      syncAll();
+    });
 
     chainCallback(nodeType.prototype, "onNodeCreated", function () {
       this.isVirtualNode = true;

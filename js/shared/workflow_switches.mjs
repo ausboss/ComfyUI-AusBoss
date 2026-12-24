@@ -1212,29 +1212,43 @@ export function saveValues(settings, id, side, snapshots) {
 
 // ---------- after a paste ----------
 
+// Every node and group a card's switches name, for js/shared/paste_ids.mjs.
+export function switchTargets(raw) {
+  const { switches } = normalizeSettings(raw);
+  return {
+    nodes: switches.flatMap((entry) => [
+      ...entry.nodes, ...(entry.nodes_off ?? []), ...Object.keys(entry.on ?? {}), ...Object.keys(entry.off ?? {}),
+    ]),
+    groups: switches.flatMap((entry) => [...entry.groups, ...(entry.groups_off ?? [])]),
+  };
+}
+
 // A pasted card's switches, pointed at the pasted copies of their parts.
-// `nodes` and `groups` map an old id (as text) to its copy's id
-// (js/shared/paste_ids.mjs). An id the paste did not copy is kept, so a card
-// pasted on its own still switches the parts it switched before. Returns
+// `nodes` and `groups` map an old id (as text) to its copy's id, or to null
+// when the part is not in this workflow: the switch lets go of it, so it never
+// changes an unrelated node that has the number. Any other id is kept. Returns
 // null when no id changes.
 export function repointSwitches(raw, nodes, groups) {
   const settings = normalizeSettings(raw);
   let changed = false;
   const follow = (map) => (id) => {
     const copy = map?.get(String(id));
-    if (copy === undefined || copy === null) return id;
+    if (copy === undefined) return id;
     changed = true;
     return copy;
   };
   const node = follow(nodes);
   const group = follow(groups);
-  const side = (values) => Object.fromEntries(Object.entries(values).map(([id, held]) => [String(node(id)), held]));
+  const kept = (id) => id !== null;
+  const side = (values) => Object.fromEntries(
+    Object.entries(values).map(([id, held]) => [node(id), held]).filter(([id]) => kept(id)),
+  );
   const switches = settings.switches.map((entry) => ({
     ...entry,
-    nodes: entry.nodes.map(node),
-    groups: entry.groups.map(group),
-    ...(entry.nodes_off ? { nodes_off: entry.nodes_off.map(node) } : {}),
-    ...(entry.groups_off ? { groups_off: entry.groups_off.map(group) } : {}),
+    nodes: entry.nodes.map(node).filter(kept),
+    groups: entry.groups.map(group).filter(kept),
+    ...(entry.nodes_off ? { nodes_off: entry.nodes_off.map(node).filter(kept) } : {}),
+    ...(entry.groups_off ? { groups_off: entry.groups_off.map(group).filter(kept) } : {}),
     on: side(entry.on),
     off: side(entry.off),
   }));
