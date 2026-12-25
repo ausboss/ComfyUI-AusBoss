@@ -84,6 +84,7 @@ import {
   piecesInside,
   prefixStamps,
   previewPixels,
+  readoutPick,
   readoutText,
   sameTouches,
   sharedPixels,
@@ -1252,14 +1253,8 @@ function syncLine(face) {
     readout.title = "The arrows swap this pick for the next thing it could mean.";
     return;
   }
-  let only = null;
-  let name = "";
-  if (count === 1) {
-    const first = groups[0].first;
-    const item = face.items[first];
-    name = item.t === "name" && !item.q ? item.w : item.t === "subject" || item.t === "background" ? `the ${item.t}` : "";
-    only = item.t === "tap" || item.t === "name" ? "thing" : groups[0].paint || face.itemNotes?.[first]?.as === "paint" ? "paint" : "under";
-  }
+  const first = count === 1 ? groups[0].first : -1;
+  const pick = count === 1 ? readoutPick(face.items[first], { paint: groups[0].paint, note: face.itemNotes?.[first] }) : null;
   // A pick that Soften has thinned out says so, where the eye already is.
   if (face.faint && face.exact) {
     readout.textContent = `faint mask: Soften ${settings(face).soften} is wider than the pick`;
@@ -1270,7 +1265,7 @@ function syncLine(face) {
   }
   readout.classList.remove("warn");
   readout.title = "";
-  readout.textContent = readoutText({ count, share: face.share ?? 0, only, name, waiting: !face.exact });
+  readout.textContent = readoutText({ count, share: face.share ?? 0, ...pick, waiting: !face.exact });
   readout.classList.toggle("quiet", !count || !(face.share > 0));
 }
 

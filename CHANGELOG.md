@@ -11,6 +11,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
   copied without its nodes finds the matching node in the new workflow, or
   lets go. Callout links follow too, and pasted Workflow Bookmarks get a free
   key again.
+- **Mask by Touch names what you typed under the picture.** After typing a
+  name such as "woman", the line there said "the thing under your paint",
+  though nothing was painted. It now says "every woman", like the chip below
+  it, or "5 × bird" when it found five.
 
 ## 2.36.0 - 2026-12-23
 
