@@ -31,7 +31,8 @@ The **Upscaler** list shows what is installed, one entry per model file:
   `transformer/diffusion_pytorch_model.safetensors` from
   [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0),
   works too and looks the same. The node recognises a file by what it holds, so
-  a folder or a new name is fine. The Flash version does not run here.
+  a folder or a new name is fine. A workflow saved with one of the two runs with
+  the other if that is the one you have. The Flash version does not run here.
   It needs the FLUX VAE, `ae.safetensors`, in `models/vae`. It adds fine
   detail such as hair, pores and fabric.
 - **Model**: any upscale model in `models/upscale_models`. It is quick and

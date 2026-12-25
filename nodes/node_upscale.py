@@ -251,7 +251,10 @@ class AusBossUpscale:
         # Saved by its file name (as a download names it): the one copy in a subfolder.
         base = filename.replace("\\", "/").rsplit("/", 1)[-1]
         copies = [name for name in files if name.replace("\\", "/").rsplit("/", 1)[-1] == base]
-        return (method, copies[0]) if len(copies) == 1 else None
+        if len(copies) == 1:
+            return method, copies[0]
+        # The Kandinsky files are one model, full or compressed: run the one that is here.
+        return (method, files[0]) if method.key == "kandinsky" and files else None
 
     def upscale(self, image, upscaler, scale, vae, creativity, seed, color_fix, compare=False, compare_with="",
                 video=False, unique_id=None, extra_pnginfo=None):
