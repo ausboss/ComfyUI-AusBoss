@@ -108,6 +108,14 @@ class ChoiceTests(unittest.TestCase):
             self.assertIn(filename, choice)
             self.assertTrue(choice.startswith(method.prefix + " · "))
 
+    def test_a_flash_file_is_not_offered(self):
+        """Kandinsky ImageSR 2.0 Flash has the same tables but other layers: this node can't run it."""
+        flash = {name: shape for name, shape in methods.KANDINSKY_SR_MARKERS.items() if "to_query" not in name}
+        flash["visual_transformer_blocks.0.self_attention.qkv.weight"] = [4608, 2560]
+        path = Path(self.temp.name) / "diffusion_models" / "flash.safetensors"
+        write_header(path, flash)
+        self.assertFalse(methods.is_kandinsky_sr(str(path)))
+
     def test_unknown_choice(self):
         for bad in ["", "Nope · x", "SeedVR2", 5]:
             with self.assertRaises(ValueError):

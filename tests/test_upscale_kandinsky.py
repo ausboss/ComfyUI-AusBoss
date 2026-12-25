@@ -7,6 +7,7 @@ elsewhere the model tests skip and the tile tests still run.
 
 from __future__ import annotations
 
+from functools import partial
 import os
 from pathlib import Path
 import sys
@@ -152,6 +153,20 @@ class ModelTests(unittest.TestCase):
         with torch.no_grad():
             self.assertFalse(torch.allclose(model(z, 0), model(z, 25)))
 
+    def test_the_last_layer_gets_one_number_type(self):
+        """ComfyUI 0.50 fuses that layer's norm and shift, and mixing bf16 with float32 there made every picture black."""
+        torch.manual_seed(0)
+        model = model_module.KandinskySR(model_dim=256, ff_dim=512, num_blocks=1, operations=comfy.ops.manual_cast,
+                                         dtype=torch.bfloat16)
+        for param in model.parameters():
+            torch.nn.init.normal_(param, std=0.02)
+        seen = []
+        model.out_layer.register_forward_pre_hook(lambda _, args: seen.extend(value.dtype for value in args))
+        with torch.no_grad():
+            out = model(torch.randn(1, 16, 8, 8), 19)
+        self.assertEqual(len(set(seen)), 1, seen)
+        self.assertTrue(torch.isfinite(out).all())
+
     def test_state_dict_names_match_the_file(self):
         model = self.tiny()
         names = set(model.state_dict())
@@ -173,6 +188,39 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(len(builds), 1)
         ksr.release()
 
+    def test_the_int8_file_loads_and_matches(self):
+        """ComfyUI's own template uses the 4 GB INT8 file: its layers carry a scale and a format note."""
+        import json
+
+        from safetensors.torch import save_file
+
+        plain = self.tiny()
+        weights = {name: tensor.clone().contiguous() for name, tensor in plain.state_dict().items()}
+        packed = {}
+        for name, tensor in weights.items():
+            layer = name.rsplit(".", 1)[0]
+            if "visual_transformer_blocks" not in name or tensor.ndim != 2 or not name.endswith("layer.weight"):
+                packed[name] = tensor
+                continue
+            scale = tensor.abs().amax(dim=1, keepdim=True) / 127
+            packed[name] = (tensor / scale).round().to(torch.int8)
+            packed[f"{layer}.weight_scale"] = scale
+            packed[f"{layer}.comfy_quant"] = torch.tensor(list(json.dumps({"format": "int8_tensorwise"}).encode()), dtype=torch.uint8)
+        self.assertGreater(len(packed), len(weights))
+        z = torch.randn(1, 16, 16, 16)
+        small = partial(model_module.KandinskySR, model_dim=256, ff_dim=512)
+        with tempfile.TemporaryDirectory() as folder:
+            results = []
+            for label, tensors in (("plain", weights), ("int8", packed)):
+                path = os.path.join(folder, f"{label}.safetensors")
+                save_file(tensors, path)
+                with patch.object(ksr.methods, "KANDINSKY_SR_MARKERS", {"time_embed_table": [26, 512]}), \
+                        patch.object(model_module, "KandinskySR", small):
+                    patcher = ksr._build_patcher(path)
+                with torch.no_grad():
+                    results.append(patcher.model(z, 19))
+        off = (results[0] - results[1]).abs().max() / results[0].abs().max()
+        self.assertLess(float(off), 0.05)
 
     def test_a_vae_of_another_kind_is_refused(self):
         class Loader:
