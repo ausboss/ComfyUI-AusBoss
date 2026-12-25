@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.36.1 - 2026-12-25
 
 - **Upscale with Kandinsky works again on ComfyUI 0.50.** Since that update
   every picture and video came out black.
