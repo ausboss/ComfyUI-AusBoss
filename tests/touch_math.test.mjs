@@ -52,6 +52,7 @@ import {
   pointCount,
   prefixStamps,
   previewPixels,
+  readoutPick,
   readoutText,
   sameTouches,
   shrinkMask,
@@ -621,6 +622,21 @@ test("a skirt comes before the outfit SAM 3 also calls a dress", () => {
 test("one named pick says its name on the node's edge", () => {
   assert.equal(readoutText({ count: 1, share: 0.18, only: "thing", name: "jacket" }), "jacket \u00b7 18% of the picture");
   assert.equal(readoutText({ count: 2, share: 0.3, name: "jacket" }), "2 picks \u00b7 30% of the picture");
+});
+
+test("the node's edge names a typed pick by its name, not as paint", () => {
+  const edge = (item, note) => readoutText({ count: 1, share: 0.51, ...readoutPick(item, { note }) });
+  assert.equal(edge({ t: "all", op: 1, w: "woman" }), "every woman \u00b7 51% of the picture");
+  assert.equal(edge({ t: "all", op: 1, w: "woman" }, { count: 1 }), "every woman \u00b7 51% of the picture");
+  assert.equal(edge({ t: "all", op: 1, w: "bird" }, { count: 5 }), "5 \u00d7 bird \u00b7 51% of the picture");
+  assert.equal(edge({ t: "name", op: 1, w: "jacket", x: 1, y: 2 }), "jacket \u00b7 51% of the picture");
+  assert.equal(edge({ t: "name", op: 1, w: "jacket", q: 1, x: 1, y: 2 }), "1 thing \u00b7 51% of the picture");
+  assert.equal(edge({ t: "tap", op: 1, x: 1, y: 2 }), "1 thing \u00b7 51% of the picture");
+  assert.equal(edge({ t: "subject", op: 1 }), "the subject \u00b7 51% of the picture");
+  assert.equal(edge({ t: "background", op: 1 }), "the background \u00b7 51% of the picture");
+  assert.equal(edge({ t: "find", op: 1, r: 4, pts: [[1, 2]] }), "the thing under your paint \u00b7 51%");
+  assert.equal(edge({ t: "find", op: 1, r: 4, pts: [[1, 2]] }, { as: "paint" }), "your paint, as it is \u00b7 51%");
+  assert.equal(readoutText({ count: 1, share: 0.51, ...readoutPick({ t: "paint", op: 1, r: 4, pts: [[1, 2]] }, { paint: true }) }), "your paint, as it is \u00b7 51%");
 });
 
 test("a big part goes behind the thing it is part of, but never behind the person", () => {

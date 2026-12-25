@@ -1338,6 +1338,19 @@ export function fineMask(rgba) {
   return mask;
 }
 
+// What the only pick on the picture is, for the words on the node's edge:
+// its `name` when it has one, and what kind of touch it was (`only`, see
+// readoutText). `paint` says its chip began as paint, `note` is what the
+// node answered about it.
+export function readoutPick(item, { paint = false, note = null } = {}) {
+  let name = "";
+  if (item.t === "name" && !item.q) name = item.w;
+  else if (item.t === "all") name = chipLabel(item, note?.count ?? 0);
+  else if (item.t === "subject" || item.t === "background") name = `the ${item.t}`;
+  const only = item.t === "tap" || item.t === "name" ? "thing" : paint || note?.as === "paint" ? "paint" : "under";
+  return { only, name };
+}
+
 // The words on the node's edge: what is picked, in plain words. `count` is
 // how many touches there are, `share` how much of the picture is picked,
 // and `only` says what a single touch turned out to be: "thing" (a click
