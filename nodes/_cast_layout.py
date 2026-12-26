@@ -18,6 +18,9 @@ PERSON, THING, WORDS = "person", "object", "text"
 KINDS = (PERSON, THING, WORDS)
 # What MOSS-Image calls each kind in its layout prompt.
 MOSS_LABEL = {PERSON: "character", THING: "object", WORDS: "text"}
+# How MOSS-Image is told the picture is laid out: one picture, panels as in a comic, or a collage.
+SINGLE = "single"
+CANVASES = (SINGLE, "multi_panel", "collage")
 STAND_IN = {PERSON: "A person.", THING: "An object.", WORDS: "Clearly readable text."}
 GRID = 16  # pixels per picture token side; sizes and box snapping use it
 
@@ -37,6 +40,8 @@ class CastBox:
     loras: list = field(default_factory=list)
     key: str | None = None
     number: int = 0  # the number the canvas shows, from 1, counting disabled boxes
+    tags: list = field(default_factory=list)  # tags and palette: MOSS-Image only
+    palette: list = field(default_factory=list)
 
     def pixels(self, width, height):
         """Whole-pixel edges that hold the box: left and top round down, right and bottom up."""
@@ -61,6 +66,9 @@ class Cast:
     scene_loras: list
     scene_outside: bool = False  # scene LoRAs only where no box is
     chosen: dict = field(default_factory=dict)  # {frozenset({i, j}): owner index}
+    canvas: str = SINGLE  # canvas, meta and palette: MOSS-Image only
+    meta: list = field(default_factory=list)
+    palette: list = field(default_factory=list)
 
     def takes_part(self, i):
         """Does box i get a share of the picture? A plain object does once someone chose it for an overlap."""
@@ -92,6 +100,13 @@ def _picks(raw):
     return found
 
 
+def _words(raw):
+    """A saved list of words, without empty entries and anything that is not text."""
+    if not isinstance(raw, list):
+        return []
+    return [entry.strip() for entry in raw if isinstance(entry, str) and entry.strip()]
+
+
 def read_cast(value):
     """The canvas's saved text as a Cast. Boxes stay in canvas order: back first, front last."""
     if isinstance(value, str):
@@ -119,6 +134,8 @@ def read_cast(value):
             _picks(raw.get("loras")),
             raw.get("id"),
             number,
+            _words(raw.get("tags")),
+            _words(raw.get("palette")),
         ))
     chosen = {}
     for entry in value.get("overlaps") or []:
@@ -127,7 +144,12 @@ def read_cast(value):
         a, b, owner = (slot.get(entry.get(k)) for k in ("a", "b", "owner"))
         if a is not None and b is not None and a != b and owner in (a, b):
             chosen[frozenset((a, b))] = owner
-    return Cast(boxes, _picks(value.get("scene_loras")), value.get("scene_scope") == "outside", chosen)
+    summary = value.get("summary")
+    if not isinstance(summary, dict):
+        summary = {}
+    canvas = next((name for name in CANVASES if name == summary.get("canvas")), SINGLE)
+    return Cast(boxes, _picks(value.get("scene_loras")), value.get("scene_scope") == "outside", chosen,
+                canvas, _words(summary.get("meta")), _words(summary.get("palette")))
 
 
 # -- prompts. Each returns (prompt, [byte span of each box], byte span of the scene).
@@ -141,13 +163,21 @@ def _size(text):
 
 
 def moss_prompt(cast, scene, width, height):
-    """The layout prompt MOSS-Image was trained on: centred pixel boxes, y before x."""
+    """The layout prompt MOSS-Image was trained on: centred pixel boxes, y before x.
+
+    Medium, colors and tags are only written when they are set. Without a box the
+    prompt is the scene as typed, since a layout needs at least one item.
+    """
     scene = scene.strip()
     if not cast.boxes:
         return scene, [], (0, _size(scene))
     text = '{"summary":'
     head = _size(text)
-    text += _json({"canvas": "single", "caption": scene or "An image."})
+    summary = {"meta": cast.meta} if cast.meta else {}
+    summary.update(canvas=cast.canvas, caption=scene or "An image.")
+    if cast.palette:
+        summary["palette"] = cast.palette
+    text += _json(summary)
     scene_span = (head, _size(text))
     text += ',"items":['
     spans = []
@@ -157,6 +187,10 @@ def moss_prompt(cast, scene, width, height):
         if box.kind == WORDS:
             item["text"] = box.words or box.caption or "TEXT"
         item["bbox"] = [top - height // 2, left - width // 2, bottom - height // 2, right - width // 2]
+        if box.tags:
+            item["tags"] = box.tags
+        if box.palette:
+            item["palette"] = box.palette
         if n:
             text += ","
         start = _size(text)

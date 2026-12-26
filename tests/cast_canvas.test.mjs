@@ -5,7 +5,7 @@ import test from "node:test";
 
 import {
   GRID, PALETTE, STRENGTH_MAX, STRENGTH_MIN, allOverlaps, bigEnough, createHistory, downstreamIds, holdsGround, loraLabel, loraMatches, nextColor,
-  ownerOf, parseCanvas, pickerGroups, record, redo, seal, serializeCanvas, setOwner, shapeMenu, shownOverlaps,
+  ownerOf, parseCanvas, pickerGroups, record, redo, seal, serializeCanvas, setOwner, shapeMenu, shownOverlaps, splitWords,
   sizeFor, sizeForMegapixels, sizeForPicture, sizeForShape, sizeMenu, snapBoxes, undo,
   addedBoxRect, loraChipText, loraShortName, starterBoxes,
 } from "../js/shared/cast_canvas_math.mjs";
@@ -178,6 +178,27 @@ test("the saved form reads back what it wrote and survives junk", () => {
   assert.deepEqual(parseCanvas("").boxes, []);
 });
 
+test("canvas type, medium, tags and colors are saved, and leave no trace when unused", () => {
+  const raw = {
+    boxes: [{ id: "a", kind: "person", x: 0, y: 0, w: 0.5, h: 0.5, tags: ["hero", " ", 3], palette: ["#ff8800", " teal "] }],
+    summary: { canvas: "multi_panel", meta: ["comic"], palette: ["#112233"] },
+  };
+  const cast = parseCanvas(JSON.stringify(raw));
+  assert.deepEqual(cast.summary, raw.summary);
+  assert.deepEqual([cast.boxes[0].tags, cast.boxes[0].palette], [["hero"], ["#ff8800", "teal"]]);
+  assert.deepEqual(parseCanvas(serializeCanvas(cast)), cast);
+  assert.equal(parseCanvas('{"summary":{"canvas":"grid"}}').summary.canvas, "single");
+  const plain = JSON.parse(serializeCanvas(parseCanvas({ boxes: [box("a", "person", 0, 0, 0.5, 0.5)] })));
+  assert.deepEqual(Object.keys(plain), ["boxes", "overlaps", "scene_loras", "scene_scope"]);
+  assert.ok(!("tags" in plain.boxes[0]) && !("palette" in plain.boxes[0]));
+});
+
+test("a typed list splits at commas and drops the empty parts", () => {
+  assert.deepEqual(splitWords(" poster, studio photography ,, "), ["poster", "studio photography"]);
+  assert.deepEqual(splitWords("rgb(255, 136, 0), teal"), ["rgb(255, 136, 0)", "teal"]);
+  assert.deepEqual(splitWords(""), []);
+});
+
 test("the LoRA picker matches every word, keeps to the node's model, and groups by folder", () => {
   const loras = [
     { name: "people/anna_v2.safetensors", family: "moss" },
@@ -245,6 +266,8 @@ test("a new canvas holds two people, one in each half, on the grid and apart", (
     assert.equal(boxes.length, 2);
     const [left, right] = boxes;
     assert.ok(boxes.every((box) => box.kind === "person" && box.caption === "" && box.loras.length === 0 && box.on));
+    // The list draws a new box's fields before anything was read back.
+    assert.deepEqual(Object.keys(left).sort(), Object.keys(parseCanvas({ boxes }).boxes[0]).sort());
     assert.notEqual(left.id, right.id);
     assert.notEqual(left.color, right.color);
     assert.ok(left.x > 0 && left.x + left.w <= 0.5 && right.x >= 0.5 && right.x + right.w < 1);
