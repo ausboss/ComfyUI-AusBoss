@@ -22,6 +22,9 @@ try:
 except ImportError:  # Offline tests import this module without ComfyUI.
     folder_paths = None
 
+# Files being written now. ComfyUI starts every save of a list together, so the
+# next free number on disk is the same one for all of them.
+_SAVING: set = set()
 # Clips being saved a piece at a time, by (filename_prefix, format). A loop
 # runs a fresh copy of the node on every pass, so the open file is kept here.
 _PIECE_WRITERS: dict = {}
@@ -36,6 +39,14 @@ PIECES_NEED_LAST = (
     "Save Video: first_piece is wired but last_piece is not, so the clip would never be finished. Wire "
     "Start Loop's is_last to last_piece."
 )
+
+
+def _claim_file(folder, filename: str, counter: int, extension: str) -> Path:
+    """The next file no other save is writing. Give it back with ``_SAVING.discard``."""
+    while (path := Path(folder) / f"{filename}_{counter:05}_.{extension}") in _SAVING:
+        counter += 1
+    _SAVING.add(path)
+    return path
 
 
 def _run_id():
@@ -309,22 +320,25 @@ class AusBossSaveVideo:
             )
         )
         extension = VIDEO_FORMATS[format][0] if format in VIDEO_FORMATS else "mp4"
-        file = f"{filename}_{counter:05}_.{extension}"
-        output_path = Path(full_output_folder) / file
-        require_output_path(output_path, output_root)
-        # --disable-metadata is the server owner's call and beats the widget,
-        # as it does for Save Image and core's own Save Video.
-        embed = save_metadata and not metadata_disabled()
-        width, height, frame_count = await asyncio.to_thread(
-            encode_video,
-            output_path,
-            frames,
-            float(fps),
-            audio,
-            int(crf),
-            workflow_metadata(prompt, extra_pnginfo) if embed else None,
-            str(format),
-        )
+        output_path = _claim_file(full_output_folder, filename, counter, extension)
+        file = output_path.name
+        try:
+            require_output_path(output_path, output_root)
+            # --disable-metadata is the server owner's call and beats the widget,
+            # as it does for Save Image and core's own Save Video.
+            embed = save_metadata and not metadata_disabled()
+            width, height, frame_count = await asyncio.to_thread(
+                encode_video,
+                output_path,
+                frames,
+                float(fps),
+                audio,
+                int(crf),
+                workflow_metadata(prompt, extra_pnginfo) if embed else None,
+                str(format),
+            )
+        finally:
+            _SAVING.discard(output_path)
         return {
             "ui": {
                 "images": [{
@@ -368,14 +382,18 @@ class AusBossSaveVideo:
                 filename_prefix, folder_paths.get_output_directory(), width, height
             )
             extension = VIDEO_FORMATS[format][0] if format in VIDEO_FORMATS else "mp4"
-            file = f"{filename}_{counter:05}_.{extension}"
-            output_path = Path(full_output_folder) / file
-            require_output_path(output_path, output_root)
-            embed = save_metadata and not metadata_disabled()
-            writer = await asyncio.to_thread(
-                PieceWriter, output_path, float(fps), audio, int(crf),
-                workflow_metadata(prompt, extra_pnginfo) if embed else None, str(format), width, height,
-            )
+            output_path = _claim_file(full_output_folder, filename, counter, extension)
+            file = output_path.name
+            try:
+                require_output_path(output_path, output_root)
+                embed = save_metadata and not metadata_disabled()
+                # The open file is on disk after this, so its number is taken.
+                writer = await asyncio.to_thread(
+                    PieceWriter, output_path, float(fps), audio, int(crf),
+                    workflow_metadata(prompt, extra_pnginfo) if embed else None, str(format), width, height,
+                )
+            finally:
+                _SAVING.discard(output_path)
             writer.shown = (file, subfolder, float(fps))
             writer.run = _run_id()
             _PIECE_WRITERS[key] = writer

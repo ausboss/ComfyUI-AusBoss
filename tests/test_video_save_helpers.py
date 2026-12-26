@@ -926,6 +926,36 @@ class AsyncSaveTests(unittest.TestCase):
         node = node_save_video.AusBossSaveVideo
         self.assertTrue(inspect.iscoroutinefunction(getattr(node, node.FUNCTION)))
 
+    def test_clips_saved_together_each_keep_their_own_file(self):
+        # A list input: ComfyUI starts every save before the first one ends.
+        with tempfile.TemporaryDirectory() as folder:
+            class Folders:
+                @staticmethod
+                def get_output_directory():
+                    return folder
+
+                @staticmethod
+                def get_save_image_path(prefix, output, _width=0, _height=0):
+                    # ComfyUI's rule: one more than the highest number there.
+                    found = [int(p.name.split("_")[1]) for p in Path(output).glob(f"{prefix}_*")]
+                    return output, prefix, max(found, default=0) + 1, "", prefix
+
+            async def save_all():
+                node = node_save_video.AusBossSaveVideo()
+                return await asyncio.gather(*(
+                    node.save(frames=gradient_batch(count, 32, 32), fps=24.0, filename_prefix="clip", crf=19)
+                    for count in (4, 6, 8)
+                ))
+
+            with patch.object(node_save_video, "folder_paths", Folders):
+                results = asyncio.run(save_all())
+
+            paths = [result["result"][0] for result in results]
+            self.assertEqual(len(set(paths)), 3)
+            for path, count in zip(paths, (4, 6, 8)):
+                with av.open(path) as clip:
+                    self.assertEqual(sum(1 for _ in clip.decode(video=0)), count)
+
     def test_the_event_loop_keeps_running_while_the_encode_blocks(self):
         ticks = 0
         encoded = threading.Event()

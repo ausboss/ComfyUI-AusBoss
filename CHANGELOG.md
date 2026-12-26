@@ -2,6 +2,12 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Save Video keeps every clip when it gets a list.** Clips made in one run
+  from a list, such as Text Lines or Image Folder, were written over each
+  other into one broken file. Each now gets its own number.
+
 ## 2.36.1 - 2026-12-25
 
 - **Upscale with Kandinsky works again on ComfyUI 0.50.** Since that update
