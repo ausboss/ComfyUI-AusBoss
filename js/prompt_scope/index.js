@@ -21,7 +21,7 @@ import { api } from "../../../scripts/api.js";
 import { app } from "../../../scripts/app.js";
 import { isAusbossNode } from "../shared/index.mjs";
 import { nodeByExecutionId } from "../shared/graph_ids.mjs";
-import { isNodeOwnRun, outputKey, ownRuns, runScope } from "../shared/prompt_scope.mjs";
+import { createSeedsOfRuns, isNodeOwnRun, outputKey, ownRuns, runScope } from "../shared/prompt_scope.mjs";
 
 const rootGraph = () => app.rootGraph ?? app.graph ?? null;
 const graphOwner = (graph) => graph?.rootGraph?.id ?? graph?.id ?? null;
@@ -45,6 +45,7 @@ function recordQueuedRuns() {
     try {
       runScope.queued(result?.prompt_id, owner);
       if (isNodeOwnRun(data?.output, rest[0])) ownRuns.mark(result?.prompt_id);
+      else handOverSeeds(seedsOfRuns.sent(result?.prompt_id, data?.output));
     } catch {
       // Unrecorded runs behave as they always have.
     }
@@ -111,15 +112,40 @@ function deliverWithheld() {
   }
 }
 
+// Runs that would leave a Seed node without its seed (see createSeedsOfRuns).
+// A seed the node already has is only moved to the front of its list.
+const seedsOfRuns = createSeedsOfRuns();
+
+function handOverSeeds(results) {
+  for (const detail of results) {
+    if (runScope.isForeign(detail.prompt_id)) {
+      withhold(detail);
+      continue;
+    }
+    const node = nodeByExecutionId(rootGraph(), detail.node);
+    if (node && isAusbossNode(node)) runScope.during(detail.prompt_id, () => node.onExecuted?.(detail.output));
+  }
+}
+
 recordQueuedRuns();
 
 // Extensions load before the app adds its own api handlers, so this runs
 // ahead of core's "executed" handler: the scope knows the run before any
 // node's onExecuted is called, and the clean-up waits for core's write.
 api.addEventListener("execution_start", ({ detail }) => runScope.started(detail?.prompt_id));
+function noteRan(promptId, nodes) {
+  try {
+    handOverSeeds(seedsOfRuns.ran(promptId, nodes));
+  } catch {
+    // The Seed keeps the history it had.
+  }
+}
+
+api.addEventListener("execution_cached", ({ detail }) => noteRan(detail?.prompt_id, detail?.nodes));
 api.addEventListener("executed", ({ detail }) => {
   if (!detail) return;
   runScope.started(detail.prompt_id);
+  noteRan(detail.prompt_id, [detail.node]);
   if (!runScope.isForeign(detail.prompt_id)) {
     forgetWithheld(detail);
     return;

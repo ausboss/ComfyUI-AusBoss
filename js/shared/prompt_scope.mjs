@@ -148,3 +148,58 @@ export const ownRuns = createOwnRuns();
 export function isOwnRun(promptId) {
   return ownRuns.has(promptId);
 }
+
+// ---- the seed a run used ----------------------------------------------------
+//
+// Two kinds of run never told the Seed node which seed they used, so Use last
+// run stayed grey:
+//   - a run answered from the server's cache: the Seed is not run again, only
+//     listed among the nodes taken from the cache;
+//   - a run whose first news arrives before the queue call has answered: the
+//     frontend does not know the run yet and drops the news.
+// The prompt that was sent holds the seeds, so they are read from there once
+// the server has named the node. The two arrive in either order.
+
+const SEED_NODE = "AUSBOSS_NODES_Seed";
+
+export function createSeedsOfRuns({ limit = 64 } = {}) {
+  const runs = new Map(); // prompt id -> { seeds, nodes }, oldest first
+  const runOf = (promptId) => {
+    const key = String(promptId ?? "");
+    if (!key) return null;
+    const run = runs.get(key) ?? { key, seeds: null, nodes: new Set() };
+    runs.delete(key);
+    runs.set(key, run);
+    while (runs.size > Math.max(1, limit)) runs.delete(runs.keys().next().value);
+    return run;
+  };
+  // What to hand to Seed nodes, in the shape of the server's own "executed"
+  // news. Each seed is handed over once.
+  const ready = (run) => {
+    const out = [];
+    for (const [node, seed] of run?.seeds ?? []) {
+      if (!run.nodes.has(node)) continue;
+      run.seeds.delete(node);
+      out.push({ prompt_id: run.key, node, output: { seed: [seed] } });
+    }
+    return out;
+  };
+  return {
+    // The queue answered: `prompt` is what this run was sent.
+    sent(promptId, prompt) {
+      const run = runOf(promptId);
+      if (!run) return [];
+      run.seeds = new Map(Object.entries(prompt && typeof prompt === "object" ? prompt : {})
+        .filter(([, step]) => step?.class_type === SEED_NODE && typeof step.inputs?.seed === "number")
+        .map(([node, step]) => [node, step.inputs.seed]));
+      return ready(run);
+    },
+    // The server ran these nodes, or took them from its cache.
+    ran(promptId, nodes) {
+      const run = runOf(promptId);
+      if (!run) return [];
+      for (const node of Array.isArray(nodes) ? nodes : []) run.nodes.add(String(node));
+      return ready(run);
+    },
+  };
+}

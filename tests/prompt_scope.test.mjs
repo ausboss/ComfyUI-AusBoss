@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createOwnRuns, createRunScope, isNodeOwnRun, outputKey } from "../js/shared/prompt_scope.mjs";
+import { createOwnRuns, createRunScope, createSeedsOfRuns, isNodeOwnRun, outputKey } from "../js/shared/prompt_scope.mjs";
 
 const JS_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "js");
 
@@ -179,4 +179,31 @@ test("the Run Timer and the runtime badges leave a node's own runs out", () => {
     assert.match(source, /isOwnRun\(/, `${path}: checks each run`);
     assert.match(source, /ownRuns\.subscribe\(/, `${path}: takes back a run found to be a node's own after it started`);
   }
+});
+
+test("a Seed learns which seed ran from the cache list, or when the news beat the queue's answer", () => {
+  const prompt = {
+    1: { class_type: "AUSBOSS_NODES_Seed", inputs: { seed: 7 } },
+    "4:2": { class_type: "AUSBOSS_NODES_Seed", inputs: { seed: 9 } },
+    3: { class_type: "AUSBOSS_NODES_Seed", inputs: { seed: ["1", 0] } },
+    5: { class_type: "KSampler", inputs: { seed: 11 } },
+  };
+  const seven = { prompt_id: "p", node: "1", output: { seed: [7] } };
+  const nine = { prompt_id: "p", node: "4:2", output: { seed: [9] } };
+  // Either order, and each seed is handed over once.
+  let seeds = createSeedsOfRuns();
+  assert.deepEqual(seeds.sent("p", prompt), []);
+  assert.deepEqual(seeds.ran("p", ["1", "4:2", "3", "5"]), [seven, nine]);
+  assert.deepEqual(seeds.ran("p", ["1"]), []);
+  seeds = createSeedsOfRuns();
+  assert.deepEqual(seeds.ran("p", []), []);
+  assert.deepEqual(seeds.ran("p", ["4:2"]), []);
+  assert.deepEqual(seeds.sent("p", prompt), [nine]);
+  assert.deepEqual(seeds.ran("p", ["1"]), [seven]);
+  // A node the server has not named yet has not run, and a run with no id is left alone.
+  seeds = createSeedsOfRuns();
+  seeds.sent("q", prompt);
+  assert.deepEqual(seeds.ran("q", ["5"]), []);
+  assert.deepEqual(seeds.sent(undefined, prompt), []);
+  assert.deepEqual(seeds.ran("r", null), []);
 });
