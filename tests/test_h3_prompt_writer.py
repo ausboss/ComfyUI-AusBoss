@@ -2167,6 +2167,77 @@ class ClipSoundTests(unittest.TestCase):
         self.assertEqual(moves[0], node.write('@1 dances.', 6, picture_1=PICTURE, video=frames, video_sound=sound, video_job="copy its moves")[0])
 
 
+# A talking clip, read from the Skyrim meme: three sentences at 8, 10 and 12.8 s (what find_speech heard, in Hz).
+CART_HEARD = [
+    (7.91, 8.53, 140, 0.4), (9.94, 10.21, 160, 0.14), (10.45, 10.65, 130, 0.12), (11.32, 11.55, 190, 0.12),
+    (12.78, 12.97, 120, 0.1), (13.62, 13.85, 125, 0.1), (14.05, 14.55, 130, 0.2),
+]
+CART_ONE = 'The man is replaced by @1. @1 leans in and says "Hey, you. You\'re finally awake."'
+CART_THREE = CART_ONE + '\n@1 says "You were trying to cross the border, right?"\n@1 says "Walked right into that Imperial ambush."'
+
+
+CART_JOBS = {**SWAP_JOBS, "seconds": 15.0}
+
+
+class NewSoundSwapTests(unittest.TestCase):
+    def test_a_talking_clip_with_fewer_lines_than_it_speaks_stops_with_a_plain_message(self):
+        with self.assertRaisesRegex(ValueError, r"Your clip has 3 spoken parts and you typed 1 line\. Type a line for each"):
+            write_prompt(CART_ONE, speech=heard(CART_HEARD), **CART_JOBS)
+        with self.assertRaisesRegex(ValueError, r"you typed 2 lines"):
+            write_prompt('The man is replaced by @1.\n@1 says "Hey."\n@1 says "Yes."', speech=heard(CART_HEARD), **CART_JOBS)
+
+    def test_lines_without_a_time_go_where_the_clip_talks(self):
+        line = parts_of(CART_THREE, speech=heard(CART_HEARD), **CART_JOBS)["detailed_description"]
+        self.assertIn("At 00:07.910, <Subject 2> (S1) says, each word landing exactly on the lip movement of <Video 1>, <d>[English] Hey, you.", line)
+        self.assertIn("At 00:09.940, <Subject 2> (S1) says", line)
+        self.assertIn("At 00:12.780, <Subject 2> (S1) says", line)
+
+    def test_a_swap_that_follows_the_lips_never_says_no_other_words_are_spoken(self):
+        parts = parts_of(CART_THREE, speech=heard(CART_HEARD), **CART_JOBS)
+        self.assertNotIn("No other words are spoken", parts["overall_soundscape"])
+        # With no voice in the video, the lips are the writer's own and the sentence stays.
+        quiet = parts_of(CART_ONE, speech=[], **CART_JOBS)
+        self.assertIn("No other words are spoken", quiet["overall_soundscape"])
+
+    def test_a_time_typed_by_hand_wins(self):
+        script = ('The man is replaced by @1.\n3s: @1 says "Hey, you. You\'re finally awake."\n'
+                  '5s: @1 says "You were trying to cross the border, right?"\n@1 says "Walked right into that Imperial ambush."')
+        line = parts_of(script, speech=heard(CART_HEARD), **CART_JOBS)["detailed_description"]
+        self.assertIn("At 00:03.000, <Subject 2> (S1) says", line)
+        self.assertIn("At 00:05.000, <Subject 2> (S1) says", line)
+        stop = '3s: @1 says "Hey, you. You\'re finally awake."'
+        write_prompt(f"The man is replaced by @1.\n{stop}", speech=heard(CART_HEARD), **CART_JOBS)  # Every line has a time: no stop.
+
+    def test_music_or_noise_does_not_stop_the_writer(self):
+        music = heard([(0.5, 2.0, None, 0.0), (3.0, 4.5, None, 0.0), (6.0, 8.0, None, 0.0), (9.0, 12.0, None, 0.0)])
+        parts = parts_of(CART_ONE, speech=music, **CART_JOBS)
+        self.assertIn("No other words are spoken", parts["overall_soundscape"])
+        self.assertNotIn("At 00:0", parts["detailed_description"])
+
+    def test_words_that_fit_the_clip_are_not_stopped(self):
+        one_sentence = heard([(7.9, 9.0, 140, 0.8), (9.1, 10.2, 150, 0.8)])
+        write_prompt(CART_ONE, speech=one_sentence, **CART_JOBS)
+
+    def test_a_copy_of_the_moves_has_no_lip_following_and_keeps_its_sentence(self):
+        jobs = {"jobs": {1: "person"}, "video": "copy its moves", "seconds": 15.0}
+        parts = parts_of('@1 sits in a cart and says "Hey, you."', speech=heard(CART_HEARD), **jobs)
+        self.assertNotIn("lip movement of <Video 1>", parts["detailed_description"])
+        self.assertIn("No other words are spoken", parts["overall_soundscape"])
+
+    def test_the_node_listens_to_the_clip_with_new_sound(self):
+        rate = 16000
+        sound = {"waveform": torch.from_numpy(spoken([(7.9, 8.5), (9.9, 12.0), (12.8, 14.5)], 15.0, rate)).reshape(1, 1, -1), "sample_rate": rate}
+        frames = torch.zeros(363, 8, 8, 3)
+        node = AusBossH3PromptWriter()
+        args = dict(picture_1=PICTURE, video=frames, video_sound=sound, video_job="swap the person")
+        with self.assertRaisesRegex(ValueError, "Your clip has 3 spoken parts and you typed 1 line"):
+            node.write(CART_ONE, 15, **args)
+        text = node.write(CART_THREE, 15, **args)[0]
+        self.assertIn("At 00:07.8", text)
+        self.assertNotIn("No other words are spoken", text)
+        node.write(CART_ONE, 15, clip_sound=True, **args)  # Keeping the clip's sound never stops on a short script.
+
+
 class PromptBugBatchTests(unittest.TestCase):
     def test_two_swaps_each_name_who_goes_on_their_own_line(self):
         script = (

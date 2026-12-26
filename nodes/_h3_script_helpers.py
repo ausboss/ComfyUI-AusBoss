@@ -1305,7 +1305,7 @@ def script_parts(script, seconds, camera="", look="", sound="", say=None, cast=N
     if (cast.clip_sound or cast.video == EDIT) and ambience == PLACE_SOUND:  # The clip's own sound is what plays, unless the script says the sound.
         ambience = CLIP_SOUND
     # With the clip's own sound, words the prompt leaves out are still heard.
-    if ambience != "N/A" and any(moment.speech for moment in script.moments) and not cast.clip_sound and cast.video != EDIT:
+    if ambience != "N/A" and any(moment.speech for moment in script.moments) and not cast.clip_sound and not cast.video_talks and cast.video != EDIT:
         ambience = f"{ambience} {ONE_LINE}"
     return {
         "subject_definitions": subjects,

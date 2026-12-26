@@ -465,7 +465,7 @@ class AusBossH3PromptWriter:
         length = frames / FRAME_RATE
         keeps_clip_sound = video is not None and (bool(clip_sound) or video_job == EDIT)
         clip_sound = bool(clip_sound) and video_job == SWAP
-        speech = find_speech(mono_samples(video_sound), video_sound["sample_rate"]) if clip_sound and video_sound is not None else None
+        speech = find_speech(mono_samples(video_sound), video_sound["sample_rate"]) if video_job == SWAP and video_sound is not None else None
         if video_job == KEEP:
             video, video_sound = last_of_clip(video, video_sound)
         else:

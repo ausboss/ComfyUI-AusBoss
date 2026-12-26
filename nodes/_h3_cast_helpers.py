@@ -494,6 +494,7 @@ class Cast:
         self.carried = []  # Sentences a swap's reading could not place; the shot says them as typed.
         self.clip_sound = False  # A swap whose finished clip keeps the video's own sound.
         self.speaks_as_video = False  # With that sound and no words typed: the new person says what the video says.
+        self.video_talks = False  # A swap with new sound whose video has a voice: the lips follow the video's.
         self.typed_lines = False  # The script typed words in quotes for someone to say.
 
     def notice_people(self, text):

@@ -12,6 +12,12 @@ All notable changes to ComfyUI-AusBoss are documented here.
   that is off, so a Switch can skip the redraw. A face pass run on every
   piece of a long clip used to fail the whole run on the first piece where
   no face showed (a back view, or a cartoon face the face finder missed).
+- **H3 Prompt Writer 🆎: a swap with new sound no longer repeats your line.**
+  When the video has someone talking, a swap lines each typed line up with
+  where the video talks, and stops with a plain message when the video has
+  more spoken parts than you typed lines. Before, one typed line in a clip
+  with three sentences was repeated by H3 across all three, and the prompt
+  also said that no other words are spoken.
 
 ## 2.36.1 - 2026-12-25
 

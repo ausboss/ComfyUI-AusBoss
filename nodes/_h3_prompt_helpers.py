@@ -41,6 +41,10 @@ SECTIONS = (
 CUT = re.compile(r"(\bAt )(\d\d):(\d\d\.\d{3})")
 
 NO_SCRIPT = "Type what happens first: one line for each moment."
+MORE_SPEECH = (
+    "Your clip has {parts} spoken parts and you typed {lines} {line_word}. Type a line for each, "
+    "or turn on the clip's own sound."
+)
 NO_CHANGE = 'Type what changes in the video, like "He wears @1 in place of his cap."'
 VOICE_NO_WORDS = (
     "A voice is connected, but nobody speaks. Put what they say in quotes, or "
@@ -363,6 +367,15 @@ def write_prompt(script, seconds=15.0, camera="", look="", sound="", language="E
             cast.speaks_as_video = heard_a_voice(speech) and not cast.typed_lines
             time_from_sound(scene.moments, speech)
             scene.moments = [moment for moment in scene.moments if not (moment.voice or moment.other)]
+        elif video == SWAP and heard_a_voice(speech):
+            # New sound: the new person's lips follow the video's, so the lines go where the video talks.
+            cast.video_talks = True
+            lines = [moment for moment in scene.moments if moment.speech]
+            if lines:
+                spoken = spoken_parts(speech)
+                if len(spoken) > len(lines) and any(moment.at is None for moment in lines) and talks_longer(lines, spoken):
+                    raise ValueError(MORE_SPEECH.format(parts=len(spoken), lines=len(lines), line_word="line" if len(lines) == 1 else "lines"))
+                time_from_sound(lines, speech)
         if not scene.moments:
             scene.moments.append(Moment(ACTION_GOES_ON if video == KEEP else ""))
         if voice and not any(moment.speech for moment in scene.moments):
@@ -466,6 +479,28 @@ SPEAKING_VOICE = 0.5  # Seconds of clear voice before the clip counts as someone
 def heard_a_voice(speech):
     """Whether find_speech heard someone talk: enough clear voice, not just loud sound in the voice band."""
     return sum(stretch[3] for stretch in speech or ()) >= SPEAKING_VOICE
+
+
+PART_GAP = 0.7  # A quiet this long ends a spoken part: a sentence, not a breath.
+PART_VOICE = 0.09  # Seconds of clear voice a part needs to count, so a cough or a noise does not.
+
+
+def spoken_parts(speech):
+    """[(start, end), ...]: the spoken parts of a clip, from find_speech stretches. Stretches closer than
+    PART_GAP run together, and a run with almost no clear voice is left out."""
+    parts = []
+    for start, end, _, voiced in speech or ():
+        if parts and start - parts[-1][1] < PART_GAP:
+            parts[-1][1], parts[-1][2] = end, parts[-1][2] + voiced
+        else:
+            parts.append([start, end, voiced])
+    return [(start, end) for start, end, voiced in parts if voiced >= PART_VOICE]
+
+
+def talks_longer(lines, parts):
+    """Whether the clip talks for clearly longer than the typed lines need, even said slowly."""
+    need = sum(syllables(moment.speech) for moment in lines) / SPEAKING_RATES[0]
+    return parts[-1][1] - parts[0][0] > 1.5 * need
 
 
 def find_speech(samples, rate):
