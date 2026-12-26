@@ -2,6 +2,41 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Save Video keeps every clip when it gets a list.** Clips made in one run
+  from a list, such as Text Lines or Image Folder, were written over each
+  other into one broken file. Each now gets its own number.
+- **Follow Crop 🆎 no longer stops the run when the mask is empty in every
+  frame.** It now gives the video back as it is, with a new found output
+  that is off, so a Switch can skip the redraw. A face pass run on every
+  piece of a long clip used to fail the whole run on the first piece where
+  no face showed (a back view, or a cartoon face the face finder missed).
+- **H3 Prompt Writer 🆎: a swap with new sound no longer repeats your line.**
+  When the video has someone talking, a swap lines each typed line up with
+  where the video talks, and stops with a plain message when the video has
+  more spoken parts than you typed lines. Before, one typed line in a clip
+  with three sentences was repeated by H3 across all three, and the prompt
+  also said that no other words are spoken.
+- **H3 Prompt Writer 🆎 reads a time anywhere in your text.** A scene typed
+  as one paragraph, such as `0s: @2 says "I love the Smiths." 2s: @1 says
+  "Sorry?"`, now gets each line at its own second, said by the right
+  person. Before, only a time at the start of a line counted, so every line
+  after the first reached H3 as plain text and was never spoken, and a
+  sentence typed before `0s:` was also given that time. Numbers that are
+  not times, like "the 2s cooldown" or "a 1990s car", and anything in
+  quotes stay as typed.
+- **H3 Prompt Writer: "The background is a beach." is about the place again.**
+  In a swap it was read as the person to replace. It now goes into the
+  prompt as you typed it.
+- **Mask by Touch says what is lit when Invert is on.** The line under the
+  picture still named your pick, as if she were the part being changed. It
+  now says "everything else".
+- **Mask by Touch keeps a name you type twice only once.** It used to add a
+  second chip that did nothing.
+- **Workflow Note shows the numbers of numbered steps, and the dots of
+  lists.** They were hidden on the canvas.
+
 ## 2.36.1 - 2026-12-25
 
 - **Upscale with Kandinsky works again on ComfyUI 0.50.** Since that update

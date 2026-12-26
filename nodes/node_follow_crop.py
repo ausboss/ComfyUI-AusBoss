@@ -66,7 +66,8 @@ class AusBossFollowCrop:
         "Redraw the crop, then wire it and the follow output into Follow "
         "Paste 🆎 to put it back. The hidden output is the same crop with "
         "the marked area blurred away, for models that must not see what "
-        "was there. Frames where the mask is empty are left alone."
+        "was there. Frames where the mask is empty are left alone; when it is "
+        "empty in every frame, found is off and the video stays as it is."
     )
     SEARCH_ALIASES = [
         "follow crop",
@@ -149,8 +150,8 @@ class AusBossFollowCrop:
             },
         }
 
-    RETURN_TYPES = ("IMAGE", "IMAGE", "MASK", "MASK", "AUSBOSS_FOLLOW_CROP", "STRING")
-    RETURN_NAMES = ("crop", "hidden", "redraw_mask", "keep_mask", "follow", "report")
+    RETURN_TYPES = ("IMAGE", "IMAGE", "MASK", "MASK", "AUSBOSS_FOLLOW_CROP", "STRING", "BOOLEAN")
+    RETURN_NAMES = ("crop", "hidden", "redraw_mask", "keep_mask", "follow", "report", "found")
     OUTPUT_TOOLTIPS = (
         "The square around the mask, one frame per video frame, at the size you set.",
         "The same crop with the marked area blurred away, for a model that must not see what was there.",
@@ -158,6 +159,8 @@ class AusBossFollowCrop:
         "One mask for the whole crop: white where no frame redraws anything.",
         "Where the square was in every frame. Wire it to Follow Paste 🆎.",
         "How many frames the mask was found in, and which frames were left alone.",
+        "On when the mask was found in at least one frame. Off: there is nothing to redraw, so wire it to a "
+        "Switch to skip the redraw; Follow Paste 🆎 gives your video back as it is.",
     )
     FUNCTION = "crop"
 
@@ -192,6 +195,13 @@ class AusBossFollowCrop:
             "grow": max(10.0, float(outline) + 4.0),
         }
         seen = int(track.seen.sum())
+        if seen == 0:
+            report = (
+                f"Nothing to follow: the mask is empty in all {count} frames (nothing in it is at least half "
+                "white), so found is off and every frame stays as it is."
+            )
+            print(f"[AusBoss] Follow Crop: the mask is empty in all {count} frames, so found is off and the video stays as it is.")
+            return (crop, hidden, redraw, keep, follow, report, False)
         report = (
             f"Followed the mask in {seen} of {count} frames. "
             f"Square {float(track.sides.min()):.0f} to {float(track.sides.max()):.0f} px, cut to {int(size)} px."
@@ -199,7 +209,7 @@ class AusBossFollowCrop:
         if seen < count:
             missing = (~track.seen).tolist()
             report += f" Nothing found in {count - seen} frames ({_ranges(missing)}); those frames stay as they are."
-        return (crop, hidden, redraw, keep, follow, report)
+        return (crop, hidden, redraw, keep, follow, report, True)
 
 
 class AusBossFollowPaste:

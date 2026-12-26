@@ -35,6 +35,7 @@ import { decodePng } from "./png_pixels.mjs";
 import { makeScrubInput } from "./scrub_input.mjs";
 import { makeSlideSwitch } from "./slide_switch.mjs";
 import {
+  alreadyNamed,
   BACKDROP,
   BRUSH_RADIUS,
   LIT,
@@ -1265,7 +1266,7 @@ function syncLine(face) {
   }
   readout.classList.remove("warn");
   readout.title = "";
-  readout.textContent = readoutText({ count, share: face.share ?? 0, ...pick, waiting: !face.exact });
+  readout.textContent = readoutText({ count, share: face.share ?? 0, ...pick, waiting: !face.exact, invert: settings(face).invert });
   readout.classList.toggle("quiet", !count || !(face.share > 0));
 }
 
@@ -1350,7 +1351,12 @@ function addName(face, text) {
     setNote(face, "Nothing is picked yet. Pick something first, then take a name away from it.", { life: 3200 });
     return false;
   }
-  addItem(face, { t: "all", op: typed.add ? 1 : 0, w: typed.word });
+  const named = { t: "all", op: typed.add ? 1 : 0, w: typed.word };
+  if (alreadyNamed(face.items, named)) {
+    setNote(face, `"${typed.word}" is ${typed.add ? "picked" : "taken away"} already.`, { life: 3200 });
+    return true;
+  }
+  addItem(face, named);
   return true;
 }
 

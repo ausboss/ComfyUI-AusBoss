@@ -169,6 +169,13 @@ With no words typed, your person talks only where the person they replace
 talks. Another voice in the sound, such as an interviewer off screen, stays
 in the sound, and your person's lips stay still for it.
 
+With **Clip's own sound** off, your person's lips still follow the video's.
+If the video has a voice and you leave the time off a line, the writer puts
+that line where the video talks, and the time shows in the written prompt.
+If the video talks for longer than your lines cover, the writer stops and says
+how many spoken parts it found. Type a line for each, or turn on
+**Clip's own sound**.
+
 With an active video, **copy its moves**, **swap the person**, **change
 something**, **new voice**, **swap the face** and **swap the face and hair** use the incoming clip to set the frame count. **Length** says **From the clip**;
 set the clip's length upstream. The bar does not show a guessed duration or offer
@@ -209,7 +216,10 @@ action.
 
 ## What you can type
 
-- **A time**: start a line with `3s:` and it happens at 3 seconds.
+- **A time**: type `3s:` and what comes after it happens at 3 seconds. It
+  can start a line or sit anywhere in a paragraph:
+  `@1 waves. 3s: @2 says "hi." 5s: @1 laughs.` A time inside quotes stays
+  part of the words.
 - **A cut in the same place**: start the line with a kind of shot, like
   `a close-up of her hand`. Any other line after a blank line goes to a new
   place.

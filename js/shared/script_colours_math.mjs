@@ -3,7 +3,8 @@
 
 const escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const span = (kind, text) => `<span class="${kind}">${escape(text)}</span>`;
-const TOKENS = /(@\d)|("[^"\n]*"?)/g;
+// A time can sit inside a line too ("@1 waves. 2s: @2 laughs"), after a space.
+const TOKENS = /(@\d)|("[^"\n]*"?)|((?<=\s)\d+(?:\.\d+)?s:)/g;
 const LABEL = /^\s*(sound|music|camera|look):/i;
 
 function lineMarkup(line, wired) {
@@ -20,6 +21,8 @@ function lineMarkup(line, wired) {
     if (match[1]) {
       const number = Number(match[1].slice(1));
       out += span(number >= 1 && number <= 4 && wired(number) ? "at" : "at unknown", match[1]);
+    } else if (match[3]) {
+      out += span("time", match[3]);
     } else {
       out += span("say", match[2]);
     }

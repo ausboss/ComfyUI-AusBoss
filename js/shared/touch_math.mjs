@@ -1351,16 +1351,25 @@ export function readoutPick(item, { paint = false, note = null } = {}) {
   return { only, name };
 }
 
+// Whether adding `item` again would change nothing: the same name is there
+// already, and nothing of the other kind (an Erase after it, say) came since.
+export function alreadyNamed(items, item) {
+  const word = String(item.w ?? "").toLowerCase();
+  const at = items.findLastIndex((other) => other.t === "all" && other.op === item.op && String(other.w).toLowerCase() === word);
+  return at >= 0 && !items.slice(at + 1).some((other) => other.op !== item.op);
+}
+
 // The words on the node's edge: what is picked, in plain words. `count` is
 // how many touches there are, `share` how much of the picture is picked,
 // and `only` says what a single touch turned out to be: "thing" (a click
 // found it), "under" (a stroke found the thing under it) or "paint" (the
 // stroke itself is used). `name` is the word a single named pick was found
-// under.
-export function readoutText({ count = 0, share = 0, only = null, name = "", waiting = false } = {}) {
+// under. With `invert` on, what is lit is everything but the picks.
+export function readoutText({ count = 0, share = 0, only = null, name = "", waiting = false, invert = false } = {}) {
   if (waiting) return "finding it";
   if (!count || !(share > 0)) return "nothing picked";
   const percent = share < 0.005 ? "under 1%" : `${Math.round(share * 100)}%`;
+  if (invert) return `everything else · ${percent} of the picture`;
   if (count === 1 && name) return `${name} · ${percent} of the picture`;
   if (count === 1 && only === "thing") return `1 thing · ${percent} of the picture`;
   if (count === 1 && only === "under") return `the thing under your paint · ${percent}`;

@@ -260,6 +260,8 @@ ${TILE_FACE_CSS}
 .ausboss-note-body h2{font-size:14px;}
 .ausboss-note-body h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:#a9c4c2;}
 .ausboss-note-body ul,.ausboss-note-body ol{margin:0 0 7px;padding-left:20px;}
+.ausboss-note-body ul{list-style:disc;}
+.ausboss-note-body ol{list-style:decimal;}
 .ausboss-note-body li{margin:2px 0;overflow-wrap:anywhere;}
 .ausboss-note-body hr{margin:8px 0;border:0;border-top:1px solid rgba(255,255,255,.08);}
 .ausboss-note-body code{padding:1px 4px;border-radius:3px;background:rgba(255,255,255,.08);font:11px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#e6f4f3;}

@@ -77,6 +77,9 @@ TIMED = re.compile(
     re.I,
 )
 COMPACT_TIME = re.compile(r"\d+(?:\.\d+)?(?:s|secs?)\b", re.I)
+DECADE = re.compile(r"(?:[2-9]|\d{2,})0s", re.I)  # "80s music", "1990s cars": no clip is that long.
+# Where a time typed inside a line may start: after a space, as "2s:", "[0:02]" or "at 2 seconds".
+TIME_INSIDE = re.compile(r"(?<=\s)(?=\[|\d|at\s+\d)", re.I)
 NUMBER = re.compile(
     r"^\s*(?:\d+[.):](?!\d)|[-*•]|(?:first|second|third|fourth|fifth|sixth)(?:ly)?\b(?!-|\s+(?:person|aid|time|times|thing|things|place"
     r"|day|days|date|look|light|class|floor|base|step|steps|frame|shot|half|row|line|lady|gear|kiss|snow|impression|of)\b)[:,]?"
@@ -373,12 +376,39 @@ def unmask(text, found):
     return re.sub(r"\x00(\d+)\x00", lambda match: found[int(match.group(1))], text)
 
 
+def typed_time(text):
+    """The time a moment starts with, when it is marked as one: "3s:", "[0:02]",
+    "at 3 seconds", "3s she waves". "7 seconds remain" and "1990s cars" are words."""
+    timed = TIMED.match(text)
+    if not timed or timed.group("open") or timed.group("close") or timed.group("min") is not None:
+        return timed
+    compact = COMPACT_TIME.match(text)
+    return timed if compact and not DECADE.fullmatch(compact.group(0)) else None
+
+
+def split_at_times(bit):
+    """A time inside a line starts a moment of its own, as if it began a row:
+    '@1 says "Hi." 2s: @2 waves'. A time with its own mark ("2s:", "[2s]")
+    counts anywhere; right after quoted words, so does any time a row can start
+    with. "The 2s cooldown" and "waves at 3s" stay one moment."""
+    pieces, start = [], 0
+    for place in TIME_INSIDE.finditer(bit):
+        timed = typed_time(bit[place.start() :])
+        if not timed:
+            continue
+        marked = (timed.group("open") or "").startswith("[") or re.search(r"[:\]]", timed.group("close") or "")
+        if marked or bit[start : place.start()].rstrip(" ,").endswith("\x00"):
+            pieces.append(bit[start : place.start()].rstrip())
+            start = place.start()
+    return [*pieces, bit[start:]]
+
+
 def split_line(line):
     """One typed line as its moments, in order."""
     masked, found = mask_quotes(line)
     pieces = []
     for part in re.split(SENTENCE, masked):
-        for bit in re.split(THEN + r"\s+|" + TURN, part, flags=re.I):
+        for bit in (piece for words in re.split(THEN + r"\s+|" + TURN, part, flags=re.I) for piece in split_at_times(words)):
             bit = re.sub(r"[\s,;]*\band$", "", bit, flags=re.I)
             bit = re.sub(r"^[\s,;]*and\s+", "", bit, flags=re.I)
             if bit and bit.strip(" ,.;"):
@@ -493,10 +523,7 @@ def quote_bare_speech(text):
 
 def read_moment(moment):
     text = moment.text
-    timed = TIMED.match(text)
-    marked = timed and (timed.group("open") or timed.group("close") or timed.group("min") is not None or COMPACT_TIME.match(text))
-    if timed and not marked:
-        timed = None  # "7 seconds remain on the clock" is something that happens; "3s she waves" is a time.
+    timed = typed_time(text)  # "7 seconds remain on the clock" is something that happens; "3s she waves" is a time.
     if timed:
         if timed.group("min") is not None:
             moment.at = int(timed.group("min")) * 60 + float(timed.group("sec"))
@@ -1173,6 +1200,8 @@ def shot_lines(script, seconds, say, cast, wearers, move="", hold=""):
         if not head and starts[first] > 0:  # A swap's first words can start late in the video.
             said[0] = f"At {stamp(starts[first])}, {after_comma(said[0])}"
         for place, index in enumerate(shot[1:], 1):
+            if script.moments[index].at is None and starts[index] == starts[index - 1]:
+                continue  # Untimed words squeezed in before a time, like "He wears a cap. 0s: ...", set the scene.
             lead = f"{STILL_MOVING} " if moving else ""
             said[place] = f"At {stamp(starts[index])}, {lead}{after_comma(said[place])}"
         body = [
@@ -1305,7 +1334,7 @@ def script_parts(script, seconds, camera="", look="", sound="", say=None, cast=N
     if (cast.clip_sound or cast.video == EDIT) and ambience == PLACE_SOUND:  # The clip's own sound is what plays, unless the script says the sound.
         ambience = CLIP_SOUND
     # With the clip's own sound, words the prompt leaves out are still heard.
-    if ambience != "N/A" and any(moment.speech for moment in script.moments) and not cast.clip_sound and cast.video != EDIT:
+    if ambience != "N/A" and any(moment.speech for moment in script.moments) and not cast.clip_sound and not cast.video_talks and cast.video != EDIT:
         ambience = f"{ambience} {ONE_LINE}"
     return {
         "subject_definitions": subjects,

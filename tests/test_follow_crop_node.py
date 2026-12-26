@@ -28,8 +28,8 @@ class FollowCropNodeTests(unittest.TestCase):
         crop = AusBossFollowCrop.INPUT_TYPES()
         self.assertEqual(list(crop["required"]), ["images", "mask", "size", "room", "outline"])
         self.assertEqual(list(crop["optional"]), ["mask_backwards", "also_redraw", "show_shapes"])
-        self.assertEqual(AusBossFollowCrop.RETURN_TYPES, ("IMAGE", "IMAGE", "MASK", "MASK", "AUSBOSS_FOLLOW_CROP", "STRING"))
-        self.assertEqual(AusBossFollowCrop.RETURN_NAMES, ("crop", "hidden", "redraw_mask", "keep_mask", "follow", "report"))
+        self.assertEqual(AusBossFollowCrop.RETURN_TYPES, ("IMAGE", "IMAGE", "MASK", "MASK", "AUSBOSS_FOLLOW_CROP", "STRING", "BOOLEAN"))
+        self.assertEqual(AusBossFollowCrop.RETURN_NAMES, ("crop", "hidden", "redraw_mask", "keep_mask", "follow", "report", "found"))
         paste = AusBossFollowPaste.INPUT_TYPES()
         self.assertEqual(list(paste["required"]), ["images", "follow", "tone_match", "motion_smear"])
         self.assertEqual(list(paste["optional"]), ["leave_alone"])
@@ -51,7 +51,8 @@ class FollowCropNodeTests(unittest.TestCase):
 
     def test_crop_then_paste_gives_the_clip_back(self):
         images, mask = make_clip()
-        crop, hidden, redraw, keep, follow, report = self.crop_node.crop(images, mask, size=64)
+        crop, hidden, redraw, keep, follow, report, found = self.crop_node.crop(images, mask, size=64)
+        self.assertTrue(found)
         self.assertEqual(tuple(crop.shape), (48, 64, 64, 3))
         self.assertEqual(tuple(hidden.shape), (48, 64, 64, 3))
         self.assertEqual(tuple(redraw.shape), (48, 64, 64))
@@ -75,7 +76,7 @@ class FollowCropNodeTests(unittest.TestCase):
 
     def test_one_mask_frame_is_used_for_every_frame(self):
         images, mask = make_clip(start=(60.0, 48.0), end=(60.0, 48.0), missing=())
-        crop, _, _, _, follow, report = self.crop_node.crop(images, mask[:1], size=64)
+        crop, _, _, _, follow, report, _ = self.crop_node.crop(images, mask[:1], size=64)
         self.assertEqual(crop.shape[0], 48)
         self.assertIn("48 of 48 frames", report)
 
@@ -83,17 +84,17 @@ class FollowCropNodeTests(unittest.TestCase):
         images, mask = make_clip(missing=())
         forward = mask.clone()
         forward[30:] = 0.0
-        _, _, _, _, _, alone = self.crop_node.crop(images, forward, size=64)
+        alone = self.crop_node.crop(images, forward, size=64)[5]
         self.assertIn("30 of 48 frames", alone)
-        _, _, _, _, _, both = self.crop_node.crop(images, forward, size=64, mask_backwards=mask.flip(0))
+        both = self.crop_node.crop(images, forward, size=64, mask_backwards=mask.flip(0))[5]
         self.assertIn("48 of 48 frames", both)
 
     def test_also_redraw_widens_the_redraw_but_not_the_square(self):
         # Hair around a face: the square follows the face alone, the hair is redrawn and pasted with it.
         images, mask = make_clip(start=(60.0, 48.0), end=(60.0, 48.0), missing=())
         hair = torch.zeros_like(mask); hair[:, 20:90, 44:76] = 1.0  # a tall strip through the face
-        _, _, redraw, _, follow, _ = self.crop_node.crop(images, mask, size=64)
-        _, _, redraw_more, _, follow_more, _ = self.crop_node.crop(images, mask, size=64, also_redraw=hair)
+        _, _, redraw, _, follow, _, _ = self.crop_node.crop(images, mask, size=64)
+        _, _, redraw_more, _, follow_more, _, _ = self.crop_node.crop(images, mask, size=64, also_redraw=hair)
         self.assertTrue(torch.equal(follow["track"].sides, follow_more["track"].sides))
         self.assertTrue(torch.equal(follow["track"].centers, follow_more["track"].centers))
         self.assertGreater(float(redraw_more.sum()), float(redraw.sum()) * 1.2)
@@ -104,8 +105,8 @@ class FollowCropNodeTests(unittest.TestCase):
         images, mask = make_clip(start=(60.0, 48.0), end=(60.0, 48.0), missing=())
         mouth = torch.zeros_like(mask); mouth[:, 50:53, 56:64] = 1.0
         away = torch.zeros_like(mask); away[:, 2:5, 2:5] = 1.0  # outside the hidden area: not drawn
-        crop, hidden, redraw, _, _, _ = self.crop_node.crop(images, mask, size=64)
-        crop_s, hidden_s, redraw_s, _, _, _ = self.crop_node.crop(images, mask, size=64, show_shapes=torch.maximum(mouth, away))
+        crop, hidden, redraw, _, _, _, _ = self.crop_node.crop(images, mask, size=64)
+        crop_s, hidden_s, redraw_s, _, _, _, _ = self.crop_node.crop(images, mask, size=64, show_shapes=torch.maximum(mouth, away))
         self.assertTrue(torch.equal(crop, crop_s))
         self.assertTrue(torch.equal(redraw, redraw_s))
         changed = (hidden_s != hidden).any(dim=-1)
@@ -118,10 +119,25 @@ class FollowCropNodeTests(unittest.TestCase):
         mask[10] = 0.0
         mask[10, 40:46, 60:66] = 1.0  # 36 px against about 317: small, but it is what the user marked
         mask[20] = 0.0
-        _, _, _, _, follow, report = self.crop_node.crop(images, mask, size=64)
+        _, _, _, _, follow, report, _ = self.crop_node.crop(images, mask, size=64)
         self.assertTrue(torch.equal(follow["mask"], mask > 0.5))
         self.assertIn("47 of 48 frames", report)
         self.assertIn("(21)", report)
+
+    def test_a_mask_empty_everywhere_leaves_the_video_as_it_is(self):
+        # A face pass on every piece of a long clip meets pieces with no face (a back view, a cartoon the
+        # face finder misses): those must come back unchanged with found off, not stop the whole run.
+        images, mask = make_clip()
+        for empty in (torch.zeros_like(mask), mask * 0.4):
+            crop, hidden, redraw, keep, follow, report, found = self.crop_node.crop(images, empty, size=64)
+            self.assertFalse(found)
+            self.assertEqual(tuple(crop.shape), (48, 64, 64, 3))
+            self.assertEqual(float(redraw.max()), 0.0)
+            self.assertIn("empty in all 48 frames", report)
+            out, paste_mask, pasted = self.paste_node.paste(crop.flip(-1), follow)
+            self.assertTrue(torch.equal(out, images))
+            self.assertEqual(float(paste_mask.max()), 0.0)
+            self.assertIn("Pasted 0 of 48 frames", pasted)
 
     def test_wrong_mask_counts_and_sizes_are_plain_errors(self):
         images, mask = make_clip()
@@ -129,10 +145,6 @@ class FollowCropNodeTests(unittest.TestCase):
             self.crop_node.crop(images, mask[:7], size=64)
         with self.assertRaisesRegex(ValueError, "The mask is 64x48 but the picture is 128x96"):
             self.crop_node.crop(images, torch.ones(48, 48, 64), size=64)
-        with self.assertRaisesRegex(ValueError, "empty in every frame"):
-            self.crop_node.crop(images, torch.zeros_like(mask), size=64)
-        with self.assertRaisesRegex(ValueError, "nothing in it is at least half white"):
-            self.crop_node.crop(images, mask * 0.4, size=64)
         with self.assertRaisesRegex(ValueError, "expected colour frames"):
             self.crop_node.crop(images[..., :1], mask, size=64)
         with self.assertRaisesRegex(ValueError, "Follow Crop"):
@@ -140,7 +152,7 @@ class FollowCropNodeTests(unittest.TestCase):
 
     def test_paste_reports_missing_frames_and_a_redraw_that_drifted(self):
         images, mask = make_clip(missing=())
-        crop, _, _, _, follow, _ = self.crop_node.crop(images, mask, size=64)
+        crop, _, _, _, follow, _, _ = self.crop_node.crop(images, mask, size=64)
         out, _, report = self.paste_node.paste(crop[:40] * 0.45, follow)
         self.assertTrue(torch.equal(out[40:], images[40:]))
         self.assertIn("Pasted 40 of 48 frames.", report)
@@ -152,7 +164,7 @@ class FollowCropNodeTests(unittest.TestCase):
 
     def test_leave_alone_must_fit_the_clip(self):
         images, mask = make_clip(missing=())
-        crop, _, _, _, follow, _ = self.crop_node.crop(images, mask, size=64)
+        crop, _, _, _, follow, _, _ = self.crop_node.crop(images, mask, size=64)
         hair = torch.zeros(1, 96, 128)
         hair[:, :45] = 1.0
         _, paste_mask, _ = self.paste_node.paste(1.0 - crop, follow, leave_alone=hair)

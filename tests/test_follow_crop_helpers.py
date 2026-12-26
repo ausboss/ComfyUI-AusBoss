@@ -133,9 +133,10 @@ class TrackTests(unittest.TestCase):
         self.assertFalse(bool(seen[20:24].any()))
         self.assertTrue(float(boxes[19, 0]) < float(boxes[21, 0]) < float(boxes[24, 0]))
 
-    def test_empty_mask_is_a_plain_error(self):
-        with self.assertRaisesRegex(ValueError, "empty in every frame"):
-            mask_boxes(torch.zeros(5, 32, 32))
+    def test_empty_mask_gives_a_centred_box_and_nothing_found(self):
+        boxes, seen = mask_boxes(torch.zeros(5, 30, 60))
+        self.assertFalse(bool(seen.any()))
+        self.assertEqual(boxes[0].tolist(), [30.0, 15.0, 10.0, 10.0])
 
     def test_square_size_and_steady_centre(self):
         _, mask = make_clip()

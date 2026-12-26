@@ -234,6 +234,83 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(script_report("3s: she jumps", 8)["moments"][0]["text"], "Holds still")
 
 
+# A whole scene typed as one paragraph, the times inside it.
+FENCE = ('@1 and @2 stand side by side at the wooden fence, warm afternoon light. @1 has big headphones around his neck. '
+         '0s: @2 says "I love the Smiths." 2s: @1 says "Sorry?" 3s: @2 says "I said I love the Smiths." '
+         '9s: @2 says "You have good taste in music."')
+
+
+class TimeInsideALineTests(unittest.TestCase):
+    def test_a_time_inside_a_paragraph_starts_its_own_moment(self):
+        script = read_script(FENCE)
+        self.assertEqual([(moment.at, moment.speech) for moment in script.moments], [
+            (None, ""), (None, ""), (0.0, "I love the Smiths."), (2.0, "Sorry?"), (3.0, "I said I love the Smiths."),
+            (9.0, "You have good taste in music."),
+        ])
+
+    def test_each_timed_line_in_a_paragraph_is_spoken_by_its_speaker(self):
+        line = shots(FENCE, seconds=16, jobs={1: "person", 2: "person"}, video="copy its moves")[0]
+        said = re.findall(r"At (\d\d:\d\d\.\d+), (<Subject \d>) says <d>\[English\] (.*?)</d>", line)
+        self.assertEqual(said, [
+            ("00:00.000", "<Subject 2>", "I love the Smiths."), ("00:02.000", "<Subject 1>", "Sorry?"),
+            ("00:03.000", "<Subject 2>", "I said I love the Smiths."), ("00:09.000", "<Subject 2>", "You have good taste in music."),
+        ])
+        self.assertNotRegex(line, r'\d+s:|says "')
+        # The sentence before the first time is the scene, not something that happens at 0 s.
+        self.assertIn("warm afternoon light. <Subject 1> has big headphones around his neck. At 00:00.000, <Subject 2> says", line)
+
+    def test_the_paragraph_reads_as_the_same_lines_typed_one_a_row(self):
+        rows = FENCE.replace(" 0s:", "\n0s:").replace(" 2s:", "\n2s:").replace(" 3s:", "\n3s:").replace(" 9s:", "\n9s:")
+        options = {"seconds": 16, "jobs": {1: "person", 2: "person"}, "video": "copy its moves"}
+        self.assertEqual(shots(FENCE, **options), shots(rows, **options))
+
+    def test_every_time_a_row_can_start_with_works_inside_a_line(self):
+        for line, at in (
+            ('@1 waves. @1 says "Hi." 2.5s: @1 sits', 2.5),
+            ('@1 waves 2s: @1 sits', 2.0),
+            ('@1 waves, 2 seconds: @1 sits', 2.0),
+            ('@1 waves [00:02] @1 sits', 2.0),
+            ('@1 waves [2-4s] @1 sits', 2.0),
+            ('@1 says "Hi." 2s @1 sits', 2.0),
+            ('@1 says "Hi." at 2 seconds @1 sits', 2.0),
+            ('@1 says "Hi." 0:02 @1 sits', 2.0),
+            ('@1 says "Hi" 2s, @1 sits', 2.0),
+            ('@1 waves, then 2s: @1 sits', 2.0),
+            ('@1 waves and 2s: @1 sits', 2.0),
+        ):
+            script = read_script(line)
+            self.assertEqual([moment.at for moment in script.moments][-1], at, line)
+            self.assertEqual(script.moments[-1].text, "@1 sits", line)
+            self.assertNotRegex(script.moments[-2].text, r"[2\[]|\band$|\bthen$", line)
+
+    def test_numbers_that_are_not_times_stay_in_their_sentence(self):
+        for line in (
+            "@1 waits out the 2s cooldown and jumps.",
+            "@1 drives a 1990s car down the road.",
+            "@1 waves at 3s and smiles.",
+            "@1 holds still for 2s, then smiles.",
+            "@1 sprints the 100 m in 9 seconds - a record.",
+            "The card reader, at 3.2s, beeps.",
+            '@1 says "at 3s: we go" and leaves.',
+            '@1 says "Wait. 2s: now. [3s] go." and leaves.',
+            '@1 reads a sign that says "Open 9:00 - 17:00".',
+        ):
+            script = read_script(line)
+            self.assertEqual({moment.at for moment in script.moments}, {None}, line)
+            self.assertFalse([moment.text for moment in script.moments if re.match(r"(?:at\s+)?[\d\[]", moment.text, re.I)], line)
+
+    def test_a_decade_is_not_a_time(self):
+        for line in ("1990s music plays.", '@1 says "Hi." 1990s music plays.', '@1 says "Hi." 80s music plays.'):
+            self.assertEqual({moment.at for moment in read_script(line).moments}, {None}, line)
+        self.assertEqual(read_script("10s she jumps").moments[-1].at, 10.0)
+        self.assertEqual(read_script("20s: she jumps").moments[-1].at, 20.0)
+
+    def test_words_squeezed_before_a_time_keep_no_time_of_their_own(self):
+        line = shots("She stands at the bar.\nShe wears a red coat.\n0s: She waves.\n3s: She sits.", seconds=6)[0]
+        self.assertIn("<Subject 1> wears a red coat. At 00:00.000, <Subject 1> waves. At 00:03.000, <Subject 1> sits.", line)
+        self.assertEqual(count_moments(shots("She waves.\nShe smiles.\nShe sits.", seconds=6)[0]), 3)
+
+
 class OrderTests(unittest.TestCase):
     def test_something_that_starts_is_not_how_the_clip_starts(self):
         for line in ("It starts to rain.", "It begins to snow.", "Starts running away.", "It opens slowly."):
@@ -2165,6 +2242,77 @@ class ClipSoundTests(unittest.TestCase):
         self.assertNotIn("says nothing", hat)
         moves = node.write('@1 dances.', 6, picture_1=PICTURE, video=frames, video_sound=sound, video_job="copy its moves", clip_sound=True)
         self.assertEqual(moves[0], node.write('@1 dances.', 6, picture_1=PICTURE, video=frames, video_sound=sound, video_job="copy its moves")[0])
+
+
+# A talking clip, read from the Skyrim meme: three sentences at 8, 10 and 12.8 s (what find_speech heard, in Hz).
+CART_HEARD = [
+    (7.91, 8.53, 140, 0.4), (9.94, 10.21, 160, 0.14), (10.45, 10.65, 130, 0.12), (11.32, 11.55, 190, 0.12),
+    (12.78, 12.97, 120, 0.1), (13.62, 13.85, 125, 0.1), (14.05, 14.55, 130, 0.2),
+]
+CART_ONE = 'The man is replaced by @1. @1 leans in and says "Hey, you. You\'re finally awake."'
+CART_THREE = CART_ONE + '\n@1 says "You were trying to cross the border, right?"\n@1 says "Walked right into that Imperial ambush."'
+
+
+CART_JOBS = {**SWAP_JOBS, "seconds": 15.0}
+
+
+class NewSoundSwapTests(unittest.TestCase):
+    def test_a_talking_clip_with_fewer_lines_than_it_speaks_stops_with_a_plain_message(self):
+        with self.assertRaisesRegex(ValueError, r"Your clip has 3 spoken parts and you typed 1 line\. Type a line for each"):
+            write_prompt(CART_ONE, speech=heard(CART_HEARD), **CART_JOBS)
+        with self.assertRaisesRegex(ValueError, r"you typed 2 lines"):
+            write_prompt('The man is replaced by @1.\n@1 says "Hey."\n@1 says "Yes."', speech=heard(CART_HEARD), **CART_JOBS)
+
+    def test_lines_without_a_time_go_where_the_clip_talks(self):
+        line = parts_of(CART_THREE, speech=heard(CART_HEARD), **CART_JOBS)["detailed_description"]
+        self.assertIn("At 00:07.910, <Subject 2> (S1) says, each word landing exactly on the lip movement of <Video 1>, <d>[English] Hey, you.", line)
+        self.assertIn("At 00:09.940, <Subject 2> (S1) says", line)
+        self.assertIn("At 00:12.780, <Subject 2> (S1) says", line)
+
+    def test_a_swap_that_follows_the_lips_never_says_no_other_words_are_spoken(self):
+        parts = parts_of(CART_THREE, speech=heard(CART_HEARD), **CART_JOBS)
+        self.assertNotIn("No other words are spoken", parts["overall_soundscape"])
+        # With no voice in the video, the lips are the writer's own and the sentence stays.
+        quiet = parts_of(CART_ONE, speech=[], **CART_JOBS)
+        self.assertIn("No other words are spoken", quiet["overall_soundscape"])
+
+    def test_a_time_typed_by_hand_wins(self):
+        script = ('The man is replaced by @1.\n3s: @1 says "Hey, you. You\'re finally awake."\n'
+                  '5s: @1 says "You were trying to cross the border, right?"\n@1 says "Walked right into that Imperial ambush."')
+        line = parts_of(script, speech=heard(CART_HEARD), **CART_JOBS)["detailed_description"]
+        self.assertIn("At 00:03.000, <Subject 2> (S1) says", line)
+        self.assertIn("At 00:05.000, <Subject 2> (S1) says", line)
+        stop = '3s: @1 says "Hey, you. You\'re finally awake."'
+        write_prompt(f"The man is replaced by @1.\n{stop}", speech=heard(CART_HEARD), **CART_JOBS)  # Every line has a time: no stop.
+
+    def test_music_or_noise_does_not_stop_the_writer(self):
+        music = heard([(0.5, 2.0, None, 0.0), (3.0, 4.5, None, 0.0), (6.0, 8.0, None, 0.0), (9.0, 12.0, None, 0.0)])
+        parts = parts_of(CART_ONE, speech=music, **CART_JOBS)
+        self.assertIn("No other words are spoken", parts["overall_soundscape"])
+        self.assertNotIn("At 00:0", parts["detailed_description"])
+
+    def test_words_that_fit_the_clip_are_not_stopped(self):
+        one_sentence = heard([(7.9, 9.0, 140, 0.8), (9.1, 10.2, 150, 0.8)])
+        write_prompt(CART_ONE, speech=one_sentence, **CART_JOBS)
+
+    def test_a_copy_of_the_moves_has_no_lip_following_and_keeps_its_sentence(self):
+        jobs = {"jobs": {1: "person"}, "video": "copy its moves", "seconds": 15.0}
+        parts = parts_of('@1 sits in a cart and says "Hey, you."', speech=heard(CART_HEARD), **jobs)
+        self.assertNotIn("lip movement of <Video 1>", parts["detailed_description"])
+        self.assertIn("No other words are spoken", parts["overall_soundscape"])
+
+    def test_the_node_listens_to_the_clip_with_new_sound(self):
+        rate = 16000
+        sound = {"waveform": torch.from_numpy(spoken([(7.9, 8.5), (9.9, 12.0), (12.8, 14.5)], 15.0, rate)).reshape(1, 1, -1), "sample_rate": rate}
+        frames = torch.zeros(363, 8, 8, 3)
+        node = AusBossH3PromptWriter()
+        args = dict(picture_1=PICTURE, video=frames, video_sound=sound, video_job="swap the person")
+        with self.assertRaisesRegex(ValueError, "Your clip has 3 spoken parts and you typed 1 line"):
+            node.write(CART_ONE, 15, **args)
+        text = node.write(CART_THREE, 15, **args)[0]
+        self.assertIn("At 00:07.8", text)
+        self.assertNotIn("No other words are spoken", text)
+        node.write(CART_ONE, 15, clip_sound=True, **args)  # Keeping the clip's sound never stops on a short script.
 
 
 class PromptBugBatchTests(unittest.TestCase):
