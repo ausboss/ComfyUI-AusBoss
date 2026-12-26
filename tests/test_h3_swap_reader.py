@@ -155,6 +155,17 @@ class SwapReaderTests(unittest.TestCase):
 class ReportTests(unittest.TestCase):
     """The node's report shows what was read, from the same reading the prompt uses."""
 
+    def test_a_line_about_the_place_is_not_who_goes(self):
+        for typed in ("The background is a beach.", "The whole room looks dark", "The sky should be pink."):
+            with self.subTest(typed=typed):
+                read = read_swap(typed, ONE)
+                self.assertEqual(read.goes, {})
+                self.assertEqual(read.carried, [typed.rstrip(".")])
+        # Named by where they are, a person still goes.
+        for typed in ("the background dancer", "the man in the background", "the woman by the room's door"):
+            with self.subTest(typed=typed):
+                self.assertEqual(list(read_swap(typed, ONE).goes), [1])
+
     def report(self, text, jobs):
         from nodes._h3_script_helpers import script_report
         return script_report(text, 6.0, jobs, "swap the person")["read"]

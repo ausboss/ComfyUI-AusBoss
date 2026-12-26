@@ -26,6 +26,9 @@ All notable changes to ComfyUI-AusBoss are documented here.
   sentence typed before `0s:` was also given that time. Numbers that are
   not times, like "the 2s cooldown" or "a 1990s car", and anything in
   quotes stay as typed.
+- **H3 Prompt Writer: "The background is a beach." is about the place again.**
+  In a swap it was read as the person to replace. It now goes into the
+  prompt as you typed it.
 - **Mask by Touch says what is lit when Invert is on.** The line under the
   picture still named your pick, as if she were the part being changed. It
   now says "everything else".

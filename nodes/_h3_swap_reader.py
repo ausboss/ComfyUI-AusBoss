@@ -90,6 +90,13 @@ TRAIT = re.compile(
     re.I,
 )
 BARE_WHO = re.compile(r"^(?:the|a|an|this|that|everyone|both)\b", re.I)
+# "The background is a beach.", "The room looks dark": about the place, never the person who goes. The verb is needed,
+# so "the background dancer" still names a person.
+ABOUT_THE_PLACE = re.compile(
+    r"^(?:the|this|that)\s+(?:[\w'-]+\s+){0,2}?(?:background|backdrop|scene|setting|place|location|room|floor|walls?|sky|weather|"
+    r"light|lights|lighting|camera|music|sound|colou?rs?)\s+(?:is|are|looks?|becomes?|turns?|stays?|changes?|should|must|will|has|have)\b",
+    re.I,
+)
 ACTION = re.compile(
     r"\b(?:dances|walks|runs|talks|says|sits|stands|smiles|waves|jumps|enters|leaves|laughs|sings|eats|drinks|waits|"
     r"zooms|pans|is\s+\w+ing|are\s+\w+ing)\b",
@@ -403,7 +410,7 @@ class Reader:
             return []
         if spoken:
             return []
-        if BARE_WHO.match(text) and not ACTION.search(text) and not re.match(r"^(?:make|add|keep|turn)\b", text, re.I):
+        if BARE_WHO.match(text) and not ABOUT_THE_PLACE.match(text) and not ACTION.search(text) and not re.match(r"^(?:make|add|keep|turn)\b", text, re.I):
             self.bare.append(text)
             return []
         return [text]
