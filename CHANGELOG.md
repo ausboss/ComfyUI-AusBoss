@@ -41,6 +41,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
   5 second 832 x 480 clip at 2x took 67 seconds instead of 78 on an RTX 5090.
 - **The Kandinsky progress bar moves.** It stayed at 0% until the whole clip was
   done.
+- **Cast Canvas · MOSS-Image can make comic pages and collages.** Under
+  **Canvas**, pick Single, Multi panel or Collage. Before, the node always told
+  the model it was a single picture. You can also set the medium (such as
+  poster) and the main colors, and give a box its own tags and colors from its
+  **⋯** menu. A canvas that uses none of these sends the same prompt as before.
 
 ## 2.36.1 - 2026-12-25
 

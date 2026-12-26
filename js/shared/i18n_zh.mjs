@@ -382,6 +382,17 @@ export const TABLE = {
   // ---- Follow Video Latent
   "Follow": "跟随",
   // ---- Cast Canvas
+  "how the picture is laid out": "画面怎样排布", "Single": "单图", "Multi panel": "多格", "Collage": "拼贴", "One picture.": "一张完整的图。",
+  "Several panels, as on a comic page. Say what the panels are in the scene, and draw boxes where things go.": "像漫画页一样分成多格。在场景里写明各格内容，并在对应位置画方框。",
+  "Several pictures put together as one.": "把几张图拼成一张。",
+  "+ Medium": "+ 媒介", "+ Colors": "+ 颜色", "Medium": "媒介", "Tags": "标签", "Add tags": "添加标签", "Add colors": "添加颜色",
+  "e.g. poster, studio photography": "例如 poster, studio photography", "e.g. teal, warm orange": "例如 teal, warm orange", "e.g. hero, back view": "例如 hero, back view",
+  "What kind of picture this is: poster, comic page, studio photography. Put a comma between two.": "这是哪种图：海报、漫画页、棚拍照片。多项之间用英文逗号隔开。",
+  "The main colors of the whole picture, as hex codes or names. Put a comma between two.": "整张图的主色，用十六进制色值或颜色名。多项之间用英文逗号隔开。",
+  "The colors of what is in this box, as hex codes or names. Put a comma between two.": "方框里内容的颜色，用十六进制色值或颜色名。多项之间用英文逗号隔开。",
+  "Short words about what is in this box. Put a comma between two.": "描述方框里内容的短词。多项之间用英文逗号隔开。",
+  "Pick a color to add": "选一个颜色加入", "Remove medium": "移除媒介", "Remove colors": "移除颜色", "Remove tags": "移除标签",
+  "Draw a box first: without one, MOSS-Image only reads the scene text.": "请先画一个方框：没有方框时，MOSS-Image 只读场景文字。",
   "The whole picture: setting, light, style": "整张图：场景、光线、风格", "Negative prompt": "负面提示词", "Negative prompt (does nothing at CFG 1)": "负面提示词（CFG 为 1 时不起作用）",
   "Separation": "分隔", "Plan steps": "规划步数", "Placement": "定位", "Softness": "柔边",
   "bodies": "身体", "boxes": "方框", "Scan step": "检测步", "Draft": "草稿", "first": "先做",

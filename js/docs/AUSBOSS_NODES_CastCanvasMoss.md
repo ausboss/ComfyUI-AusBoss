@@ -9,8 +9,8 @@ from a different LoRA.
 
 1. Wire your MOSS-Image model into `model` and its text encoder (Qwen3.5 9B,
    loaded with CLIP Loader as type `moss_image`) into `clip`.
-2. Pick the picture's shape and size in the menus above the canvas, or type the
-   width and height in **Size**.
+2. Pick the picture's shape and size in the menus above the canvas, or wire
+   `width` and `height`.
 3. Drag on the canvas to draw a box for each person. A new box is a **Person**.
 4. Under the canvas, click a box's chip (or the box itself) and:
    - type what that person looks like, wears and does, with the LoRA's trigger
@@ -41,12 +41,32 @@ marked: two plain objects crossing, or an object inside a person, need no choice
 - **Person**: someone in the picture. Their LoRAs stay on their body.
 - **Object**: a thing, an animal, a prop. Its caption says what it is.
 - **Text**: words written in the picture, such as a sign. Type the exact words in
-  the field above the caption; the caption says how they look.
+  the field below the caption; the caption says how they look.
 
 **Disable** leaves a box out of the run but keeps it and its number. **Back** and
 **Front** change which box is in front. **Scene LoRAs** are LoRAs for the whole
 picture: **Apply** chooses whether they also act inside the boxes or only outside
 them.
+
+## Comic pages, collages, colors and tags
+
+Under **Canvas**, below the boxes, you tell MOSS-Image how the picture is laid out:
+
+- **Single** is one picture. This is what you get if you leave it alone.
+- **Multi panel** is for several panels, as on a comic page. Say in the scene how
+  many panels there are, and draw a box for each thing where it goes.
+- **Collage** is several pictures put together as one. With a few boxes it often
+  looks much like Multi panel.
+- **+ Medium** says what kind of picture it is, such as `poster` or
+  `studio photography`.
+- **+ Colors** sets the main colors of the picture, as names or hex codes such as
+  `#ff8800`. **+** beside the field picks one.
+
+A box can have its own tags and colors too: open its **⋯** menu and pick **Add
+tags** or **Add colors**. Put a comma between two. An empty field sends nothing.
+
+These need at least one box on the canvas. Without a box MOSS-Image only reads the
+scene text.
 
 Wire text into `caption_1`, `caption_2` or `caption_3` to replace the caption of
 box 1, 2 or 3 from another node. Empty text keeps the caption typed on the canvas.
@@ -107,5 +127,11 @@ Under **More**:
   the person box it overlaps most.
 - YOLO runs on the CPU and uses no video memory. SAM 3.1 runs on the graphics
   card and takes about 1 to 1.5 GB while it looks.
+- The **Canvas** choices are written into the prompt as MOSS-Image's own fields:
+  `summary.canvas` (`single`, `multi_panel` or `collage`), `summary.meta` (Medium),
+  `summary.palette`, and `tags` and `palette` on a box. The `prompt` output shows
+  them. Through the API they go in the `canvas` text under the same names:
+  `"summary": {"canvas": "collage", "meta": ["poster"], "palette": ["teal"]}`,
+  and `"tags": [...]` and `"palette": [...]` on a box.
 - Separation keeps the picture inside one box from reading the other boxes'
   captions; the scene stays readable for everyone.

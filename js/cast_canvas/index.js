@@ -34,7 +34,7 @@ import {
   GRID, KINDS, KIND_LABELS, STRENGTH_MAX, STRENGTH_MIN, STRENGTH_STEP,
   addedBoxRect, bigEnough, createHistory, downstreamIds, loraChipText, loraLabel, newId, nextColor, parseCanvas, pickerGroups, starterBoxes,
   allOverlaps, record, redo, seal, serializeCanvas, setOwner, shapeMenu, shownOverlaps, sizeForMegapixels, sizeForPicture,
-  sizeForShape, sizeMenu, snapBoxes, snapOptions, undo,
+  sizeForShape, sizeMenu, snapBoxes, snapOptions, splitWords, undo,
 } from "../shared/cast_canvas_math.mjs";
 
 // The model each node's LoRAs are made for, as the LoRA list route names it.
@@ -42,6 +42,9 @@ const NODES = {
   AUSBOSS_NODES_CastCanvasMoss: { family: "moss", model: "MOSS-Image" },
   AUSBOSS_NODES_CastCanvasKrea2: { family: "krea2", model: "Krea 2" },
 };
+const nodeInfo = (state) => NODES[state.node.comfyClass ?? state.node.type] ?? NODES.AUSBOSS_NODES_CastCanvasMoss;
+// Canvas type, medium, tags and colors are words only MOSS-Image was taught.
+const readsLayout = (state) => nodeInfo(state).family === "moss";
 const WIDGET_NAME = "ausboss_cast_canvas";
 const GUIDE_PROPERTY = "ausboss_cast_guide";
 const SHOW_PROPERTY = "ausboss_cast_backdrop";
@@ -180,6 +183,12 @@ function ensureCss() {
 .ausboss-cc-cap,.ausboss-cc-words{flex:1 1 auto;min-width:0;margin:0;border:1px solid transparent;border-radius:${RADIUS_XS}px;background:${T.fill};color:${T.ink};font:12px/16px ${FONT_UI}}
 .ausboss-cc-cap{display:block;height:22px;padding:2px 7px;resize:none;overflow:hidden;scrollbar-width:thin;scrollbar-color:${T.fillHover} transparent}
 .ausboss-cc-words{height:22px;padding:0 7px}
+.ausboss-cc-listlab{width:52px}
+.ausboss-cc-dots{height:22px;display:flex;align-items:center;gap:3px}
+.ausboss-cc-dots:empty{display:none}
+.ausboss-cc-dots span{width:12px;height:12px;border:1px solid ${T.rule};border-radius:3px}
+.ausboss-cc-pick{position:relative;overflow:hidden}
+.ausboss-cc-pick input{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:none;opacity:0;cursor:pointer}
 .ausboss-cc-cap:focus,.ausboss-cc-words:focus{outline:none;border-color:${T.brand}}
 .ausboss-cc-cap::placeholder,.ausboss-cc-words::placeholder{color:${T.faint}}
 .ausboss-cc-line .ausboss-panel-switch{height:22px;margin-left:0;align-self:flex-start}
@@ -651,7 +660,7 @@ function addBox(state, rect) {
   const taken = new Set(state.cast.boxes.map((box) => box.id));
   const box = {
     id: newId(taken), kind: "person", caption: "", words: "",
-    ...fromPixels(rect, width, height), color: nextColor(state.cast.boxes), on: true, loras: [],
+    ...fromPixels(rect, width, height), color: nextColor(state.cast.boxes), on: true, loras: [], tags: [], palette: [],
   };
   state.cast.boxes.push(box);
   state.selected = state.cast.boxes.length - 1;
@@ -1017,6 +1026,124 @@ function textField(state, element, index, field, { multiline }) {
   element.addEventListener("pointerdown", (event) => event.stopPropagation());
 }
 
+// ---------- medium, tags and colors (MOSS-Image) ----------
+
+const COLORS_HINT = "e.g. teal, warm orange";
+const PICTURE_LISTS = {
+  meta: { label: "Medium", hint: "e.g. poster, studio photography", title: "What kind of picture this is: poster, comic page, studio photography. Put a comma between two." },
+  palette: { label: "Colors", hint: COLORS_HINT, title: "The main colors of the whole picture, as hex codes or names. Put a comma between two." },
+};
+const BOX_LISTS = {
+  tags: { label: "Tags", hint: "e.g. hero, back view", title: "Short words about what is in this box. Put a comma between two." },
+  palette: { label: "Colors", hint: COLORS_HINT, title: "The colors of what is in this box, as hex codes or names. Put a comma between two." },
+};
+
+// `owner` is a box, or the summary for the whole picture. A list shows
+// once it holds something or was opened, so an unused one takes no room.
+const listKey = (owner, field) => `${owner.id ?? "picture"}:${field}`;
+const listShown = (state, owner, field) => owner[field].length > 0 || state.openLists.has(listKey(owner, field));
+
+function openList(state, owner, field) {
+  state.openLists.add(listKey(owner, field));
+  renderAll(state);
+  state.list.querySelector(`[data-list="${listKey(owner, field)}"]`)?.focus();
+}
+
+function listLine(state, owner, field, { label, hint, title }) {
+  const key = listKey(owner, field);
+  // A new picture size replaces the boxes and leaves this row standing, so the
+  // box is looked up each time and never held on to.
+  const { id } = owner;
+  const target = () => (id ? state.cast.boxes.find((box) => box.id === id) : state.cast.summary);
+  const put = (words) => { const item = target(); if (item) item[field] = words; };
+  const dots = el("span", "ausboss-cc-dots");
+  const paint = () => dots.replaceChildren(...(field === "palette" ? target()?.palette ?? [] : [])
+    .filter((color) => CSS.supports("color", color)).map((color) => {
+      const dot = el("span");
+      dot.style.background = color;
+      dot.title = color;
+      return dot;
+    }));
+  paint();
+  const input = el("input", "ausboss-cc-words");
+  input.type = "text";
+  input.dataset.list = key;
+  input.value = owner[field].join(", ");
+  input.placeholder = hint;
+  input.title = title;
+  input.spellcheck = false;
+  input.setAttribute("aria-label", label);
+  input.addEventListener("input", () => {
+    put(splitWords(input.value));
+    state.openLists.add(key);
+    paint();
+    commit(state, { key, settle: false });
+  });
+  input.addEventListener("change", () => { seal(state.history); notifyAusbossChange(); });
+  input.addEventListener("blur", () => seal(state.history));
+  input.addEventListener("keydown", (event) => {
+    keepKeyInField(event);
+    if (event.key === "Escape") input.blur();
+  });
+  input.addEventListener("pointerdown", (event) => event.stopPropagation());
+  const parts = [el("span", "ausboss-cc-lab ausboss-cc-listlab", label), input, dots];
+  parts[0].title = title;
+  if (field === "palette") {
+    const pick = action("+", "Pick a color to add", () => {});
+    pick.classList.add("ausboss-cc-icon", "ausboss-cc-pick");
+    const picker = el("input");
+    picker.type = "color";
+    picker.title = "Pick a color to add";
+    picker.setAttribute("aria-label", "Pick a color to add");
+    picker.addEventListener("click", (event) => event.stopPropagation());
+    // `change` comes once, when the picker closes; `input` comes with every move in it.
+    picker.addEventListener("change", () => {
+      put([...(target()?.palette ?? []), picker.value]);
+      commit(state);
+      renderAll(state);
+    });
+    pick.append(picker);
+    parts.push(pick);
+  }
+  const remove = action("×", `Remove ${label.toLowerCase()}`, () => {
+    put([]);
+    state.openLists.delete(key);
+    commit(state);
+    renderAll(state);
+  });
+  remove.classList.add("ausboss-cc-icon");
+  parts.push(remove);
+  return line(...parts);
+}
+
+const listLines = (state, owner, lists) => Object.entries(lists)
+  .filter(([field]) => listShown(state, owner, field))
+  .map(([field, list]) => listLine(state, owner, field, list));
+
+function layoutParts(state) {
+  const { boxes, summary } = state.cast;
+  const tools = Object.entries(PICTURE_LISTS).filter(([field]) => !listShown(state, summary, field))
+    .map(([field, list]) => action(`+ ${list.label}`, list.title, () => openList(state, summary, field)));
+  const parts = [
+    sectionHead("Canvas", "how the picture is laid out", ...tools),
+    line(segment([
+      ["single", "Single", "One picture."],
+      ["multi_panel", "Multi panel", "Several panels, as on a comic page. Say what the panels are in the scene, and draw boxes where things go."],
+      ["collage", "Collage", "Several pictures put together as one."],
+    ], summary.canvas, (value) => {
+      state.cast.summary.canvas = value;
+      commit(state);
+      renderAll(state);
+    })),
+    ...listLines(state, summary, PICTURE_LISTS),
+  ];
+  const used = summary.canvas !== "single" || summary.meta.length || summary.palette.length;
+  if (used && !boxes.some((box) => box.on !== false)) {
+    parts.push(line(el("div", "ausboss-cc-note", "Draw a box first: without one, MOSS-Image only reads the scene text.")));
+  }
+  return parts;
+}
+
 // The rarer things to do with a box, in its menu.
 function openBoxMenu(state, index, anchor) {
   const box = state.cast.boxes[index];
@@ -1028,6 +1155,8 @@ function openBoxMenu(state, index, anchor) {
     { label: "Bring forward", keys: "]", disabled: index === last, title: "One step further forward.", run: () => reorderBox(state, index, 1) },
     { label: box.on === false ? "Use this box" : "Leave out of the render", title: "A box left out keeps its place and number.", run: () => setBoxField(state, index, "on", box.on === false) },
     { label: box.loras.length ? "Add another LoRA" : "Add a LoRA", run: () => addLora(state, box.loras, anchor) },
+    ...(readsLayout(state) ? Object.entries(BOX_LISTS).map(([field, list]) => (
+      { label: `Add ${list.label.toLowerCase()}`, title: list.title, disabled: listShown(state, box, field), run: () => openList(state, box, field) })) : []),
     { label: "Delete box", keys: "Delete", run: () => removeBox(state, index) },
   ]);
 }
@@ -1126,6 +1255,12 @@ function boxItem(state, index) {
     row.classList.add("ausboss-cc-sub");
     item.append(row);
   }
+  if (readsLayout(state)) {
+    for (const row of listLines(state, box, BOX_LISTS)) {
+      row.classList.add("ausboss-cc-sub");
+      item.append(row);
+    }
+  }
   box.loras.forEach((_, at) => item.append(loraLine(state, box.loras, at, { owner: box.id, sub: true })));
   item.append(...boxNotes(state, index));
   // A press on the row's own ground chooses the box; its fields choose it too.
@@ -1166,6 +1301,7 @@ function renderList(state) {
   const parts = [sectionHead("Boxes", "drag on the canvas to draw more", add)];
   if (!state.cast.boxes.length) parts.push(line(el("div", "ausboss-cc-hint", "No boxes yet. Drag on the canvas to draw one for each person, or add one here.")));
   state.cast.boxes.forEach((_, index) => parts.push(boxItem(state, index)));
+  if (readsLayout(state)) parts.push(...layoutParts(state));
   parts.push(...sceneParts(state));
   list.replaceChildren(...parts);
   for (const area of list.querySelectorAll(".ausboss-cc-cap")) growCaption(area);
@@ -1279,7 +1415,7 @@ async function openPicker(state, anchor, onPick) {
   pop.addEventListener("pointerdown", (event) => event.stopPropagation());
   setTimeout(() => search.focus(), 0);
 
-  const { family, model } = NODES[state.node.comfyClass ?? state.node.type] ?? NODES.AUSBOSS_NODES_CastCanvasMoss;
+  const { family, model } = nodeInfo(state);
   let loras = null;
   let failure = "";
   let shown = [];
@@ -1649,7 +1785,7 @@ function install(node) {
   const state = {
     node, root, cast: parseCanvas(""), selected: -1, boxEls: [], canvasValue: null,
     size: { width: 1024, height: 1024 }, sizeKey: "", zoom: 1, render: null, liveOutlines: null,
-    runSize: null, kindNote: null, editorHeight: 0, disposed: false, configured: false,
+    runSize: null, kindNote: null, openLists: new Set(), editorHeight: 0, disposed: false, configured: false,
   };
   state.history = createHistory({ canvas: "", width: 1024, height: 1024 });
   node.__ausbossCastCanvas = state;

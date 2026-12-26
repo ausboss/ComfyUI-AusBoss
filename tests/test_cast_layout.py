@@ -106,6 +106,44 @@ class PromptTests(unittest.TestCase):
     def test_moss_without_boxes_is_the_scene(self):
         self.assertEqual(moss_prompt(read_cast(""), " A street. ", 64, 64), ("A street.", [], (0, 9)))
 
+    def test_moss_prompt_is_unchanged_when_nothing_new_is_set(self):
+        text, _, _ = moss_prompt(self.cast, "A street.", 1024, 768)
+        self.assertEqual(text, (
+            '{"summary":{"canvas":"single","caption":"A street."},"items":['
+            '{"label":"character","caption":"A tall man in a coat.","bbox":[-384,-512,384,0]},'
+            '{"label":"text","caption":"A café sign.","text":"OPEN","bbox":[-346,102,-192,410]}],'
+            '"bbox_coord_space":"abs_centralized","bbox_format":"yxyx"}'))
+        empty = json.loads(canvas({"caption": "A tall man in a coat.", "tags": [], "palette": []}))
+        empty.update(summary={"canvas": "single", "meta": [], "palette": [" "]})
+        plain = canvas({"caption": "A tall man in a coat."})
+        self.assertEqual(moss_prompt(read_cast(json.dumps(empty)), "A street.", 1024, 768),
+                         moss_prompt(read_cast(plain), "A street.", 1024, 768))
+
+    def test_moss_canvas_medium_colors_and_tags(self):
+        raw = json.loads(canvas({"caption": "A man.", "tags": ["café", " ", 3], "palette": ["#ff8800", "teal"]},
+                                {"caption": "A dog.", "kind": THING}))
+        raw.update(summary={"canvas": "multi_panel", "meta": ["comic", " ink "], "palette": ["#112233"]})
+        text, spans, scene = moss_prompt(read_cast(json.dumps(raw)), "A page.", 1024, 768)
+        data = json.loads(text)
+        self.assertEqual(data["summary"], {"meta": ["comic", "ink"], "canvas": "multi_panel", "caption": "A page.",
+                                           "palette": ["#112233"]})
+        self.assertEqual(data["items"][0]["tags"], ["café"])
+        self.assertEqual(data["items"][0]["palette"], ["#ff8800", "teal"])
+        self.assertEqual(set(data["items"][1]), {"label", "caption", "bbox"})
+        # the new words belong to the box, or the scene, they were typed for
+        self.assertEqual([json.loads(span_text(text, s)) for s in spans], data["items"])
+        self.assertEqual(json.loads(span_text(text, scene)), data["summary"])
+
+    def test_moss_canvas_it_does_not_know_is_single(self):
+        for value in ("grid", None, ["collage"], 3):
+            raw = json.loads(canvas({"caption": "A man."}))
+            raw["summary"] = {"canvas": value}
+            self.assertEqual(json.loads(moss_prompt(read_cast(raw), "", 512, 512)[0])["summary"]["canvas"], "single")
+        raw["summary"] = {"canvas": "collage"}
+        self.assertEqual(json.loads(moss_prompt(read_cast(raw), "", 512, 512)[0])["summary"]["canvas"], "collage")
+        raw["summary"] = "collage"
+        self.assertEqual(json.loads(moss_prompt(read_cast(raw), "", 512, 512)[0])["summary"]["canvas"], "single")
+
     def test_words_prompt(self):
         text, spans, scene = words_prompt(self.cast, "A street.")
         self.assertEqual(text.split("\n"), [

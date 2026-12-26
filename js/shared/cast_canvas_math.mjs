@@ -6,6 +6,8 @@
 // The saved form (the hidden `canvas` widget, JSON text):
 //   { boxes: [{ id, kind, caption, words, x, y, w, h, color, on, loras: [{ name, strength, on }] }],
 //     overlaps: [{ a, b, owner }], scene_loras: [...], scene_scope: "everywhere" | "outside" }
+// For MOSS-Image, when set: summary: { canvas, meta, palette }, and tags and
+// palette on a box. A box's `color` is only its outline here, never sent.
 // Boxes run back to front; a box's number is its place in the list + 1.
 //
 // No imports of the app, so the tests load this file alone.
@@ -174,6 +176,16 @@ function cleanLoras(list) {
   });
 }
 
+// How MOSS-Image is told the picture is laid out (nodes/_cast_layout.py).
+export const CANVASES = ["single", "multi_panel", "collage"];
+
+const cleanWords = (list) => (Array.isArray(list) ? list : [])
+  .flatMap((item) => (typeof item === "string" && item.trim() ? [item.trim()] : []));
+
+// "poster, studio photography" as its parts.
+// A comma inside brackets, as in rgb(255, 136, 0), does not split.
+export const splitWords = (text) => cleanWords(String(text ?? "").split(/,(?![^(]*\))/));
+
 // The widget's text as clean data; anything unreadable is left out.
 export function parseCanvas(text) {
   let raw = {};
@@ -199,6 +211,8 @@ export function parseCanvas(text) {
       color: hexColor(item.color) ?? PALETTE[boxes.length % PALETTE.length],
       on: item.on !== false,
       loras: cleanLoras(item.loras),
+      tags: cleanWords(item.tags),
+      palette: cleanWords(item.palette),
     });
   }
   const overlaps = (Array.isArray(raw.overlaps) ? raw.overlaps : []).filter((entry) => entry && typeof entry === "object"
@@ -209,22 +223,38 @@ export function parseCanvas(text) {
     overlaps,
     scene_loras: cleanLoras(raw.scene_loras),
     scene_scope: raw.scene_scope === "outside" ? "outside" : "everywhere",
+    // MOSS-Image's own names for what it is told about the whole picture.
+    summary: {
+      canvas: CANVASES.includes(raw.summary?.canvas) ? raw.summary.canvas : "single",
+      meta: cleanWords(raw.summary?.meta),
+      palette: cleanWords(raw.summary?.palette),
+    },
   };
 }
 
 const round6 = (value) => Math.round(value * 1e6) / 1e6;
 
+// The MOSS-Image extras are written only when set, so a canvas without them
+// is saved as it always was.
+const setWords = (owner, ...keys) => Object.fromEntries(keys.filter((key) => owner[key]?.length).map((key) => [key, [...owner[key]]]));
+
 export function serializeCanvas(cast) {
+  const summary = {
+    ...(CANVASES.includes(cast.summary?.canvas) && cast.summary.canvas !== "single" ? { canvas: cast.summary.canvas } : {}),
+    ...setWords(cast.summary ?? {}, "meta", "palette"),
+  };
   return JSON.stringify({
     boxes: cast.boxes.map((box) => ({
       id: box.id, kind: box.kind, caption: box.caption, words: box.words,
       x: round6(box.x), y: round6(box.y), w: round6(box.w), h: round6(box.h),
       color: box.color, on: box.on !== false,
       loras: box.loras.map(({ name, strength, on }) => ({ name, strength, on: on !== false })),
+      ...setWords(box, "tags", "palette"),
     })),
     overlaps: pruneOverlaps(cast.overlaps, cast.boxes),
     scene_loras: cast.scene_loras.map(({ name, strength, on }) => ({ name, strength, on: on !== false })),
     scene_scope: cast.scene_scope === "outside" ? "outside" : "everywhere",
+    ...(Object.keys(summary).length ? { summary } : {}),
   });
 }
 
@@ -518,7 +548,7 @@ export function starterBoxes(width, height) {
   const make = (x) => {
     const id = newId(taken);
     taken.add(id);
-    return { id, kind: "person", caption: "", words: "", x, y: 0.08, w: 0.38, h: 0.86, color: PALETTE[taken.size - 1], on: true, loras: [] };
+    return { id, kind: "person", caption: "", words: "", x, y: 0.08, w: 0.38, h: 0.86, color: PALETTE[taken.size - 1], on: true, loras: [], tags: [], palette: [] };
   };
   return snapBoxes([make(0.08), make(0.54)], width, height);
 }
