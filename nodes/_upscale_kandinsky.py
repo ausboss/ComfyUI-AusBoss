@@ -1,14 +1,16 @@
-"""Upscale with Kandinsky ImageSR 2.0, in one step per 1024 px tile.
+"""Upscale with Kandinsky ImageSR 2.0, in one step per piece.
 
-The picture is cut into tiles first. Each tile is enlarged plainly to
-1024 x 1024 (bicubic), turned into a latent by the FLUX VAE, corrected by the
-model in one step, and turned back into pixels. The tiles are blended with
-soft edges, and the result is brought to the exact size asked for.
+A picture that comes out at 2 megapixels or less is one piece; a larger one is
+cut into 1024 px tiles first. Each piece is enlarged plainly (bicubic), turned
+into a latent by the FLUX VAE, corrected by the model in one step, and turned
+back into pixels. Tiles are blended with soft edges, and the result is brought
+to the exact size asked for.
 No noise is added anywhere, so the same picture always gives the same result.
 """
 
 from __future__ import annotations
 
+import itertools
 import math
 import os
 
@@ -16,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from . import _upscale_methods as methods
+from ._execution_helpers import progress_bar
 from ._resize_helpers import resample_batch
 from ._upscale_classic import rgb
 from ._upscale_seedvr2 import call
@@ -23,6 +26,11 @@ from .node_tiled_upscale import _core_nodes
 
 TILE = 1024
 OVERLAP = 0.125  # the least two neighbouring tiles share, as a part of a tile
+# A result up to this many pixels runs as one piece: two overlapping tiles are a
+# third more work for a 1664 x 960 frame.
+WHOLE_PIXELS = 2 * TILE * TILE
+WHOLE_STEP = 16  # the model's grid: 8 px per latent step, 2 steps per patch
+WHOLE_MIN_SIDE = 512
 LATENT_SCALE = 0.3611  # the VAE's scaling factor; the official pipeline uses no shift
 BAKED_TIMESTEPS = (
     0.005, 0.01, 0.015, 0.02, 0.025, 0.035, 0.05, 0.07, 0.086, 0.1, 0.118, 0.134, 0.15,
@@ -62,6 +70,19 @@ def tile_positions(length: int, tile: int, overlap: int) -> list[int]:
     return [round(i * (length - tile) / (count - 1)) for i in range(count)]
 
 
+def piece_size(height: int, width: int, factor: int) -> tuple[int, int]:
+    """The enlarged piece's height and width: the whole result when it is small enough, else a tile."""
+    whole = tuple(max(WHOLE_MIN_SIDE, math.ceil(side * factor / WHOLE_STEP) * WHOLE_STEP) for side in (height, width))
+    return whole if whole[0] * whole[1] <= WHOLE_PIXELS else (TILE, TILE)
+
+
+def piece_starts(height: int, width: int, factor: int) -> tuple[list[int], list[int]]:
+    """Where the pieces of one picture start: down and across, in its own pixels."""
+    lq_h, lq_w = (side // factor for side in piece_size(height, width, factor))
+    return (tile_positions(max(height, lq_h), lq_h, int(lq_h * OVERLAP)),
+            tile_positions(max(width, lq_w), lq_w, int(lq_w * OVERLAP)))
+
+
 def hann_window(size: int, first: bool, last: bool) -> torch.Tensor:
     """A soft edge for blending; a tile at the picture's edge keeps that edge hard."""
     i = torch.arange(size, dtype=torch.float32)
@@ -75,33 +96,33 @@ def hann_window(size: int, first: bool, last: bool) -> torch.Tensor:
 
 
 def upscale_tiles(image: torch.Tensor, factor: int, run_tile, interrupt=None, progress=None) -> torch.Tensor:
-    """Enlarge one picture (1, H, W, 3) by ``factor`` through ``run_tile`` on 1024 px tiles."""
+    """Enlarge one picture (1, H, W, 3) by ``factor`` through ``run_tile``, whole or in 1024 px tiles."""
     _, height, width, _ = image.shape
-    lq = TILE // factor
-    overlap = int(lq * OVERLAP)
-    pad_h, pad_w = max(0, lq - height), max(0, lq - width)
+    tile_h, tile_w = piece_size(height, width, factor)
+    lq_h, lq_w = tile_h // factor, tile_w // factor
+    pad_h, pad_w = max(0, lq_h - height), max(0, lq_w - width)
     work = image
     if pad_h or pad_w:
         work = F.pad(image.movedim(-1, 1), (0, pad_w, 0, pad_h), mode="replicate").movedim(1, -1)
     work_h, work_w = int(work.shape[1]), int(work.shape[2])
-    rows, cols = tile_positions(work_h, lq, overlap), tile_positions(work_w, lq, overlap)
+    rows, cols = piece_starts(height, width, factor)
     out = torch.zeros((1, work_h * factor, work_w * factor, 3), dtype=torch.float32)
     weight = torch.zeros((1, work_h * factor, work_w * factor, 1), dtype=torch.float32)
     for r, top in enumerate(rows):
-        wy = hann_window(TILE, r == 0, r == len(rows) - 1)
+        wy = hann_window(tile_h, r == 0, r == len(rows) - 1)
         for c, left in enumerate(cols):
             if interrupt:
                 interrupt()
-            wx = hann_window(TILE, c == 0, c == len(cols) - 1)
-            piece = work[:, top:top + lq, left:left + lq, :]
+            wx = hann_window(tile_w, c == 0, c == len(cols) - 1)
+            piece = work[:, top:top + lq_h, left:left + lq_w, :]
             if factor != 1:
-                piece = F.interpolate(piece.movedim(-1, 1), size=(TILE, TILE), mode="bicubic", align_corners=False)
+                piece = F.interpolate(piece.movedim(-1, 1), size=(tile_h, tile_w), mode="bicubic", align_corners=False)
                 piece = piece.clamp(0, 1).movedim(1, -1)
             done = run_tile(piece.contiguous()).float().cpu()
             window = (wy[:, None] * wx[None, :])[None, :, :, None]
             y, x = top * factor, left * factor
-            out[:, y:y + TILE, x:x + TILE] += done * window
-            weight[:, y:y + TILE, x:x + TILE] += window
+            out[:, y:y + tile_h, x:x + tile_w] += done * window
+            weight[:, y:y + tile_h, x:x + tile_w] += window
             if progress:
                 progress()
     out = out / weight.clamp_min(1e-6)
@@ -180,7 +201,7 @@ def _vae(name: str):
 
 
 def _tile_runner(filename: str, vae_name: str, t: float):
-    """One tile in, one corrected tile out (both 1 x 1024 x 1024 x 3 in 0..1)."""
+    """One piece in, one corrected piece out (both 1 x H x W x 3 in 0..1)."""
     import comfy.model_management as mm
     import folder_paths
 
@@ -216,11 +237,15 @@ def run_kandinsky(image: torch.Tensor, filename: str, height: int, width: int, *
         interrupt = mm.throw_exception_if_processing_interrupted
     except ImportError:
         interrupt = None
+    rows, cols = piece_starts(in_h, in_w, factor)
+    bar = progress_bar(image.shape[0] * len(rows) * len(cols))
+    done = itertools.count(1)
+    progress = (lambda: bar.update_absolute(next(done))) if bar else None
     # One frame at a time into a batch made once: a clip's frames are never
     # held twice, as a list and its joined copy would.
     enlarged = None
     for i in range(image.shape[0]):
-        picture = upscale_tiles(image[i:i + 1].cpu(), factor, run_tile, interrupt)
+        picture = upscale_tiles(image[i:i + 1].cpu(), factor, run_tile, interrupt, progress)
         if enlarged is None:
             enlarged = torch.empty((image.shape[0], *picture.shape[1:]), dtype=picture.dtype)
         enlarged[i] = picture[0]

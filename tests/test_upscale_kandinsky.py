@@ -75,6 +75,17 @@ class TileTests(unittest.TestCase):
         ksr.upscale_tiles(torch.zeros((1, 960, 1728, 3)), 2, lambda tile: seen.append(1) or tile)
         self.assertEqual(len(seen), 8)
 
+    def test_a_result_up_to_two_megapixels_is_one_piece(self):
+        for height, width, factor, shape in (
+                (480, 832, 2, (960, 1664)), (832, 480, 2, (1664, 960)), (1024, 1024, 1, (1024, 1024)),
+                (433, 721, 2, (880, 1456)), (100, 100, 2, (512, 512))):
+            seen = []
+            picture = gradient(height, width)
+            out = ksr.upscale_tiles(picture, factor, lambda tile: seen.append(tuple(tile.shape)) or tile)
+            self.assertEqual(seen, [(1, *shape, 3)])
+            self.assertEqual(tuple(out.shape), (1, height * factor, width * factor, 3))
+        self.assertEqual(ksr.piece_size(720, 1280, 2), (1024, 1024))
+
     def test_window_edges(self):
         middle = ksr.hann_window(8, first=False, last=False)
         self.assertEqual(float(middle[0]), 0.0)
@@ -122,6 +133,22 @@ class TileTests(unittest.TestCase):
             run_tile(torch.zeros(1, 64, 64, 3))
         self.assertEqual(len(loads) - before, 2)
         self.assertTrue(all(models == [patcher] for models in loads))
+
+    def test_the_progress_bar_moves_with_every_piece(self):
+        class Bar:
+            def __init__(self, total):
+                self.total, self.seen = total, []
+
+            def update_absolute(self, value, total=None, preview=None):
+                self.seen.append(value)
+
+        for height, width, pieces in ((240, 416, 1), (960, 1728, 8)):
+            bars = []
+            with patch.object(ksr, "_tile_runner", lambda *a, **k: (lambda tile: tile)), \
+                    patch.object(ksr, "progress_bar", lambda total: bars.append(Bar(total)) or bars[-1]):
+                ksr.run_kandinsky(torch.zeros((2, height, width, 3)), "k.safetensors", height * 2, width * 2, vae="ae.safetensors")
+            self.assertEqual([bar.total for bar in bars], [2 * pieces])
+            self.assertEqual(bars[0].seen, list(range(1, 2 * pieces + 1)))
 
     def test_exact_size(self):
         with patch.object(ksr, "_tile_runner", lambda *a, **k: (lambda tile: tile)):
