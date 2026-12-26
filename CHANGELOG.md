@@ -7,6 +7,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **Save Video keeps every clip when it gets a list.** Clips made in one run
   from a list, such as Text Lines or Image Folder, were written over each
   other into one broken file. Each now gets its own number.
+- **Follow Crop 🆎 no longer stops the run when the mask is empty in every
+  frame.** It now gives the video back as it is, with a new found output
+  that is off, so a Switch can skip the redraw. A face pass run on every
+  piece of a long clip used to fail the whole run on the first piece where
+  no face showed (a back view, or a cartoon face the face finder missed).
 
 ## 2.36.1 - 2026-12-25
 

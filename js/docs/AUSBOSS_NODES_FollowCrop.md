@@ -40,6 +40,11 @@ the rest exactly as it is.
 - **follow**: where the square was in every frame, for Follow Paste.
 - **report**: how many frames the mask was found in, and which frames were
   left alone.
+- **found**: on when the mask was found in at least one frame. When the
+  mask is empty in every frame there is nothing to redraw: found is off,
+  and Follow Paste gives your video back as it is. Wire found to a Switch
+  to skip the redraw then, for example on a piece of a long clip where the
+  face never shows.
 
 ## More to redraw: hair around a face
 

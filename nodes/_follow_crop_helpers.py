@@ -205,7 +205,9 @@ def mask_boxes(mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
     """Per frame the mask's box (centre x, centre y, width, height) and whether anything was found.
 
     Loose specks are ignored. Frames with nothing get a box that glides
-    between the frames around them.
+    between the frames around them. When no frame has anything, every frame
+    gets a box in the middle of the picture, a third of its short side, and
+    none counts as found.
     """
     count = mask.shape[0]
     boxes = np.full((count, 4), np.nan)
@@ -224,7 +226,10 @@ def mask_boxes(mask: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         boxes[index] = [(x0 + x1) / 2, (y0 + y1) / 2, x1 - x0 + 1, y1 - y0 + 1]
     seen = ~np.isnan(boxes[:, 0])
     if not seen.any():
-        raise ValueError("The mask is empty in every frame (nothing in it is at least half white): nothing to follow.")
+        height, width = int(mask.shape[1]), int(mask.shape[2])
+        side = min(height, width) / 3
+        boxes[:] = [width / 2, height / 2, side, side]
+        return torch.from_numpy(boxes).float(), torch.from_numpy(seen)
     frames = np.arange(count)
     for column in range(4):
         boxes[:, column] = np.interp(frames, frames[seen], boxes[seen, column])

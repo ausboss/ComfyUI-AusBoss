@@ -415,6 +415,10 @@
       [
         "STRING",
         "report"
+      ],
+      [
+        "BOOLEAN",
+        "found"
       ]
     ]
   },
