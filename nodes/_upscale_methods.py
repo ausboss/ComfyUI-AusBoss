@@ -188,7 +188,7 @@ class Method:
 
 METHODS: dict[str, Method] = {
     "seedvr2": Method("seedvr2", "SeedVR2", "diffusion_models", frozenset({"vae", "seed", "color_fix", "video"}), ("seedvr2",)),
-    "kandinsky": Method("kandinsky", "Kandinsky SR", "diffusion_models", frozenset({"vae", "creativity"}), ("ae.safetensors", "flux", "kandinsky")),
+    "kandinsky": Method("kandinsky", "Kandinsky SR", "diffusion_models", frozenset({"vae", "creativity", "clip"}), ("ae.safetensors", "flux", "kandinsky")),
     "classic": Method("classic", "Model", "upscale_models"),
 }
 

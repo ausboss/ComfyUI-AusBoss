@@ -225,8 +225,10 @@ def _tile_runner(filename: str, vae_name: str, t: float):
 
 
 def run_kandinsky(image: torch.Tensor, filename: str, height: int, width: int, *, vae: str,
-                  creativity: int = methods.KANDINSKY_DEFAULT_LEVEL, seed=None, **_) -> torch.Tensor:
-    """Enlarge ``image`` with Kandinsky ImageSR 2.0 to exactly height x width."""
+                  creativity: int = methods.KANDINSKY_DEFAULT_LEVEL, seed=None, clip=(0, 1), **_) -> torch.Tensor:
+    """Enlarge ``image`` with Kandinsky ImageSR 2.0 to exactly height x width.
+    ``clip`` is which call this is and how many the node makes: it hands a clip
+    over one frame at a time, and the progress bar counts the whole clip."""
     image = rgb(image)
     in_h, in_w = int(image.shape[1]), int(image.shape[2])
     factor = methods.kandinsky_step(max(height / in_h, width / in_w))
@@ -238,8 +240,9 @@ def run_kandinsky(image: torch.Tensor, filename: str, height: int, width: int, *
     except ImportError:
         interrupt = None
     rows, cols = piece_starts(in_h, in_w, factor)
-    bar = progress_bar(image.shape[0] * len(rows) * len(cols))
-    done = itertools.count(1)
+    pieces = image.shape[0] * len(rows) * len(cols)
+    bar = progress_bar(pieces * clip[1])
+    done = itertools.count(pieces * clip[0] + 1)
     progress = (lambda: bar.update_absolute(next(done))) if bar else None
     # One frame at a time into a batch made once: a clip's frames are never
     # held twice, as a list and its joined copy would.
