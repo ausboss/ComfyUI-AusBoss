@@ -36,6 +36,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
   second chip that did nothing.
 - **Workflow Note shows the numbers of numbered steps, and the dots of
   lists.** They were hidden on the canvas.
+- **Upscale with Kandinsky is faster on small pictures and clips.** A result up
+  to 2 megapixels goes through in one piece instead of overlapping tiles. A
+  5 second 832 x 480 clip at 2x took 67 seconds instead of 78 on an RTX 5090.
+- **The Kandinsky progress bar moves.** It stayed at 0% until the whole clip was
+  done.
 
 ## 2.36.1 - 2026-12-25
 

@@ -134,9 +134,10 @@ node's results go first.
   - the colour fix;
   - then a lanczos resize to the exact size.
 - **Kandinsky SR** works at its own x1, x2 or x4. A scale between them runs
-  the next one up and is resized down. It works in 1024-pixel tiles, as few as
-  cover the picture, each sharing at least an eighth with its neighbour, one
-  step each. It uses no noise, so it needs no seed.
+  the next one up and is resized down. A result up to 2 megapixels goes through
+  in one piece. A larger one is cut into 1024-pixel tiles, as few as cover the
+  picture, each sharing at least an eighth with its neighbour. One step each. It
+  uses no noise, so it needs no seed.
 - **Upscale models** run through ComfyUI's Upscale Image (using Model) node,
   as many passes as the size needs, then a lanczos resize to the exact size.
 - **Held results** are kept as 8-bit pixels in system memory, for the latest
