@@ -222,9 +222,11 @@ class AusBossUpscale:
             return rgb(method.run(rgb(image), filename, height, width, **settings))
         # A clip goes one frame at a time into a batch made once, so its
         # frames are never held twice (a list, then its joined copy).
+        # An upscaler with a progress bar of its own is told which frame this is.
+        place = (lambda i: {"clip": (i, image.shape[0])}) if "clip" in method.uses else (lambda i: {})
         out = None
         for i in range(image.shape[0]):
-            picture = rgb(method.run(rgb(image[i:i + 1]), filename, height, width, **settings))
+            picture = rgb(method.run(rgb(image[i:i + 1]), filename, height, width, **settings, **place(i)))
             if out is None:
                 if image.shape[0] == 1:
                     return picture

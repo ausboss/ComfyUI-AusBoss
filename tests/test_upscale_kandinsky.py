@@ -150,6 +150,23 @@ class TileTests(unittest.TestCase):
             self.assertEqual([bar.total for bar in bars], [2 * pieces])
             self.assertEqual(bars[0].seen, list(range(1, 2 * pieces + 1)))
 
+    def test_the_progress_bar_counts_the_whole_clip_frame_by_frame(self):
+        # The node hands a clip over one frame at a time: a bar per frame would stand at 100% from the first one.
+        self.assertIn("clip", ksr.methods.METHODS["kandinsky"].uses)
+        seen = []
+
+        class Bar:
+            def __init__(self, total):
+                self.total = total
+
+            def update_absolute(self, value, total=None, preview=None):
+                seen.append((value, self.total))
+
+        with patch.object(ksr, "_tile_runner", lambda *a, **k: (lambda tile: tile)), patch.object(ksr, "progress_bar", Bar):
+            for i in range(4):
+                ksr.run_kandinsky(torch.zeros((1, 240, 416, 3)), "k.safetensors", 480, 832, vae="ae.safetensors", clip=(i, 4))
+        self.assertEqual(seen, [(1, 4), (2, 4), (3, 4), (4, 4)])
+
     def test_exact_size(self):
         with patch.object(ksr, "_tile_runner", lambda *a, **k: (lambda tile: tile)):
             out = ksr.run_kandinsky(gradient(767, 1023), "k.safetensors", 1150, 1534, vae="ae.safetensors", creativity=4)
