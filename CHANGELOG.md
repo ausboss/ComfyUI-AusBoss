@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.37.0 - 2026-12-25
 
 - **Save Video keeps every clip when it gets a list.** Clips made in one run
   from a list, such as Text Lines or Image Folder, were written over each
