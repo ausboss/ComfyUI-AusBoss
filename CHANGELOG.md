@@ -18,6 +18,14 @@ All notable changes to ComfyUI-AusBoss are documented here.
   more spoken parts than you typed lines. Before, one typed line in a clip
   with three sentences was repeated by H3 across all three, and the prompt
   also said that no other words are spoken.
+- **H3 Prompt Writer 🆎 reads a time anywhere in your text.** A scene typed
+  as one paragraph, such as `0s: @2 says "I love the Smiths." 2s: @1 says
+  "Sorry?"`, now gets each line at its own second, said by the right
+  person. Before, only a time at the start of a line counted, so every line
+  after the first reached H3 as plain text and was never spoken, and a
+  sentence typed before `0s:` was also given that time. Numbers that are
+  not times, like "the 2s cooldown" or "a 1990s car", and anything in
+  quotes stay as typed.
 
 ## 2.36.1 - 2026-12-25
 

@@ -5,7 +5,7 @@
 // The help card: each thing the node reads in the words, in plain words.
 export const CHEAT_SHEET = [
   { code: "@1 to @4", text: "A picture you plugged in. @1 is Picture 1." },
-  { code: "3s:", text: "At the start of a line: this moment starts 3 seconds in. Lines with no time share what is left evenly. Dragging a block's left edge on the bar types this for you." },
+  { code: "3s:", text: "At the start of a line or anywhere in it: what follows starts 3 seconds in. Lines with no time share what is left evenly. Dragging a block's left edge on the bar types this for you." },
   { code: "blank line", text: "A cut to a new shot. No blank lines means one take." },
   { code: "\"in quotes\"", text: "Said out loud, word for word." },
   { code: "sound:", text: "On its own line: what the clip sounds like. Same as the Sound box." },

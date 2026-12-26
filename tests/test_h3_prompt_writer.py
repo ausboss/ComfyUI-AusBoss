@@ -234,6 +234,83 @@ class SplitTests(unittest.TestCase):
         self.assertEqual(script_report("3s: she jumps", 8)["moments"][0]["text"], "Holds still")
 
 
+# A whole scene typed as one paragraph, the times inside it.
+FENCE = ('@1 and @2 stand side by side at the wooden fence, warm afternoon light. @1 has big headphones around his neck. '
+         '0s: @2 says "I love the Smiths." 2s: @1 says "Sorry?" 3s: @2 says "I said I love the Smiths." '
+         '9s: @2 says "You have good taste in music."')
+
+
+class TimeInsideALineTests(unittest.TestCase):
+    def test_a_time_inside_a_paragraph_starts_its_own_moment(self):
+        script = read_script(FENCE)
+        self.assertEqual([(moment.at, moment.speech) for moment in script.moments], [
+            (None, ""), (None, ""), (0.0, "I love the Smiths."), (2.0, "Sorry?"), (3.0, "I said I love the Smiths."),
+            (9.0, "You have good taste in music."),
+        ])
+
+    def test_each_timed_line_in_a_paragraph_is_spoken_by_its_speaker(self):
+        line = shots(FENCE, seconds=16, jobs={1: "person", 2: "person"}, video="copy its moves")[0]
+        said = re.findall(r"At (\d\d:\d\d\.\d+), (<Subject \d>) says <d>\[English\] (.*?)</d>", line)
+        self.assertEqual(said, [
+            ("00:00.000", "<Subject 2>", "I love the Smiths."), ("00:02.000", "<Subject 1>", "Sorry?"),
+            ("00:03.000", "<Subject 2>", "I said I love the Smiths."), ("00:09.000", "<Subject 2>", "You have good taste in music."),
+        ])
+        self.assertNotRegex(line, r'\d+s:|says "')
+        # The sentence before the first time is the scene, not something that happens at 0 s.
+        self.assertIn("warm afternoon light. <Subject 1> has big headphones around his neck. At 00:00.000, <Subject 2> says", line)
+
+    def test_the_paragraph_reads_as_the_same_lines_typed_one_a_row(self):
+        rows = FENCE.replace(" 0s:", "\n0s:").replace(" 2s:", "\n2s:").replace(" 3s:", "\n3s:").replace(" 9s:", "\n9s:")
+        options = {"seconds": 16, "jobs": {1: "person", 2: "person"}, "video": "copy its moves"}
+        self.assertEqual(shots(FENCE, **options), shots(rows, **options))
+
+    def test_every_time_a_row_can_start_with_works_inside_a_line(self):
+        for line, at in (
+            ('@1 waves. @1 says "Hi." 2.5s: @1 sits', 2.5),
+            ('@1 waves 2s: @1 sits', 2.0),
+            ('@1 waves, 2 seconds: @1 sits', 2.0),
+            ('@1 waves [00:02] @1 sits', 2.0),
+            ('@1 waves [2-4s] @1 sits', 2.0),
+            ('@1 says "Hi." 2s @1 sits', 2.0),
+            ('@1 says "Hi." at 2 seconds @1 sits', 2.0),
+            ('@1 says "Hi." 0:02 @1 sits', 2.0),
+            ('@1 says "Hi" 2s, @1 sits', 2.0),
+            ('@1 waves, then 2s: @1 sits', 2.0),
+            ('@1 waves and 2s: @1 sits', 2.0),
+        ):
+            script = read_script(line)
+            self.assertEqual([moment.at for moment in script.moments][-1], at, line)
+            self.assertEqual(script.moments[-1].text, "@1 sits", line)
+            self.assertNotRegex(script.moments[-2].text, r"[2\[]|\band$|\bthen$", line)
+
+    def test_numbers_that_are_not_times_stay_in_their_sentence(self):
+        for line in (
+            "@1 waits out the 2s cooldown and jumps.",
+            "@1 drives a 1990s car down the road.",
+            "@1 waves at 3s and smiles.",
+            "@1 holds still for 2s, then smiles.",
+            "@1 sprints the 100 m in 9 seconds - a record.",
+            "The card reader, at 3.2s, beeps.",
+            '@1 says "at 3s: we go" and leaves.',
+            '@1 says "Wait. 2s: now. [3s] go." and leaves.',
+            '@1 reads a sign that says "Open 9:00 - 17:00".',
+        ):
+            script = read_script(line)
+            self.assertEqual({moment.at for moment in script.moments}, {None}, line)
+            self.assertFalse([moment.text for moment in script.moments if re.match(r"(?:at\s+)?[\d\[]", moment.text, re.I)], line)
+
+    def test_a_decade_is_not_a_time(self):
+        for line in ("1990s music plays.", '@1 says "Hi." 1990s music plays.', '@1 says "Hi." 80s music plays.'):
+            self.assertEqual({moment.at for moment in read_script(line).moments}, {None}, line)
+        self.assertEqual(read_script("10s she jumps").moments[-1].at, 10.0)
+        self.assertEqual(read_script("20s: she jumps").moments[-1].at, 20.0)
+
+    def test_words_squeezed_before_a_time_keep_no_time_of_their_own(self):
+        line = shots("She stands at the bar.\nShe wears a red coat.\n0s: She waves.\n3s: She sits.", seconds=6)[0]
+        self.assertIn("<Subject 1> wears a red coat. At 00:00.000, <Subject 1> waves. At 00:03.000, <Subject 1> sits.", line)
+        self.assertEqual(count_moments(shots("She waves.\nShe smiles.\nShe sits.", seconds=6)[0]), 3)
+
+
 class OrderTests(unittest.TestCase):
     def test_something_that_starts_is_not_how_the_clip_starts(self):
         for line in ("It starts to rain.", "It begins to snow.", "Starts running away.", "It opens slowly."):

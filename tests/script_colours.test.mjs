@@ -19,6 +19,13 @@ test("@ names, times, labels and quotes get their colour", () => {
   assert.match(html, /<span class="key">music:<\/span>/);
 });
 
+test("a time inside a line gets its colour too, but not one in quotes or inside a word", () => {
+  const html = scriptMarkup('@1 waves. 2.5s: @2 says "at 3s: go" 9s: @1 laughs, the 2s cooldown');
+  assert.deepEqual([...html.matchAll(/<span class="time">([^<]*)<\/span>/g)].map((match) => match[1]), ["2.5s:", "9s:"]);
+  assert.match(html, /<span class="say">"at 3s: go"<\/span>/);
+  assert.doesNotMatch(scriptMarkup("v2s: draft"), /class="time"/);
+});
+
 test("a picture that is not plugged in shows amber", () => {
   const html = scriptMarkup("@1 meets @2 and @5", (number) => number === 1);
   assert.match(html, /<span class="at">@1<\/span>/);
