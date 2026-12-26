@@ -34,6 +34,9 @@ All notable changes to ComfyUI-AusBoss are documented here.
   now says "everything else".
 - **Mask by Touch keeps a name you type twice only once.** It used to add a
   second chip that did nothing.
+- **Seed: Use last run no longer stays grey after a run.** It could miss the
+  seed when the run finished very quickly, or when the picture came from an
+  earlier run with the same seed.
 - **Workflow Note shows the numbers of numbered steps, and the dots of
   lists.** They were hidden on the canvas.
 - **Upscale with Kandinsky is faster on small pictures and clips.** A result up
