@@ -116,10 +116,19 @@ def release() -> None:
     _loaded.clear()
 
 
+def _operations(weights: dict, device, dtype):
+    """The layers a file needs: plain ones, or ComfyUI's own for a compressed
+    file (the 4 GB INT8 one), whose layers each carry a ``comfy_quant`` note."""
+    import comfy.ops
+
+    if not any(key.endswith(".comfy_quant") for key in weights):
+        return comfy.ops.manual_cast
+    return comfy.ops.mixed_precision_ops({"mixed_ops": True}, dtype, disabled=comfy.ops.get_disabled_quant_formats(device))
+
+
 def _build_patcher(path: str):
     import comfy.model_management as mm
     import comfy.model_patcher
-    import comfy.ops
     import comfy.utils
 
     from ._kandinsky_sr_model import KandinskySR
@@ -131,7 +140,7 @@ def _build_patcher(path: str):
     device, offload = mm.get_torch_device(), mm.unet_offload_device()
     dtype = torch.bfloat16 if mm.should_use_bf16(device) else (torch.float16 if mm.should_use_fp16(device) else torch.float32)
     blocks = len({key.split(".")[1] for key in weights if key.startswith("visual_transformer_blocks.")})
-    model = KandinskySR(num_blocks=blocks, operations=comfy.ops.manual_cast, device=offload, dtype=dtype)
+    model = KandinskySR(num_blocks=blocks, operations=_operations(weights, device, dtype), device=offload, dtype=dtype)
     model.eval()
     wrapper = getattr(comfy.model_patcher, "CoreModelPatcher", comfy.model_patcher.ModelPatcher)
     patcher = wrapper(model, load_device=device, offload_device=offload)

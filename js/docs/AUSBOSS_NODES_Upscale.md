@@ -23,11 +23,16 @@ The **Upscaler** list shows what is installed, one entry per model file:
   [Comfy-Org/SeedVR2](https://huggingface.co/Comfy-Org/SeedVR2/tree/main/diffusion_models).
   A SeedVR2 file made for another node pack (`seedvr2_ema_...`) works too,
   as long as one ComfyUI SeedVR2 file sits in the same folder.
-- **Kandinsky SR**: the Kandinsky ImageSR 2.0 transformer file in
-  `models/diffusion_models`. The official file is
+- **Kandinsky SR**: the Kandinsky ImageSR 2.0 file in
+  `models/diffusion_models`. Get
+  `Kandinsky-ImageSR-2.0-INT8-ConvRot.safetensors` (4 GB) from
+  [kandinskylab/Kandinsky-ImageSR-2.0-INT8-ConvRot](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0-INT8-ConvRot),
+  the same file ComfyUI's own Kandinsky template uses. The full file (7.9 GB),
   `transformer/diffusion_pytorch_model.safetensors` from
-  [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0).
-  The node recognises it by what it holds, so a folder or a new name is fine.
+  [kandinskylab/Kandinsky-ImageSR-2.0](https://huggingface.co/kandinskylab/Kandinsky-ImageSR-2.0),
+  works too and looks the same. The node recognises a file by what it holds, so
+  a folder or a new name is fine. A workflow saved with one of the two runs with
+  the other if that is the one you have. The Flash version does not run here.
   It needs the FLUX VAE, `ae.safetensors`, in `models/vae`. It adds fine
   detail such as hair, pores and fabric.
 - **Model**: any upscale model in `models/upscale_models`. It is quick and

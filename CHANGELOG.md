@@ -2,8 +2,16 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.36.1 - 2026-12-25
 
+- **Upscale with Kandinsky works again on ComfyUI 0.50.** Since that update
+  every picture and video came out black.
+- **Upscale runs ComfyUI's own Kandinsky file.** That is
+  `Kandinsky-ImageSR-2.0-INT8-ConvRot.safetensors`, the one ComfyUI's template
+  downloads. It is half the size and looks the same. A workflow saved with
+  the full file runs with this one too, and the other way round. The list used to
+  show it, then the run stopped with an error. Kandinsky ImageSR 2.0 Flash is
+  no longer listed, since Upscale can't run it.
 - **Workflow Switches keep working when you copy them into another workflow.**
   Since a recent ComfyUI update a pasted switch still pointed at the old node
   numbers, so it went grey, or changed an unrelated node that had the number.

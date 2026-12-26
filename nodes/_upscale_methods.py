@@ -42,9 +42,13 @@ KANDINSKY_DEFAULT_LEVEL = 4
 
 # A Kandinsky ImageSR file is told apart by tensors only it carries: the
 # official file has the generic diffusers name diffusion_pytorch_model.safetensors.
+# The to_query layer is there because ImageSR 2.0 Flash has the same tables but
+# other layers, which this node can't run. None is any shape: a compressed
+# file may store the layer in another one.
 KANDINSKY_SR_MARKERS = {
     "time_embed_table": [26, 512],
     "visual_transformer_blocks.0.xattn_bias_table": [26, 2560],
+    "visual_transformer_blocks.0.self_attention.to_query.weight": None,
 }
 
 HEADER_LIMIT = 64 * 1024 * 1024

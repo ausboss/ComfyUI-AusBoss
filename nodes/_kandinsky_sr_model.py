@@ -89,5 +89,7 @@ class KandinskySR(nn.Module):
         for block in self.visual_transformer_blocks:
             tokens = block(tokens, freqs, index, transformer_options)
         time_embed = self.time_embed_table[index:index + 1].to(device=latent.device, dtype=torch.float32)
-        out = self.out_layer(tokens.reshape(*shape, -1), time_embed)  # B C T H W
+        # Both in float32: ComfyUI 0.50 fuses this layer's norm and shift, and a mix
+        # of bf16 and float32 comes out of that as NaN, a black picture.
+        out = self.out_layer(tokens.reshape(*shape, -1).float(), time_embed)  # B C T H W
         return out.squeeze(2).float()

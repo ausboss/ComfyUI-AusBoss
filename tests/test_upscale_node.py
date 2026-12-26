@@ -206,6 +206,19 @@ class NodeTests(unittest.TestCase):
         self.assertEqual(CALLS[0][1], "sub/4x-UltraSharp.pth")
         self.assertIsNone(out["ui"]["upscale_compare"][0]["tabs"][0]["skipped"])
 
+    def test_a_kandinsky_entry_runs_the_kandinsky_file_that_is_here(self):
+        """The full and the compressed file are one model, so a workflow saved with either runs with either."""
+        official = "Kandinsky-ImageSR-2.0-INT8-ConvRot.safetensors"
+        saved = "Kandinsky SR · kandinsky_image_sr_2.0/diffusion_pytorch_model.safetensors"
+        installed = node_upscale.AusBossUpscale._installed
+        with patch.object(methods, "_kandinsky_files", lambda names: [official]):
+            self.assertEqual(installed(saved)[1], official)
+            self.assertIs(node_upscale.AusBossUpscale.VALIDATE_INPUTS(upscaler=saved, vae="ae.safetensors"), True)
+        with patch.object(methods, "_kandinsky_files", lambda names: [official, "sr/diffusion_pytorch_model.safetensors"]):
+            self.assertEqual(installed(saved)[1], "sr/diffusion_pytorch_model.safetensors")  # its own file first
+        with patch.object(methods, "_kandinsky_files", lambda names: []):
+            self.assertIsNone(installed(saved))
+
     def test_open_runs_each_once_in_order(self):
         out = self.run_node(compare=True, compare_with=[SEEDVR, MODEL, OTHER])
         self.assertEqual([(c[0], c[1]) for c in CALLS], [
