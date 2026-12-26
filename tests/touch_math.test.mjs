@@ -54,6 +54,7 @@ import {
   previewPixels,
   readoutPick,
   readoutText,
+  alreadyNamed,
   sameTouches,
   shrinkMask,
   smoothMask,
@@ -420,6 +421,9 @@ test("the readout says what is picked in plain words", () => {
   assert.equal(readoutText({ count: 3, share: 0.27 }), "3 picks · 27% of the picture");
   assert.equal(readoutText({ count: 1, share: 0.001, only: "thing" }), "1 thing · under 1% of the picture");
   assert.equal(readoutText({ count: 4, share: 0.2, waiting: true }), "finding it");
+  // With Invert on, the lit part is not the pick.
+  assert.equal(readoutText({ count: 1, share: 0.49, name: "every woman", invert: true }), "everything else \u00b7 49% of the picture");
+  assert.equal(readoutText({ count: 0, share: 1, invert: true }), "nothing picked");
 });
 
 // ---- named things ----------------------------------------------------------
@@ -1188,4 +1192,14 @@ test("a full graphics card is said in one plain line, anything else as it came",
   assert.equal(stopMessage("torch.OutOfMemoryError: CUDA"), OUT_OF_MEMORY);
   assert.equal(stopMessage("Nothing is picked on this picture."), "Nothing is picked on this picture.");
   assert.equal(stopMessage(null), "");
+});
+
+test("a name typed twice is kept once, unless something was erased since", () => {
+  const bird = { t: "all", op: 1, w: "bird" };
+  assert.equal(alreadyNamed([], bird), false);
+  assert.equal(alreadyNamed([bird], { ...bird, w: "Bird" }), true);
+  assert.equal(alreadyNamed([bird], { ...bird, w: "hat" }), false);
+  assert.equal(alreadyNamed([bird], { ...bird, op: 0 }), false);
+  // Erased since: typing the name again brings the whole thing back.
+  assert.equal(alreadyNamed([bird, { t: "paint", op: 0, r: 4, pts: [[1, 2]] }], bird), false);
 });
