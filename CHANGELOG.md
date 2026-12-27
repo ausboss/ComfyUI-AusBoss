@@ -8,6 +8,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
   bookmark's key again and again could move the view a little down and up
   instead of going back, and quick presses lost the place you came from. Each
   second press now returns to that view, however fast you press.
+- **Cast Canvas finds people with SAM 3.1 only.** The YOLO choice is gone,
+  because the package it used runs any code hidden in the model file it
+  opens. Workflows saved with YOLO still run, with SAM 3.1. Without the
+  SAM 3.1 file the node uses your boxes.
 
 ## 2.37.1 - 2026-12-26
 

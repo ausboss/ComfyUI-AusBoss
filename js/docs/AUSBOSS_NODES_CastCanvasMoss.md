@@ -95,15 +95,12 @@ Under **More**:
 - **Softness**: blends each LoRA this many pixels past its box edges. 0 follows the
   boxes exactly.
 - **Follow**: **bodies** finds each person a few steps in and keeps their LoRAs to
-  the shape of their body; **boxes** keeps the boxes all the way.
+  the shape of their body; **boxes** keeps the boxes all the way. **bodies**
+  needs `sam3.1_multiplex_fp16.safetensors` in `models/checkpoints`.
 - **Scan step**: after how many steps the bodies are found.
 - **Draft**: **first** renders a quick draft to find the bodies, then starts the
   picture over with their outlines from the first step. It keeps small details,
   such as glasses, off the wrong person, and costs a few more steps.
-- **Segmenter**: what finds the people. **YOLO** is quick and needs the
-  `ultralytics` package and a person model in `models/ultralytics/segm`.
-  **SAM 3.1** keeps people who touch apart better and needs
-  `sam3.1_multiplex_fp16.safetensors` in `models/checkpoints`.
 
 ## Outputs
 
@@ -125,8 +122,9 @@ Under **More**:
   scan step, and again at two and four times that step, but not past 60% of
   the steps. A person it misses keeps their box. Each body found is matched to
   the person box it overlaps most.
-- YOLO runs on the CPU and uses no video memory. SAM 3.1 runs on the graphics
-  card and takes about 1 to 1.5 GB while it looks.
+- SAM 3.1 finds the bodies. It runs on the graphics card and takes about 1 to
+  1.5 GB while it looks. A workflow saved with the older YOLO choice uses SAM
+  3.1 too. Without that file the boxes are used, and the log says so.
 - The **Canvas** choices are written into the prompt as MOSS-Image's own fields:
   `summary.canvas` (`single`, `multi_panel` or `collage`), `summary.meta` (Medium),
   `summary.palette`, and `tags` and `palette` on a box. The `prompt` output shows

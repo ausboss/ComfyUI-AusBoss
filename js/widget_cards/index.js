@@ -57,7 +57,7 @@ const isMode = (name, ...modes) => (values) => modes.includes(values[name]);
 const followsBodies = (values) => Boolean(values.follow_bodies);
 function castCanvasCard(krea2) {
   return {
-    minWidth: 420, first: true, hide: ["canvas"], socketless: ["canvas"],
+    minWidth: 420, first: true, hide: ["canvas", "segmenter"], socketless: ["canvas", "segmenter"],
     rows: [
       // No row: the canvas's shape and size menus set width and height, and
       // a wire (Latent Size) sets them instead. The pair stays `top` so its
@@ -76,7 +76,6 @@ function castCanvasCard(krea2) {
       { widget: "follow_bodies", label: "Follow", onText: "bodies", offText: "boxes", group: "advanced" },
       { widget: "scan_step", label: "Scan step", group: "advanced", when: followsBodies },
       { widget: "draft", label: "Draft", onText: "first", offText: "off", group: "advanced", when: followsBodies },
-      { widget: "segmenter", label: "Segmenter", kind: "segment", group: "advanced", when: followsBodies },
       ...(krea2 ? [{ widget: "prompt_style", label: "Prompt style", kind: "segment", group: "advanced" }] : []),
     ],
   };

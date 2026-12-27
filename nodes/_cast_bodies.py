@@ -6,9 +6,8 @@ That guess becomes a small preview, the way ComfyUI draws its live previews
 goes to the person box it overlaps best, and from then on that person's
 LoRAs follow the body instead of the box.
 
-Two segmenters: YOLO (small, on the CPU, needs the optional `ultralytics`
-package and a person model in models/ultralytics/segm) and SAM 3.1 (ComfyUI's
-own support for it, on the graphics card, a checkpoint in models/checkpoints).
+The segmenter is SAM 3.1: ComfyUI's own support for it, on the graphics card,
+with a checkpoint in models/checkpoints.
 """
 
 from __future__ import annotations
@@ -33,86 +32,6 @@ class Body:
         self.rect, self.mask = rect, mask
 
 
-# -- YOLO
-
-_yolo = None
-
-
-def _yolo_folders():
-    """Where a person model can be: folders other packs registered for ultralytics, then
-    models/ultralytics/segm (and bbox) under ComfyUI's models folder and under every models
-    folder that extra_model_paths.yaml adds."""
-    folders = []
-    for key in ("ultralytics_segm", "ultralytics_bbox"):
-        if key in folder_paths.folder_names_and_paths:
-            folders += folder_paths.get_folder_paths(key)
-    roots = [folder_paths.models_dir]
-    for key in ("checkpoints", "loras"):
-        roots += [os.path.dirname(os.path.normpath(p)) for p in folder_paths.get_folder_paths(key)]
-    for root in dict.fromkeys(roots):
-        folders += [os.path.join(root, "ultralytics", kind) for kind in ("segm", "bbox")]
-    return list(dict.fromkeys(folders))
-
-
-def yolo_file():
-    """The best person-outline model, or None. Bigger beats smaller: x, l, m, s, n."""
-    for folder in _yolo_folders():
-        if not os.path.isdir(folder):
-            continue
-        names = [
-            n for n in sorted(os.listdir(folder))
-            if n.lower().startswith("person") and "seg" in n.lower() and n.lower().endswith(".pt")
-        ]
-        if names:
-            def rank(name):
-                low = name.lower()
-                return next((i for i, size in enumerate("xlmsn") if size + "-seg" in low), 9)
-            return os.path.join(folder, min(names, key=rank))
-    return None
-
-
-def yolo_ready():
-    """True when YOLO can run: the package is installed and a person model is there."""
-    if yolo_file() is None:
-        return False
-    try:
-        import ultralytics  # noqa: F401
-    except ImportError:
-        return False
-    return True
-
-
-def find_with_yolo(picture):
-    """People in a picture [h, w, rgb] of bytes."""
-    global _yolo
-    # ComfyUI samples in inference mode, and weights made there cannot be used
-    # outside it; ultralytics flips modes by where it was first imported. Load and
-    # run it in plain no-grad mode so both always match.
-    # ultralytics sets CUBLAS_WORKSPACE_CONFIG for the whole process when it makes
-    # a model. That changes how the graphics card multiplies for everything set up
-    # afterwards: the Krea 2 and MOSS-Image text encoders then returned other
-    # numbers, and NaN for long prompts, which made black pictures. Put it back.
-    workspace = os.environ.get("CUBLAS_WORKSPACE_CONFIG")
-    try:
-        with torch.inference_mode(False), torch.no_grad():
-            if _yolo is None:
-                from ultralytics import YOLO as Detector
-                _yolo = Detector(yolo_file())
-            bgr = picture.numpy()[:, :, ::-1].copy()
-            result = _yolo.predict(bgr, conf=0.25, classes=[0], retina_masks=True, verbose=False, device="cpu")[0]
-    finally:
-        if workspace is None:
-            os.environ.pop("CUBLAS_WORKSPACE_CONFIG", None)
-        else:
-            os.environ["CUBLAS_WORKSPACE_CONFIG"] = workspace
-    if result.masks is None:
-        return []
-    return [
-        Body(tuple(float(v) for v in rect), mask.float().cpu())
-        for rect, mask in zip(result.boxes.xyxyn, result.masks.data)
-    ]
-
-
 # -- SAM 3.1
 
 def sam_file():
@@ -120,6 +39,7 @@ def sam_file():
     names = [
         n for n in folder_paths.get_filename_list("checkpoints")
         if os.path.basename(n.replace("\\", "/")).lower().startswith("sam3")
+        and n.lower().endswith((".safetensors", ".sft"))
     ]
     if not names:
         return None
@@ -136,7 +56,8 @@ class SamFinder:
             model, clip, *_ = comfy.sd.load_checkpoint_guess_config(path, output_vae=False, output_clip=True)
             if model is None or clip is None:
                 raise ValueError(
-                    "{} is not a whole SAM 3.1 checkpoint: it needs its text encoder inside.".format(os.path.basename(path))
+                    "{} is not a whole SAM 3.1 checkpoint: it needs its text encoder inside. "
+                    "Use sam3.1_multiplex_fp16.safetensors, or set Follow to boxes under More.".format(os.path.basename(path))
                 )
             # ":16" lets it return up to 16 people
             SamFinder._held = (path, model, clip.encode_from_tokens_scheduled(clip.tokenize("person:16")))
