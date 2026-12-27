@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.37.1 - 2026-12-26
 
 - **LaMa Inpaint 🆎 reads its model file as plain numbers.** Nothing else in
   the file is opened, so nothing in it can run. The same two files work and
