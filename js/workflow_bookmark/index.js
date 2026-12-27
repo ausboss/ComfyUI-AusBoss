@@ -46,13 +46,15 @@ import {
   eventMatchesShortcut,
   formatShortcut,
   interpolateView,
-  isAtView,
   isBookmarkNode,
+  isGraphContent,
+  isReturnPress,
   nextFreeShortcut,
   normalizeBookmark,
   pickMatchEntry,
   readBookmark,
   reassignPastedShortcuts,
+  restingView,
   sameWorkflow,
   shortcutFromEvent,
   sortBookmarks,
@@ -107,6 +109,8 @@ const liveStates = new Set();
 let recordingState = null;
 let hookedCanvas = null;
 let animFrame = null;
+// The glide under way: the graph it moves in and the view it ends on.
+let glide = null;
 let pillEl = null;
 let pillTimer = null;
 let topBarMount = null;
@@ -206,6 +210,7 @@ function measureSafeInset() {
 
   const probe = (selector, edge, maxSpan) => {
     for (const el of document.querySelectorAll(selector)) {
+      if (isGraphContent(el)) continue;
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) continue;
       if (edge === "top") {
@@ -237,6 +242,7 @@ function measureSafeInset() {
   // Also check any top-left floating controls sitting directly over the canvas
   // (e.g. ComfyUI's "Graph v" breadcrumb / toolbar pill in frontend 1.55+).
   for (const el of document.querySelectorAll("[class*='top-bar'], [class*='toolbar'], .comfyui-body-top")) {
+    if (isGraphContent(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) continue;
     if (r.top <= cr.top + 100 && r.bottom > cr.top && r.bottom - cr.top < 120) {
@@ -246,7 +252,7 @@ function measureSafeInset() {
   // Look for the floating top-left Graph dropdown pill specifically.
   const topLeftControls = document.elementsFromPoint?.(cr.left + Math.max(left, 64) + 20, cr.top + Math.max(top, 56) + 18) ?? [];
   for (const el of topLeftControls) {
-    if (el === canvasEl || el.closest?.(".ausboss-bm")) continue;
+    if (el === canvasEl || isGraphContent(el)) continue;
     const btn = el.closest?.("button, [role='toolbar'], .pointer-events-auto");
     if (!btn) continue;
     const r = btn.getBoundingClientRect();
@@ -266,6 +272,7 @@ function stopAnimation() {
     cancelAnimationFrame(animFrame);
     animFrame = null;
   }
+  glide = null;
 }
 
 function applyCanvasView(canvas, view) {
@@ -298,7 +305,7 @@ function moveCanvasTo(canvas, target, { animate = true } = {}) {
       || Math.abs((Number(canvas.ds.offset[0]) || 0) - expected.offset[0]) > 1
       || Math.abs((Number(canvas.ds.offset[1]) || 0) - expected.offset[1]) > 1
     ) {
-      animFrame = null;
+      stopAnimation();
       return;
     }
     const t = Math.min(1, (now - start) / ANIMATE_MS);
@@ -308,9 +315,10 @@ function moveCanvasTo(canvas, target, { animate = true } = {}) {
     if (t < 1) {
       animFrame = requestAnimationFrame(step);
     } else {
-      animFrame = null;
+      stopAnimation();
     }
   };
+  glide = { graph: canvas.getCurrentGraph?.() ?? canvas.graph, target };
   animFrame = requestAnimationFrame(step);
 }
 
@@ -351,12 +359,12 @@ function showJumpPill(keyText, label, meta = "") {
 function currentCanvasSnapshot(canvas) {
   const graph = canvas?.getCurrentGraph?.() ?? canvas?.graph;
   if (!graph || !canvas?.ds?.offset) return null;
-  return {
+  return restingView({
     graph,
     graphId: graph.id,
     scale: Number(canvas.ds.scale) || 1,
     offset: [Number(canvas.ds.offset[0]) || 0, Number(canvas.ds.offset[1]) || 0],
-  };
+  }, glide);
 }
 
 // Switch subgraph ONLY inside the active workflow root. Never touches another
@@ -396,44 +404,33 @@ async function jumpToEntry(entry, { allowToggleBack = false } = {}) {
   if (!sameWorkflow(entry.graph, root)) return false;
 
   const data = readBookmark(entry.node);
-  const { viewSize, inset } = measureSafeInset();
-  const target = computeTargetView(entry.node, entry.graph, data, viewSize, inset);
-  const targetWithGraph = { ...target, graphId: entry.graph.id };
   const before = currentCanvasSnapshot(canvas);
 
   // Press the same bookmark key again while already sitting at it -> return!
+  const trip = returnByRoot.get(root);
   if (
     allowToggleBack
     && settingBool(SETTING_TOGGLE_BACK, true)
-    && before
-    && isAtView(before, targetWithGraph)
+    && trip
+    && sameWorkflow(trip.graph, root)
+    && isReturnPress(before, trip, entry.node, entry.graph, data)
   ) {
-    const saved = returnByRoot.get(root);
-    if (saved && saved.bookmarkId === entry.node.id && sameWorkflow(saved.graph, root)) {
-      return await returnToPreviousView();
-    }
-  }
-
-  if (before) {
-    returnByRoot.set(root, {
-      ...before,
-      bookmarkId: entry.node.id,
-      subgraphPath: [],
-    });
+    return await returnToPreviousView();
   }
 
   const switched = await openGraphInSameWorkflow(canvas, entry.graph, entry.subgraphPath);
   if (!switched) return false;
 
-  // Re-measure safe inset if we switched subgraph (breadcrumb bar height can change).
-  const finalMeasure = before?.graph !== entry.graph ? measureSafeInset() : { viewSize, inset };
+  // Measured after a switch into a subgraph, whose breadcrumb bar can change the height.
+  const measure = measureSafeInset();
   const finalTarget = computeTargetView(
     entry.node,
     entry.graph,
     data,
-    finalMeasure.viewSize,
-    finalMeasure.inset,
+    measure.viewSize,
+    measure.inset,
   );
+  if (before) returnByRoot.set(root, { ...before, bookmarkId: entry.node.id, measure });
   moveCanvasTo(canvas, finalTarget, { animate: before?.graph === entry.graph });
   lastJumpByRoot.set(root, entry.node.id);
 

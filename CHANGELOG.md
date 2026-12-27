@@ -2,6 +2,13 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **Workflow Bookmark 🆎 goes back to exactly where you were.** Pressing a
+  bookmark's key again and again could move the view a little down and up
+  instead of going back, and quick presses lost the place you came from. Each
+  second press now returns to that view, however fast you press.
+
 ## 2.37.1 - 2026-12-26
 
 - **LaMa Inpaint 🆎 reads its model file as plain numbers.** Nothing else in

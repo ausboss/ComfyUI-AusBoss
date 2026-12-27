@@ -478,6 +478,33 @@ export function isAtView(current, target) {
   return dx <= 28 && dy <= 28;
 }
 
+// What sits on the canvas moves with the view, so it is never page chrome: a
+// node (Nodes 2.0), a node's panel (classic) or the toolbox over a selection.
+// Counted as a toolbar, the button in the bookmark's own title bar gave the
+// same bookmark a second, lower view.
+const GRAPH_CONTENT = ".lg-node, [data-node-id], .dom-widget, .selection-toolbox";
+
+export function isGraphContent(element) {
+  return Boolean(element?.closest?.(GRAPH_CONTENT));
+}
+
+// Where the canvas is, or is about to be: a key pressed during a glide counts
+// from the glide's end, never from a spot on the way.
+export function restingView(current, glide) {
+  if (!current || !glide || glide.graph !== current.graph) return current;
+  return { ...current, scale: glide.target.scale, offset: [...glide.target.offset] };
+}
+
+// True when a second press of a bookmark's key should go back. `trip` is what
+// its jump stored. The bookmark's view is worked out from the screen as it was
+// measured then, so a sidebar opened since does not make it a different place.
+export function isReturnPress(current, trip, node, graph, data) {
+  if (!current || !trip?.measure || trip.bookmarkId !== node?.id) return false;
+  const { viewSize, inset } = trip.measure;
+  const landed = computeTargetView(node, graph, data, viewSize, inset);
+  return isAtView(current, { ...landed, graphId: graph?.id });
+}
+
 export function easeOutCubic(t) {
   const clamped = Math.max(0, Math.min(1, Number(t) || 0));
   return 1 - (1 - clamped) ** 3;
