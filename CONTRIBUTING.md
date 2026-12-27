@@ -176,6 +176,16 @@ example_workflows/  # example workflows (regular workflow JSON, not API JSON)
   LoRA, never replacing a picture) and keeps its own
   settings files in ComfyUI's user folder (`user/ausboss/`). Nothing is handed to a
   subprocess. The Registry bans versions for exactly this.
+- **Never open a file in a way that can run code from it.** Read model files
+  as `.safetensors`, or with `comfy.utils.load_torch_file(path,
+  safe_load=True)` or `torch.load(path, weights_only=True)`. No `pickle` or
+  anything built on it, not even a reader limited to a few safe names, and no
+  `torch.jit.load`. Checking the file's hash first does not make either one
+  acceptable: the Registry can still flag the version, and a flagged version
+  cannot be installed on a ComfyUI server that is open to a network. If a
+  model only comes in such a file, read its numbers directly, as LaMa Inpaint
+  does (`_fill_from_file` in `nodes/_lama_helpers.py`), or leave the model
+  out. `release_preflight.py` fails on any of these.
 - The pack's server code makes no network requests: no HTTP or socket client
   in shipped Python (`release_preflight.py` fails on one). The one outbound
   call is LoRA Loader's click-only Civitai lookup, made by the browser to a

@@ -379,3 +379,35 @@ def scanned_python_files(root: Path) -> list[Path]:
             for part in path.relative_to(root).parts
         )
     )
+
+
+# --- reading files -----------------------------------------------------------
+# A file read this way can hold code that runs while it loads. The Registry
+# can flag a version for it ("insecure-deserialization"), so none is allowed,
+# also when the node checks the file first or limits what the reader accepts.
+OBJECT_READERS = {"pickle", "cPickle", "_pickle", "dill", "cloudpickle", "joblib", "marshal", "shelve"}
+CODE_CALLS = {"eval", "exec", "torch.jit.load", "torch.package.PackageImporter", "yaml.load",
+              "yaml.unsafe_load", "yaml.full_load"}
+SAFE_ARGUMENT = {"torch.load": "weights_only", "load_torch_file": "safe_load"}
+
+
+def unsafe_file_reads(tree):
+    """(line, problem) for each place the parsed source reads a file in a way that can run code."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [alias.name for alias in node.names]
+            if not getattr(node, "level", 0):
+                found += [(node.lineno, f"imports {name}") for name in names if name.split(".")[0] in OBJECT_READERS]
+        if not isinstance(node, ast.Call):
+            continue
+        call = ast.unparse(node.func)
+        options = {k.arg: k.value.value if isinstance(k.value, ast.Constant) else None for k in node.keywords}
+        if call in CODE_CALLS:
+            found.append((node.lineno, f"calls {call}"))
+        for name, argument in SAFE_ARGUMENT.items():
+            if (call == name or call.endswith("." + name)) and options.get(argument) is not True:
+                found.append((node.lineno, f"calls {call} without {argument}=True"))
+        if options.get("allow_pickle", False) is not False:
+            found.append((node.lineno, f"calls {call} with allow_pickle"))
+    return sorted(found)

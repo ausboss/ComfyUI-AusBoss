@@ -18,8 +18,10 @@ import torch
 
 from nodes._lama_helpers import _fill_from_file, load_lama_model
 
+sys.path.insert(0, str(ROOT / "scripts"))
+from registry_contract import unsafe_file_reads
+
 KNOWN = b"a known model"
-UNSAFE_MODULES = {"pickle", "cPickle", "_pickle", "dill", "cloudpickle", "joblib", "marshal", "shelve"}
 
 
 class Opened(Exception):
@@ -101,32 +103,44 @@ class NumberedWeightsTests(unittest.TestCase):
             _fill_from_file(torch.nn.Linear(2, 2), self.path, self.order)
 
 
-class NoObjectsFromFilesTests(unittest.TestCase):
-    """Nothing the pack ships rebuilds Python objects from a file, which can run code."""
+class NoCodeFromFilesTests(unittest.TestCase):
+    """No file the pack reads can run code. The release check stops one that could."""
 
-    def test_no_unsafe_reader_is_used(self):
+    def problems(self, source):
+        return [problem for _, problem in unsafe_file_reads(ast.parse(source))]
+
+    def test_nothing_shipped_does_it(self):
         found = []
         for path in [ROOT / "__init__.py", *sorted((ROOT / "nodes").rglob("*.py"))]:
-            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                where = f"{path.name}:{getattr(node, 'lineno', 0)}"
-                if isinstance(node, ast.Import):
-                    names = [alias.name.split(".")[0] for alias in node.names]
-                elif isinstance(node, ast.ImportFrom):
-                    names = [(node.module or "").split(".")[0]]
-                else:
-                    names = []
-                found += [f"{where} imports {name}" for name in names if name in UNSAFE_MODULES]
-                if not isinstance(node, ast.Call):
-                    continue
-                call = ast.unparse(node.func)
-                safe = {k.arg for k in node.keywords if isinstance(k.value, ast.Constant) and k.value.value is True}
-                if call == "torch.jit.load":
-                    found.append(f"{where} calls {call}")
-                if call == "torch.load" and "weights_only" not in safe:
-                    found.append(f"{where} calls {call} without weights_only=True")
-                if call.split(".")[-1] == "load_torch_file" and "safe_load" not in safe:
-                    found.append(f"{where} calls {call} without safe_load=True")
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            found += [f"{path.name}:{line} {problem}" for line, problem in unsafe_file_reads(tree)]
         self.assertEqual(found, [])
+
+    def test_every_unsafe_way_is_caught(self):
+        for source in (
+            "import pickle",
+            "from pickle import Unpickler",
+            "import torch\ntorch.jit.load(path)",
+            "torch.load(path)",
+            "torch.load(path, weights_only=False)",
+            "torch.load(path, weights_only=choice)",
+            "comfy.utils.load_torch_file(path)",
+            "np.load(path, allow_pickle=True)",
+            "yaml.load(text)",
+            "eval(text)",
+        ):
+            self.assertEqual(len(self.problems(source)), 1, source)
+
+    def test_the_safe_ways_pass(self):
+        for source in (
+            "torch.load(path, map_location='cpu', weights_only=True)",
+            "comfy.utils.load_torch_file(path, safe_load=True)",
+            "safetensors.torch.load_file(path)",
+            "np.load(path)",
+            "json.loads(text)",
+            "model.eval()",
+        ):
+            self.assertEqual(self.problems(source), [], source)
 
 
 if __name__ == "__main__":

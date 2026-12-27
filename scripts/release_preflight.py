@@ -29,6 +29,10 @@ Checks:
   7. CHANGELOG.md has entries under the pyproject version. The publish
      workflow sends them to the Registry as the version's notes
      (scripts/changelog_notes.py); a release without them goes out blank.
+  8. No shipped Python reads a file in a way that can run code from it
+     (pickle, torch.jit.load, torch.load without weights_only=True). The
+     Registry can flag the version for it, and a flagged one cannot be
+     installed on a ComfyUI server that is open to a network.
 
 Exit code 0 = ready to release, 1 = problems printed below.
 """
@@ -40,7 +44,7 @@ import sys
 import tomllib
 
 from changelog_notes import notes_for
-from registry_contract import git_paths
+from registry_contract import git_paths, unsafe_file_reads
 from release_badge import BADGE_PATH, badge_svg
 from workflow_contract import example_problems
 
@@ -314,6 +318,11 @@ for path in shipped_source:
         except SyntaxError as exc:
             errors.append(f"{path.relative_to(ROOT)} cannot be parsed: {exc}")
             continue
+        for line, problem in unsafe_file_reads(tree):  # check 8
+            errors.append(
+                f"{path.relative_to(ROOT).as_posix()}:{line} {problem}; a file read this way can run "
+                "code. CONTRIBUTING.md, Conventions, says what to use instead"
+            )
         imports = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
