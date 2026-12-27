@@ -317,7 +317,7 @@ class OtherPackFileTests(unittest.TestCase):
             get_filename_list=lambda folder: sorted(p.name for p in root.iterdir()) if folder == "diffusion_models" else [],
             get_full_path=lambda folder, name: str(root / name) if (root / name).exists() else None,
         )
-        utils = types.SimpleNamespace(load_torch_file=lambda path, return_metadata=False: (load_file(path), None))
+        utils = types.SimpleNamespace(load_torch_file=lambda path, safe_load=False, return_metadata=False: (load_file(path), None))
         sd = types.SimpleNamespace(load_diffusion_model_state_dict=lambda weights, model_options={}, metadata=None: self.loaded.append(weights) or "dit")
         comfy = types.SimpleNamespace(sd=sd, utils=utils)
         with patch.dict(sys.modules, {"folder_paths": folders, "comfy": comfy, "comfy.sd": sd, "comfy.utils": utils}):

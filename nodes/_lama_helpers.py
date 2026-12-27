@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import pickle
 import zipfile
-from collections import OrderedDict
 from functools import lru_cache
 from pathlib import Path
 
@@ -27,8 +25,8 @@ MODEL_FOLDER = "lama"
 MODEL_EXTENSIONS = {".pt", ".pth"}
 DEFAULT_MODEL_NAME = "big-lama.pt"
 # The two builds of big-lama.pt in common use: the release the help page links,
-# and the one on Hugging Face (fashn-ai/LaMa). Nothing else is opened: PyTorch's
-# own loader runs code from the file, and another model would not fit anyway.
+# and the one on Hugging Face (fashn-ai/LaMa). Nothing else is opened: the
+# weights are read by their number, which is only known for these two.
 KNOWN_MODEL_SHA256 = {
     "344c77bbcb158f17dd143070d1e789f38a66c04202311ae3a258ef66667a9ea9",
     "7ba7aa7ac37a4d41fdbbeba3a2af7ead18058552997e3a3cd1a3b2210c9e6b4c",
@@ -86,61 +84,34 @@ def _verify_known_model(path: Path) -> None:
         logging.warning("[AusBoss] LaMa Inpaint refused %s, SHA-256 %s", path, digest.hexdigest())
         raise ValueError(
             f"LaMa Inpaint did not open '{path.name}' because it is not a known "
-            f"{DEFAULT_MODEL_NAME}. A LaMa model file can run code when it opens, "
-            "so only known copies are used. The node's help page has the "
-            "download link."
+            f"{DEFAULT_MODEL_NAME}. The node only reads the two known copies of "
+            "that file. The node's help page has the download link."
         )
 
 
-_STORAGE_TYPES = {"FloatStorage": torch.float32, "LongStorage": torch.int64}
+# SHA-256 of the model's weight names, in the order both known files number them.
+WEIGHT_ORDER = "f0c6f0e04f999a09d974ff4aacd1fe5cee70a08f7bc51b4850cceb05c79465b8"
 
 
-class _Module(dict):
-    """One module of the saved model: its weights and the modules inside it."""
+def _fill_from_file(model, path: str, order: str):
+    """Give the model its weights, read as plain numbers.
 
-    def __setstate__(self, state):
-        self.update(state)
-
-
-class _WeightsReader(pickle.Unpickler):
-    """Reads the numbers of a TorchScript file. Nothing in the file can run."""
-
-    def __init__(self, archive: zipfile.ZipFile, folder: str):
-        super().__init__(archive.open(f"{folder}/data.pkl"))
-        self._archive, self._folder = archive, folder
-
-    def find_class(self, module, name):
-        if module.startswith("__torch__"):
-            return _Module
-        if module == "torch" and name in _STORAGE_TYPES:
-            return name
-        if (module, name) == ("torch._utils", "_rebuild_tensor_v2"):
-            return lambda numbers, offset, size, stride, *_: torch.as_strided(numbers, size, stride, offset)
-        if (module, name) == ("collections", "OrderedDict"):
-            return OrderedDict
-        raise pickle.UnpicklingError(f"The LaMa model file holds something unexpected: {module}.{name}")
-
-    def persistent_load(self, reference):
-        _, kind, key, *_ = reference
-        data = self._archive.read(f"{self._folder}/data/{key}")
-        return torch.frombuffer(bytearray(data), dtype=_STORAGE_TYPES[kind])
-
-
-def _read_weights(path: str) -> dict[str, torch.Tensor]:
-    """The state dict of a TorchScript file, without torch.jit.load, which PyTorch 2.16 removed."""
+    A known file holds one block of numbers per weight, numbered in the model's
+    own order. Only those blocks are read. The file's other parts, which say how
+    to rebuild Python objects, are never opened.
+    """
+    weights = model.state_dict()
+    if hashlib.sha256("\n".join(weights).encode()).hexdigest() != order:
+        raise RuntimeError(
+            "LaMa Inpaint does not know this ComfyUI's LaMa model. Update the "
+            "AusBoss nodes; if that does not help, please report it."
+        )
     with zipfile.ZipFile(path) as archive:
-        saved = _WeightsReader(archive, archive.namelist()[0].split("/")[0]).load()
-    weights = {}
-
-    def collect(module, prefix):
-        for name, value in module.items():
-            if isinstance(value, torch.Tensor):
-                weights[prefix + name] = value
-            elif isinstance(value, _Module):
-                collect(value, f"{prefix}{name}.")
-
-    collect(saved, "")
-    return weights
+        for number, (name, weight) in enumerate(weights.items()):
+            data = bytearray(archive.read(f"big-lama/data/{number}"))
+            weights[name] = torch.frombuffer(data, dtype=weight.dtype).reshape(weight.shape)
+    model.load_state_dict(weights)
+    return model
 
 
 @lru_cache(maxsize=2)
@@ -148,10 +119,9 @@ def load_lama_model(model_path: str):
     _verify_known_model(Path(model_path))
     # Cached on CPU so ComfyUI's VRAM stays free between runs; run_lama_inpaint
     # moves the module to the compute device only for the duration of a batch.
-    from spandrel.architectures.LaMa import LaMaArch  # comes with ComfyUI
+    from spandrel.architectures.LaMa import LaMa  # comes with ComfyUI
 
-    weights = {name.removeprefix("model."): value for name, value in _read_weights(model_path).items()}
-    return LaMaArch().load(weights).model.eval()
+    return _fill_from_file(LaMa(in_nc=4, out_nc=3), model_path, WEIGHT_ORDER).eval()
 
 
 def frame_tensor_to_pil(frame: torch.Tensor):
