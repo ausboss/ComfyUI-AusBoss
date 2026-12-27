@@ -14,6 +14,8 @@ Record the following before writing code:
 - Tensor shapes, batch behavior, caching, errors, side effects, and API-mode behavior
 - Compatibility or migration behavior
 
+A node that needs a model also records the file it reads and how it opens it. Pick a `.safetensors` file whenever one exists. A file that can only be opened with `pickle` or `torch.jit.load` can run code, and the Registry can flag the whole version for it (CONTRIBUTING.md, Conventions). Settle this before building the node.
+
 Every visible field and output must earn its place. Published IDs, input order, widget meaning, and output order are API.
 
 ## Implement narrowly
@@ -36,6 +38,7 @@ Every visible field and output must earn its place. Published IDs, input order, 
 - At the next release, name the node in the pyproject `description`: Registry and Manager search read it.
 - Extend `scripts/validate_nodes.py` when the new contract needs a permanent assertion.
 - Add the node to the API snapshot: `AUSBOSS_COMFY_ROOT=<ComfyUI> python tests/test_node_api.py --update` with ComfyUI's Python. From then on its inputs and outputs may only be appended.
+- Run `python scripts/release_preflight.py` as soon as the node reads its first file, not only before a release: it fails on network code and on file loading that can run code.
 - Add pure Python and dependency-free JavaScript tests.
 - Compile with ComfyUI's embedded Python.
 - Verify `/object_info/<mapping-key>`, ownership, served assets, routes, API execution, and queued dimensions/masks.

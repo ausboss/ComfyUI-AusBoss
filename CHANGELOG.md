@@ -2,6 +2,12 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## 2.37.1 - 2026-12-26
+
+- **LaMa Inpaint 🆎 reads its model file as plain numbers.** Nothing else in
+  the file is opened, so nothing in it can run. The same two files work and
+  the pictures are the same.
+
 ## 2.37.0 - 2026-12-25
 
 - **Save Video keeps every clip when it gets a list.** Clips made in one run

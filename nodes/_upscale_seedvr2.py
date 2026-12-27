@@ -179,7 +179,7 @@ def _load_model(core: dict, filename: str):
     found = _conditioning_from_another_file(path)
     if found is None:
         raise RuntimeError(NEEDS_CONDITIONING.format(name=os.path.basename(filename)))
-    weights, metadata = comfy.utils.load_torch_file(path, return_metadata=True)
+    weights, metadata = comfy.utils.load_torch_file(path, safe_load=True, return_metadata=True)
     weights.update({key: found[key] for key in missing})
     model = comfy.sd.load_diffusion_model_state_dict(weights, model_options={}, metadata=metadata)
     if model is None:

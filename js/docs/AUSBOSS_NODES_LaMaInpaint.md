@@ -23,9 +23,9 @@ message that says where to put it.
 
 The node only opens known copies of this file, whatever you name them: the
 download above, or the one from
-[fashn-ai/LaMa](https://huggingface.co/fashn-ai/LaMa). A LaMa model file can
-run code when it opens, so any other file stops the run with a message and is
-never loaded.
+[fashn-ai/LaMa](https://huggingface.co/fashn-ai/LaMa). Any other file stops
+the run with a message and is never loaded. The node reads only the numbers in
+the file, so nothing in it can run.
 
 ## Controls
 
