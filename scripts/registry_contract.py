@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import ast
 import subprocess
+import sys
 from pathlib import Path
 
 MAPPING_NAMES = ("NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS")
@@ -389,6 +390,14 @@ OBJECT_READERS = {"pickle", "cPickle", "_pickle", "dill", "cloudpickle", "joblib
 CODE_CALLS = {"eval", "exec", "torch.jit.load", "torch.package.PackageImporter", "yaml.load",
               "yaml.unsafe_load", "yaml.full_load"}
 SAFE_ARGUMENT = {"torch.load": "weights_only", "load_torch_file": "safe_load"}
+# A library can open a model file for us, out of sight of the checks above:
+# ultralytics runs whatever code a .pt file holds. So a library is used only
+# after someone has looked at how it reads files and added it here.
+KNOWN_LIBRARIES = {
+    "PIL", "aiohttp", "av", "comfy", "comfy_api", "comfy_execution", "comfy_extras", "einops", "folder_paths",
+    "latent_preview", "node_helpers", "numpy", "pillow_jxl", "psutil", "safetensors", "scipy", "server",
+    "spandrel", "tomli", "torch", "torchvision",
+}
 
 
 def unsafe_file_reads(tree):
@@ -398,7 +407,12 @@ def unsafe_file_reads(tree):
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             names = [node.module or ""] if isinstance(node, ast.ImportFrom) else [alias.name for alias in node.names]
             if not getattr(node, "level", 0):
-                found += [(node.lineno, f"imports {name}") for name in names if name.split(".")[0] in OBJECT_READERS]
+                for name in names:
+                    library = name.split(".")[0]
+                    if library in OBJECT_READERS:
+                        found.append((node.lineno, f"imports {name}"))
+                    elif library not in KNOWN_LIBRARIES and library not in sys.stdlib_module_names:
+                        found.append((node.lineno, f"imports {name}, which is not in KNOWN_LIBRARIES"))
         if not isinstance(node, ast.Call):
             continue
         call = ast.unparse(node.func)

@@ -185,7 +185,10 @@ example_workflows/  # example workflows (regular workflow JSON, not API JSON)
   cannot be installed on a ComfyUI server that is open to a network. If a
   model only comes in such a file, read its numbers directly, as LaMa Inpaint
   does (`_fill_from_file` in `nodes/_lama_helpers.py`), or leave the model
-  out. `release_preflight.py` fails on any of these.
+  out. The same goes for a library that opens the file for us: `ultralytics`
+  runs what a `.pt` file holds. Look at how a new library reads files before
+  adding it to `KNOWN_LIBRARIES` in `scripts/registry_contract.py`.
+  `release_preflight.py` fails on any of these.
 - The pack's server code makes no network requests: no HTTP or socket client
   in shipped Python (`release_preflight.py` fails on one). The one outbound
   call is LoRA Loader's click-only Civitai lookup, made by the browser to a
