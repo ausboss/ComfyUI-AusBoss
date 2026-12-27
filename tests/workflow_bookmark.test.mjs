@@ -23,11 +23,14 @@ import {
   formatShortcut,
   interpolateView,
   isAtView,
+  isGraphContent,
+  isReturnPress,
   nextFreeShortcut,
   normalizeBookmark,
   normalizeShortcut,
   pickMatchEntry,
   reassignPastedShortcuts,
+  restingView,
   sameWorkflow,
   shortcutFromEvent,
   sortBookmarks,
@@ -269,4 +272,44 @@ test("isAtView and interpolation support press-again-to-return and smooth glide"
   const mid = interpolateView({ scale: 0.5, offset: [0, 0] }, { scale: 1.5, offset: [100, 200] }, 0.5);
   assert.ok(mid.scale > 1.0 && mid.scale < 1.5);
   assert.ok(mid.offset[0] > 50 && mid.offset[0] < 100);
+});
+
+test("a key pressed during a glide counts from where the glide ends", () => {
+  const graph = { id: "g1" };
+  const midway = { graph, graphId: "g1", scale: 0.8, offset: [-900, -400] };
+  const glide = { graph, target: { scale: 1, offset: [-2926, -1874] } };
+  assert.deepEqual(restingView(midway, glide), { graph, graphId: "g1", scale: 1, offset: [-2926, -1874] });
+  assert.equal(restingView(midway, null), midway);
+  assert.equal(restingView(midway, { ...glide, graph: { id: "g2" } }), midway, "a glide in another graph");
+  assert.equal(restingView(null, glide), null);
+});
+
+test("a second press goes back even when the screen measures differently by then", () => {
+  const node = makeBookmark(5, { pos: [3000, 2000] });
+  const graph = makeGraph("g1", [node]);
+  const data = { key: "1", zoom: 1, frame: "here" };
+  const measure = { viewSize: { width: 1800, height: 1100 }, inset: { left: 56, top: 86 } };
+  const landed = { graphId: "g1", ...computeHereView(node, 1, measure.inset) };
+  const trip = { bookmarkId: 5, measure };
+
+  assert.equal(isReturnPress(landed, trip, node, graph, data), true);
+  // Measured again after the landing, 38 px more at the top is another view.
+  const again = computeHereView(node, 1, { left: 56, top: 124 });
+  assert.equal(isAtView(landed, { graphId: "g1", ...again }), false);
+
+  assert.equal(isReturnPress({ ...landed, offset: [0, 0] }, trip, node, graph, data), false, "panned away");
+  assert.equal(isReturnPress(landed, trip, node, graph, { ...data, zoom: 2 }), false, "zoom changed since");
+  assert.equal(isReturnPress(landed, { ...trip, bookmarkId: 6 }, node, graph, data), false, "another bookmark's trip");
+  assert.equal(isReturnPress(landed, null, node, graph, data), false);
+});
+
+test("nodes and the selection toolbox are graph content, not page chrome", () => {
+  const inside = (...own) => ({
+    closest: (selector) => (selector.split(",").some((part) => own.includes(part.trim())) ? {} : null),
+  });
+  assert.equal(isGraphContent(inside(".lg-node")), true, "a button in a Nodes 2.0 title bar");
+  assert.equal(isGraphContent(inside(".dom-widget")), true, "a panel on a classic node");
+  assert.equal(isGraphContent(inside(".selection-toolbox")), true);
+  assert.equal(isGraphContent(inside(".actionbar")), false);
+  assert.equal(isGraphContent(null), false);
 });
