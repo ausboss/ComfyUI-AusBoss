@@ -2,7 +2,7 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
-## Unreleased
+## 2.37.2 - 2026-12-27
 
 - **Workflow Bookmark 🆎 goes back to exactly where you were.** Pressing a
   bookmark's key again and again could move the view a little down and up
