@@ -30,7 +30,7 @@ const SOCKET_X = 10;
 // What a row takes, and the type its hidden input is made with.
 const KINDS = Object.freeze({
   strength: { type: "FLOAT,INT", takes: new Set(["FLOAT", "INT"]) },
-  curve: { type: "FLOATS", takes: new Set(["FLOATS"]) },
+  curve: { type: "FLOATS,CURVE", takes: new Set(["FLOATS", "CURVE"]) },
 });
 export const WIRE_LOOKS = ["shown", "on hover", "hidden"];
 // The canvas skips drawing a wire it is told is being dragged, shadow and
@@ -41,7 +41,8 @@ export const isRowInput = (input) => typeof input?.name === "string" && NAME.tes
 const kindOf = (input) => NAME.exec(input.name)[1];
 const rowIdOf = (input) => NAME.exec(input.name)[2];
 
-// "strength" for a wire that carries a number, "curve" for a Strength Curve's,
+// "strength" for a wire that carries a number, "curve" for a curve's (core's
+// Curve Editor or Strength Curve),
 // null for anything a row cannot take. Every wire in the drag has to fit.
 export function rowKindOfTypes(types) {
   for (const [kind, { takes }] of Object.entries(KINDS)) {
@@ -295,6 +296,9 @@ function watchPointer(app) {
 }
 
 function dropOnRow(state, rowId, connector) {
+  // The wire finds its row by id, so the id has to be in the saved rows: rows
+  // from a script or an older file can come without one.
+  state.keepRowIds?.();
   dropOnInput(state, ensureRowInput(state, rowId, dragKind(state.app)), connector);
 }
 

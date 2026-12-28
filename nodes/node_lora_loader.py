@@ -34,7 +34,7 @@ class _OptionalWithRowStrengths(dict):
 
     def __getitem__(self, key):
         if not super().__contains__(key) and is_row_curve_input(key):
-            return ("FLOATS", {
+            return ("FLOATS,CURVE", {
                 "tooltip": "A strength curve for one row. It takes the place of the loader's curve for that row.",
             })
         if not super().__contains__(key) and is_row_strength_input(key):
@@ -115,11 +115,11 @@ class AusBossLoraLoader:
                 ),
                 # Appended last: saved workflows keep links by slot.
                 "curve": (
-                    "FLOATS",
+                    "FLOATS,CURVE",
                     {
                         "tooltip": (
-                            "A strength curve, from Strength Curve 🆎. Rows marked to "
-                            "follow it change strength step by step: the row's strength "
+                            "A strength curve, from ComfyUI's Curve Editor or Strength "
+                            "Curve 🆎. Rows marked to follow it change strength step by step: the row's strength "
                             "times the curve. To give one row a curve of its own, "
                             "drop the wire on that row."
                         ),

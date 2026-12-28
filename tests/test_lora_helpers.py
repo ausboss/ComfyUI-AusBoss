@@ -728,7 +728,7 @@ class LinkedRowStrengthTests(unittest.TestCase):
         self.assertIn("strength_rb2", optional)
         self.assertEqual(optional["strength_rb2"][0], "FLOAT")
         self.assertIn("curve_rb2", optional)
-        self.assertEqual(optional["curve_rb2"][0], "FLOATS")
+        self.assertEqual(optional["curve_rb2"][0], "FLOATS,CURVE")
         self.assertNotIn("strength_", optional)
         self.assertNotIn("bogus", optional)
         # The listed inputs are unchanged and new ones come last: saved
@@ -746,7 +746,7 @@ class LinkedRowStrengthTests(unittest.TestCase):
         kind, category, _info = get_input_info(AusBossLoraLoader, "strength_rb2")
         self.assertEqual((kind, category), ("FLOAT", "optional"))
         kind, category, _info = get_input_info(AusBossLoraLoader, "curve_rb2")
-        self.assertEqual((kind, category), ("FLOATS", "optional"))
+        self.assertEqual((kind, category), ("FLOATS,CURVE", "optional"))
         self.assertEqual(get_input_info(AusBossLoraLoader, "bogus"), (None, None, None))
 
     def test_load_loras_applies_the_linked_strength(self):

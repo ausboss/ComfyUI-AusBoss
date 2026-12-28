@@ -449,7 +449,7 @@ class LoraCurve:
     def set_strength(self, value: float):
         for strength, adapters in self.rows:
             for adapter in adapters:
-                adapter.multiplier = strength * value
+                adapter.multiplier = clamp_strength(strength * value)
 
     def strength_for(self, model_sampling, sigma, first: bool) -> float:
         """The curve at this step. ``sigma`` is the step's noise level as the model gets it (a tensor)."""

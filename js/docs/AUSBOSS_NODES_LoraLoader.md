@@ -164,14 +164,15 @@ A row can change strength while the picture is made: strong at the start
 and gone by the end, say, so a style LoRA sets the look and the fine detail
 at the end comes out clean.
 
-1. Wire a Strength Curve 🆎 into the loader's `curve` input.
+1. Wire a curve into the loader's `curve` input: ComfyUI's own Curve Editor
+   (it draws in Nodes 2.0) or Strength Curve 🆎.
 2. Each row now shows a small curve mark beside its strength. The first
    curve you wire marks every row (teal). Click a mark, or right-click the
    row and pick **Keep a steady strength**, for a row that should stay as
    it is; its mark turns gray. **Follow the strength curve** in the same
    menu turns it back on.
 
-**A different curve for one row:** drag a Strength Curve's wire onto that row
+**A different curve for one row:** drag the curve's wire onto that row
 and let go. The row lights up teal while you aim, and its curve mark turns
 dashed. That row now follows its own curve and ignores the one in the
 loader's `curve` input. Do this for as many rows as you like, with or without

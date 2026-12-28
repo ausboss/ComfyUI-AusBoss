@@ -43,7 +43,7 @@ with it.
   for AnyPaint. The reference then shows that area in your picture's own
   colour instead of the gray fill, and the model paints it.
 - **reference_curve**: How strongly the picture follows the references over
-  the run, from Strength Curve 🆎. 1 is the normal strength and 0 ignores
+  the run, from ComfyUI's Curve Editor or Strength Curve 🆎. 1 is the normal strength and 0 ignores
   them. Hold the layout early and let go late (a fade out), or let the
   model find its own shapes first and pull the reference in for the details
   (a fade in). Leave it unwired for today's behaviour.

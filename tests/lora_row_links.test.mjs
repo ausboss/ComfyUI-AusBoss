@@ -9,8 +9,8 @@ function load() {
   const source = fs.readFileSync(new URL("../js/lora_loader/strength_links.mjs", import.meta.url), "utf8")
     .replace(/^import .*$/gm, "").replace(/^export /gm, "");
   const timers = [];
-  const context = vm.createContext({ console, setTimeout: (run) => timers.push(run) });
-  vm.runInContext(`${source}\nglobalThis.out = { rowKindOfTypes, linkedRows, syncStrengthLinks, isRowInput };`, context);
+  const context = vm.createContext({ console, LiteGraph: {}, setTimeout: (run) => timers.push(run) });
+  vm.runInContext(`${source}\nglobalThis.out = { rowKindOfTypes, linkedRows, syncStrengthLinks, isRowInput, dropOnRow };`, context);
   return { ...context.out, runTimers: () => { while (timers.length) timers.shift()(); } };
 }
 
@@ -35,6 +35,7 @@ test("a row takes a number or a curve, and nothing else", () => {
   assert.equal(rowKindOfTypes(["FLOAT"]), "strength");
   assert.equal(rowKindOfTypes(["INT,STRING", "FLOAT"]), "strength");
   assert.equal(rowKindOfTypes(["FLOATS"]), "curve");
+  assert.equal(rowKindOfTypes(["CURVE"]), "curve");
   assert.equal(rowKindOfTypes(["FLOATS", "FLOAT"]), null);
   assert.equal(rowKindOfTypes(["IMAGE"]), null);
   assert.equal(rowKindOfTypes([]), null);
@@ -65,4 +66,18 @@ test("a row input goes once its wire or its row is gone", () => {
   syncStrengthLinks(state);
   runTimers();
   assert.deepEqual(names(node), ["curve", "strength_b"]);
+});
+
+test("a drop saves the row ids first, so the run finds the row", () => {
+  const { dropOnRow } = load();
+  const { state, node } = loader([]);
+  const seen = [];
+  state.keepRowIds = () => seen.push("ids");
+  node.addInput = (name) => { seen.push(name); const input = { name, link: null }; node.inputs.push(input); return input; };
+  const wire = { type: "FLOATS", fromSlot: { type: "FLOATS" }, connectToInput() { seen.push("wire"); } };
+  state.app.canvas = { linkConnector: { isConnecting: true, renderLinks: [wire] } };
+  dropOnRow(state, "a", state.app.canvas.linkConnector);
+  assert.equal(seen[0], "ids");
+  assert.equal(seen.at(-1), "wire");
+  assert.ok(seen.includes("curve_a"));
 });

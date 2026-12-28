@@ -3673,6 +3673,10 @@ function mountCard(node, { box = null, separatorWidget = null, onMissingWidget =
   if (!box) {
     state.unlinkStrengthWatch = installStrengthLinks(state, app);
     state.onStrengthLinks = () => decorateStrengthLinks(state);
+    state.keepRowIds = () => {
+      const text = serializeRows(state.rows);
+      if (text !== state.widget.value) commitRows(state, state.rows, { record: false });
+    };
   }
   renderRows(state);
   refreshAvailable(state);

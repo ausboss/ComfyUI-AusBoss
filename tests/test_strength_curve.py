@@ -268,6 +268,18 @@ class CoreHookTests(unittest.TestCase):
              patch.object(lora, "_load_lora_file", lambda path: self.lora):
             return lora.apply_lora_stack(self.patcher, clip, rows, curve=curve)
 
+    def test_a_curve_from_cores_curve_editor_reads_like_ours(self):
+        import comfy_api.latest  # noqa: F401  (first: comfy_api.input needs it)
+        from comfy_api.input import CurveInput
+
+        for points in ([[0, 1], [1, 0]], [[0, 0], [0.25, 0.08], [0.75, 0.92], [1, 1]], [[0, 1], [0.4, 0.2], [1, 0.7]]):
+            theirs = as_schedule(CurveInput.from_raw({"points": points, "interpolation": "monotone_cubic"}))
+            self.assertEqual(len(theirs), CURVE_SAMPLES)
+            for a, b in zip(theirs, build_schedule(points)):
+                self.assertAlmostEqual(a, b, places=9)
+        straight = as_schedule(CurveInput.from_raw({"points": [[0, 1], [0.5, 0], [1, 1]], "interpolation": "linear"}))
+        self.assertAlmostEqual(straight[25], 0.5)
+
     def test_core_keyframes_follow_the_schedule_step_by_step(self):
         from nodes._curve_helpers import hook_keyframes
 
@@ -380,6 +392,18 @@ class CoreHookTests(unittest.TestCase):
         rows = self.own(parse_lora_stack(json.dumps(both)), a=build_schedule(FADE_OUT))
         model, _ = self.stack(rows, fade_in)
         self.assertEqual(self.lora_strength_per_step(model), [0.5, 0.4375, 0.375, 0.3125])
+
+    def test_a_moving_curve_stops_at_the_same_limit_as_a_flat_one(self):
+        class Adapter:
+            multiplier = 0.0
+
+        curve, adapter = _lora_helpers.LoraCurve([2.0, 0.0]), Adapter()
+        curve.add_row(6.0, [adapter])
+        curve.set_strength(2.0)
+        self.assertEqual(adapter.multiplier, _lora_helpers.STRENGTH_LIMIT)
+        curve.add_row(-6.0, [negative := Adapter()])
+        curve.set_strength(2.0)
+        self.assertEqual(negative.multiplier, -_lora_helpers.STRENGTH_LIMIT)
 
     def test_a_rows_own_curve_wins_over_the_shared_one_and_a_flat_one_is_a_steady_strength(self):
         row = [{"id": "a", "name": "a.safetensors", "strength": 0.8, "strength_clip": 0, "curve": True}]

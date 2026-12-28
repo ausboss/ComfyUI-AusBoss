@@ -4,8 +4,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **ComfyUI's own Curve Editor now works with LoRA Loader 🆎 and Krea 2
+  Encode 🆎.** Wire it in wherever a Strength Curve goes. The Curve Editor
+  draws in Nodes 2.0 only, so Strength Curve stays for the classic view.
 - **Each LoRA in LoRA Loader 🆎 can follow its own strength curve.** Drag a
-  Strength Curve's wire onto a row and let go. One loader now does what took
+  curve's wire onto a row and let go. One loader now does what took
   a loader per curve. The loader's `curve` input still sets one curve for
   every marked row, and saved workflows run as before.
 - **Load Image 🆎 can flip the picture.** Flip mirrors it left to right,

@@ -131,11 +131,12 @@ class AusBossKrea2Encode:
                     },
                 ),
                 "reference_curve": (
-                    "FLOATS",
+                    "FLOATS,CURVE",
                     {
                         "tooltip": (
                             "How strongly the picture follows the references over the "
-                            "run, from Strength Curve 🆎. 1 is the normal strength, 0 "
+                            "run, from ComfyUI's Curve Editor or Strength Curve 🆎. "
+                            "1 is the normal strength, 0 "
                             "ignores them. Hold the layout early and let go late, or "
                             "the other way round."
                         )
