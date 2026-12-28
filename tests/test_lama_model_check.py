@@ -144,5 +144,13 @@ class NoCodeFromFilesTests(unittest.TestCase):
             self.assertEqual(self.problems(source), [], source)
 
 
+class Retired(unittest.TestCase):
+    def test_both_lama_nodes_are_hidden_from_the_search_and_still_registered(self):
+        from nodes.node_lama_inpaint import NODE_CLASS_MAPPINGS
+
+        for key in ("AUSBOSS_NODES_LaMaInpaint", "SimpleWatermarkRemover"):
+            self.assertIs(NODE_CLASS_MAPPINGS[key].DEPRECATED, True, key)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -181,20 +181,6 @@ function translateGrowMaskWithBlur(widgets) {
   return { widgets: out, flags };
 }
 
-function translateLayerStyleLama(widgets) {
-  // The model lists differ and LayerStyle's grow/blur edge treatment is a
-  // pre-process this node does not do, so nothing carries; the flag tells
-  // the user what to rebuild instead of pretending the swap was lossless.
-  const flags = [
-    "check mask: LayerStyle's grow/blur edge treatment is not carried — " +
-      "reproduce it with Mask Refine 🆎 upstream if the result shows seams",
-  ];
-  if (widgets.invert_mask === true) {
-    flags.push("invert_mask was on — invert the mask upstream (e.g. Mask Refine 🆎 mask_inverted)");
-  }
-  return { widgets: {}, flags };
-}
-
 // ---------------------------------------------------------------- the map
 
 export const REPLACEMENTS = [
@@ -281,15 +267,6 @@ export const REPLACEMENTS = [
     ],
     // mask → mask, mask_inverted → mask_inverted line up by name and index.
     translate: translateGrowMaskWithBlur,
-  },
-  {
-    tier: "swap",
-    old_node_id: "LayerUtility: LaMa",
-    new_node_id: "AUSBOSS_NODES_LaMaInpaint",
-    // No old_widget_ids on purpose: the positional layout is not stable
-    // across LayerStyle versions, and a mislabeled decode would carry a
-    // wrong value silently. Undecoded widgets just mean defaults + flags.
-    translate: translateLayerStyleLama,
   },
   {
     tier: "swap",

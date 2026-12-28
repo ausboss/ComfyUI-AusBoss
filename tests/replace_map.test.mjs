@@ -22,7 +22,6 @@ function entryFor(oldId) {
 
 test("exact ids resolve to their entry", () => {
   assert.equal(findReplacement("VHS_LoadVideo").new_node_id, "AUSBOSS_NODES_LoadVideo");
-  assert.equal(findReplacement("LayerUtility: LaMa").new_node_id, "AUSBOSS_NODES_LaMaInpaint");
   assert.equal(findReplacement("UnetLoaderGGUF").tier, "refuse");
 });
 
@@ -69,8 +68,12 @@ test("positions past the binding are ignored, short arrays stop early", () => {
   assert.deepEqual(decodeWidgetValues(entry, ["hm"]), { method: "hm" });
 });
 
+test("nothing is swapped for the retired LaMa Inpaint", () => {
+  assert.deepEqual(REPLACEMENTS.filter((entry) => entry.new_node_id === "AUSBOSS_NODES_LaMaInpaint"), []);
+});
+
 test("an array without old_widget_ids is undecodable, not misread", () => {
-  const entry = entryFor("LayerUtility: LaMa");
+  const entry = { tier: "swap", old_node_id: "Example", new_node_id: "Other" };
   assert.deepEqual(decodeWidgetValues(entry, ["lama", "cuda", true, 25, 8]), {});
   assert.deepEqual(decodeWidgetValues(entry, null), {});
   assert.deepEqual(decodeWidgetValues(entry, undefined), {});
@@ -270,20 +273,6 @@ test("Mask Refine: flip_input and animation settings are flagged", () => {
   assert.match(flags[1], /incremental_expandrate/);
   assert.match(flags[2], /lerp_alpha/);
   assert.match(flags[3], /decay_factor/);
-});
-
-// ------------------------------------------------------------ LaMa translate
-
-test("LaMa: nothing carries and the mask treatment is always flagged", () => {
-  const entry = entryFor("LayerUtility: LaMa");
-  const plain = translateWidgets(entry, {});
-  assert.deepEqual(plain.widgets, {});
-  assert.equal(plain.flags.length, 1);
-  assert.match(plain.flags[0], /check mask/);
-
-  const inverted = translateWidgets(entry, { invert_mask: true });
-  assert.equal(inverted.flags.length, 2);
-  assert.match(inverted.flags[1], /invert_mask/);
 });
 
 // ------------------------------------------------------------- slot mapping

@@ -7,8 +7,6 @@ It accepts the same inputs the original did (**image**, **mask** and
 **method**, whose one choice is `LAMA`) and runs the same LaMa inpaint
 underneath, image batches and video frames included. It has no model list:
 it always uses `big-lama.pt` from `ComfyUI/models/lama/`, so that file must
-be there. For anything new, use
-[LaMa Inpaint 🆎](AUSBOSS_NODES_LaMaInpaint.md) instead: the same engine
-with the full set of controls and live previews.
+be there.
 
 This id will keep working; it just will not grow new features.

@@ -1,5 +1,8 @@
 # LaMa Inpaint
 
+**This node is retired.** The node search no longer lists it. Workflows that
+already use it keep running.
+
 Removes whatever you paint over, such as a watermark or an object, and fills
 the gap to match what is around it. It works on pictures and on video, and
 everything outside the mask stays exactly as it was.

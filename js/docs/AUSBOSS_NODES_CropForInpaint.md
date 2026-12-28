@@ -108,7 +108,7 @@ On the card, the **Target size, extend** fold holds these rows,
 ## Wiring
 
 ```text
-Load Image ── Crop For Inpaint ── image ──> LaMa Inpaint ── image ──> Stitch Inpaint
+Load Image ── Crop For Inpaint ── image ──> your inpaint ── image ──> Stitch Inpaint
                    │  └── mask ─────────────────┘                          │
                    └── stitcher ───────────────────────────────────────────┘
 ```

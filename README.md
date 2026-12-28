@@ -77,7 +77,7 @@ Or tell it: "Read https://ausboss-examples.vercel.app/skill.md and help me use t
 |---|---|
 | [Image nodes](#image-nodes) | Rotate, crop and pad; resize, align and measure; upscale in tiles; run a whole folder; match colors; realign edits; compare; save |
 | [Video nodes](#video-nodes) | Load and trim, pick a frame, transform a clip, change the frame rate, save |
-| [Mask and inpaint nodes](#mask-and-inpaint-nodes) | Mask a thing by clicking it or typing its name, refine masks, remove objects with LaMa, crop around a mask and stitch the result back |
+| [Mask and inpaint nodes](#mask-and-inpaint-nodes) | Mask a thing by clicking it or typing its name, refine masks, crop around a mask and stitch the result back |
 | [Models and conditioning](#models-and-conditioning) | LoRA stack, Krea 2 prompts and references |
 | [Workflow utilities](#workflow-utilities) | Canvas size, seed, batches, math, text, memory, notes, callouts, switches, timer, step preview |
 | [Example workflows](#example-workflows) | Ready-made workflows, each with a setup card |
@@ -337,6 +337,8 @@ Grows or shrinks a mask, blurs it, fills holes, smooths jagged edges, and sets b
 It returns the refined mask and its inverse. The `guided filter` and `matting` edge modes use a guide picture and each need an optional extra (see [Optional extras](#optional-extras)). The default, `off`, needs nothing extra.
 
 ### LaMa Inpaint
+
+**Retired.** The node search no longer lists it. Workflows that already use it keep running.
 
 Removes what is under the white part of a mask and fills the hole from the surroundings, using a local LaMa model. Pixels under black stay as they are. One mask can cover a whole batch, and video frames go through one at a time to keep VRAM use down. The preview can show frames as they finish, or be switched off.
 
