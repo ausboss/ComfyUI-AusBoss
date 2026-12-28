@@ -95,6 +95,20 @@ class WorkflowTests(unittest.TestCase):
         del node["widgets_values_named"]["width"]
         self.assertTrue(named_copy_problems(node))
 
+    def test_an_input_added_before_the_upload_button_is_not_missing_from_an_older_save(self):
+        names = ["image", "size", "megapixels", "longest_side", "scale", "width", "height", "multiple", "method",
+                 "enlarge", "crop_from", "ratio", "upload"]
+        values = ["", "off", 1, 1024, 1, 1024, 1024, 8, "lanczos", True, "center", "1:1", "image"]
+        node = {"id": 1, "type": "AUSBOSS_NODES_LoadImage", "widgets_values": values,
+                "widgets_values_named": dict(zip(names, values))}
+        self.assertEqual(named_copy_problems(node), [], "saved before Flip")
+        node["widgets_values"] = [*values[:-1], "both", "image"]
+        self.assertTrue(named_copy_problems(node), "Flip is in one copy only")
+        node["widgets_values_named"]["flip"] = "both"
+        self.assertEqual(named_copy_problems(node), [])
+        del node["widgets_values_named"]["scale"]
+        self.assertTrue(named_copy_problems(node))
+
     def test_frontend_seed_control_has_its_own_slot(self):
         node = {"id": 1, "type": "AUSBOSS_NODES_Seed", "widgets_values": [7, "fixed", ""],
                 "widgets_values_named": {"control_after_generate": "fixed", "seed": 7, "ausboss_seed_panel": ""}}

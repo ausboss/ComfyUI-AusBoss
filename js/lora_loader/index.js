@@ -11,7 +11,7 @@ import {
 } from "../shared/settings_menu.mjs";
 import { compactAction } from "../shared/panel_controls.mjs";
 import {
-  STRENGTH_LINK_STYLES, WIRE_LOOKS, installStrengthLinks, sourceTitle, sourceValue, syncStrengthLinks, unlinkRow,
+  STRENGTH_LINK_STYLES, WIRE_LOOKS, installStrengthLinks, linkedRows, sourceTitle, sourceValue, syncStrengthLinks, unlinkRow,
 } from "./strength_links.mjs";
 import { makeScrubInput } from "../shared/scrub_input.mjs";
 import { TYPE_COLOR } from "../shared/theme.mjs";
@@ -272,6 +272,7 @@ function installStyles() {
     border: 0; border-radius: 5px; background: #2d3134; color: #62676d; cursor: pointer; }
   .ausboss-lora-curve:hover { background: #383c40; color: #b4b9bd; }
   .ausboss-lora-curve.on { background: rgba(0,180,170,.26); color: #45d6cb; }
+  .ausboss-lora-curve.own { outline: 2px dashed rgba(0,180,170,.7); outline-offset: -2px; background: none; }
   .ausboss-lora-curve:focus-visible { outline: 2px solid ${BRAND}; outline-offset: 1px; }
   /* An off row dims its controls, not itself: the row's own opacity would
      dim the focus outline with them. A dragged row is dimmed as one piece. */
@@ -823,6 +824,21 @@ function curveWired(state) {
   return Boolean(state.node.inputs?.some((input) => input?.name === "curve" && input.link != null));
 }
 
+// The rows that have a curve of their own, dropped on the row itself:
+// {row id: {input, link, source}}.
+function ownCurves(state) {
+  return state.box || state.readOnly ? new Map() : linkedRows(state.node, "curve");
+}
+
+// Select the node a wire comes from and bring it into view.
+function showSource(entry) {
+  if (!entry.source) return;
+  app.canvas?.selectNode?.(entry.source);
+  app.canvas?.centerOnNode?.(entry.source);
+}
+
+const curveSignature = (curves) => [...curves].map(([id, entry]) => `${id}:${entry.link.id}:${sourceTitle(entry)}`).join("|");
+
 function setFollowsCurve(state, ids, on) {
   commitRows(state, followCurve(state.rows, ids, on), { structural: true });
 }
@@ -921,7 +937,7 @@ function panelHeight(state) {
 }
 
 function panelMinWidth(state) {
-  return PANEL_MIN_WIDTH + (linked(state) ? 0 : SEPARATE_EXTRA_WIDTH) + (curveWired(state) ? CURVE_MARK_WIDTH : 0);
+  return PANEL_MIN_WIDTH + (linked(state) ? 0 : SEPARATE_EXTRA_WIDTH) + (curveWired(state) || ownCurves(state).size ? CURVE_MARK_WIDTH : 0);
 }
 
 function fitNode(state) {
@@ -1017,8 +1033,7 @@ function strengthBox(state, index, key) {
     if (entry) {
       event.preventDefault();
       if (entry.source) {
-        app.canvas?.selectNode?.(entry.source);
-        app.canvas?.centerOnNode?.(entry.source);
+        showSource(entry);
       }
       return;
     }
@@ -1103,6 +1118,12 @@ function linkedEntry(state, index) {
 function decorateStrengthLinks(state) {
   if (state.disposed || state.box) return;
   state.linkedStrengths = syncStrengthLinks(state);
+  if (curveSignature(ownCurves(state)) !== state.curveSignature) {
+    // A row got a curve of its own or lost it: its mark comes or goes.
+    renderRows(state);
+    growToNodeFloor(state.domWidget);
+    return;
+  }
   for (const box of state.panel.querySelectorAll(".ausboss-lora-strengthbox")) {
     const rowId = box.closest(".ausboss-lora-row")?.dataset.rowId;
     const entry = rowId ? state.linkedStrengths.get(rowId) : null;
@@ -2100,7 +2121,13 @@ function openRowMenu(state, index, event) {
     });
     menu.append(el("div", "ausboss-lora-menu-rule"));
   }
-  if (curveWired(state)) {
+  if (ownCurves(state).has(row.id)) {
+    item("Unlink its own curve", () => {
+      unlinkRow(state, row.id, "curve");
+      decorateStrengthLinks(state);
+    });
+    menu.append(el("div", "ausboss-lora-menu-rule"));
+  } else if (curveWired(state)) {
     const follow = !chosen.every((entry) => entry.curve);
     item(follow ? "Follow the strength curve" : "Keep a steady strength", () => setFollowsCurve(state, ids, follow));
     menu.append(el("div", "ausboss-lora-menu-rule"));
@@ -3037,6 +3064,8 @@ function installStackKeyboard(state) {
 
 function renderRows(state) {
   const panel = state.panel;
+  const curves = ownCurves(state);
+  state.curveSignature = curveSignature(curves);
   // The rebuild below drops focus. It is put back only for keyboard focus:
   // after a mouse click on a switch the keys stay with ComfyUI, as before.
   const focused = panel.contains(document.activeElement) && showsKeyboardFocus(document.activeElement)
@@ -3239,17 +3268,24 @@ function renderRows(state) {
     name.addEventListener("pointerleave", hideHoverThumb);
 
     rowElement.append(grip, toggle, name);
-    if (curveWired(state)) {
-      const mark = el("button", `ausboss-lora-curve${row.curve ? " on" : ""}`);
+    const ownCurve = curves.get(row.id);
+    if (ownCurve || curveWired(state)) {
+      const mark = el("button", `ausboss-lora-curve${ownCurve ? " on own" : row.curve ? " on" : ""}`);
       mark.type = "button";
-      mark.title = row.curve
-        ? "This LoRA follows the strength curve. Click to keep it steady."
-        : "This LoRA keeps one strength. Click to make it follow the strength curve.";
-      mark.setAttribute("role", "switch");
-      mark.setAttribute("aria-checked", String(Boolean(row.curve)));
       mark.innerHTML = '<svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1 2 C5 2 6 8 13 8"/></svg>';
-      mark.addEventListener("click", () => setFollowsCurve(state, [row.id], !row.curve));
       rowElement.append(mark);
+      if (ownCurve) {
+        mark.title = `This LoRA follows its own curve, "${sourceTitle(ownCurve)}". Click to show it. Right-click the row to unlink.`;
+        mark.setAttribute("aria-label", mark.title);
+        mark.addEventListener("click", () => showSource(ownCurve));
+      } else {
+        mark.title = row.curve
+          ? "This LoRA follows the strength curve. Click to keep it steady."
+          : "This LoRA keeps one strength. Click to make it follow the strength curve.";
+        mark.setAttribute("role", "switch");
+        mark.setAttribute("aria-checked", String(Boolean(row.curve)));
+        mark.addEventListener("click", () => setFollowsCurve(state, [row.id], !row.curve));
+      }
     }
     rowElement.append(strengthBox(state, index, "strength"));
     if (!linked(state) && !clipUnplugged(state)) rowElement.append(strengthBox(state, index, "strength_clip"));

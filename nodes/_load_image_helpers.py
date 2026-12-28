@@ -56,6 +56,18 @@ RATIOS = (
     "width : height",
 )
 
+# A flip runs before the size, so a crop keeps a side of the flipped picture.
+# Each is the axes of a BHW batch it turns around.
+FLIPS = {"off": (), "horizontal": (2,), "vertical": (1,), "both": (1, 2)}
+
+
+def flip_picture(image: torch.Tensor, mask: torch.Tensor, flip: str) -> tuple[torch.Tensor, torch.Tensor]:
+    """Mirror a BHWC picture and its BHW mask together. ``off`` hands both back untouched."""
+    if flip not in FLIPS:
+        raise ValueError(f"flip must be one of {tuple(FLIPS)}, got '{flip}'.")
+    axes = FLIPS[flip]
+    return (torch.flip(image, axes), torch.flip(mask, axes)) if axes else (image, mask)
+
 
 def _round_half_up(value: float) -> int:
     return int(math.floor(value + 0.5))
@@ -244,4 +256,4 @@ def apply_load_size(
     return image, mask
 
 
-__all__ = ["CROP_SIDES", "RATIOS", "SIZE_MODES", "apply_load_size", "frames_to_image_and_mask", "plan_load_size"]
+__all__ = ["CROP_SIDES", "FLIPS", "RATIOS", "SIZE_MODES", "apply_load_size", "flip_picture", "frames_to_image_and_mask", "plan_load_size"]

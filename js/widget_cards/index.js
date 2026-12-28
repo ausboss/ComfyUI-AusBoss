@@ -632,11 +632,14 @@ const CARDS = {
   // as they do on the stock loader.
   AUSBOSS_NODES_LoadImage: {
     minWidth: 320, first: true, hide: ["upload"],
+    // Older saves hand flip the upload button's empty value.
+    resetUnknown: { flip: "off" },
     rows: [
       { widget: "image", label: "Source", kind: "select", preview: { kind: "image", url: viewUrl },
         button: { text: PANEL_LABELS.load, title: "Upload a picture into ComfyUI's input folder", onClick: (node) => node.widgets?.find((w) => w.name === "upload")?.callback?.() } },
       { panel: loadImageStrip, height: 26 },
       { panel: loadImagePreview, height: 72 },
+      { widget: "flip", label: "Flip", kind: "select" },
       { widget: "size", label: "Size", kind: "select" },
       { widget: "megapixels", label: "Megapixels", suffix: "MP", when: isMode("size", "megapixels") },
       { widget: "longest_side", label: "Longest side", suffix: "px", when: isMode("size", "longest side") },

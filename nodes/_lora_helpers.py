@@ -82,10 +82,37 @@ def parse_lora_stack(raw: str | None) -> list[dict[str, Any]]:
 # strength_<row id>, made by the frontend when a value is dropped on the row.
 ROW_STRENGTH_PREFIX = "strength_"
 _ROW_INPUT = re.compile(r"^strength_[A-Za-z0-9_-]{1,64}$")
+# A Strength Curve dropped on a row arrives the same way, as curve_<row id>.
+ROW_CURVE_PREFIX = "curve_"
+_ROW_CURVE_INPUT = re.compile(r"^curve_[A-Za-z0-9_-]{1,64}$")
 
 
 def is_row_strength_input(name: Any) -> bool:
     return isinstance(name, str) and bool(_ROW_INPUT.match(name))
+
+
+def is_row_curve_input(name: Any) -> bool:
+    return isinstance(name, str) and bool(_ROW_CURVE_INPUT.match(name))
+
+
+def apply_linked_curves(rows: list[dict[str, Any]], linked: dict[str, Any]) -> list[dict[str, Any]]:
+    """Rows with each linked curve as the row's own (``own_curve``).
+
+    A row's own curve takes the place of the loader's shared one for that row,
+    marked or not. The row's strength still multiplies it.
+    """
+    from ._curve_helpers import as_schedule
+
+    curves = {
+        name[len(ROW_CURVE_PREFIX):]: as_schedule(value)
+        for name, value in linked.items()
+        if is_row_curve_input(name)
+    }
+    return [
+        {**row, "own_curve": curves[row["id"]]}
+        if row.get("id") and curves.get(row["id"]) is not None else row
+        for row in rows
+    ]
 
 
 def apply_linked_strengths(rows: list[dict[str, Any]], linked: dict[str, Any]) -> list[dict[str, Any]]:
@@ -569,28 +596,26 @@ def apply_lora_stack(
 
     With a ``curve`` (a schedule from _curve_helpers), a row marked to follow
     it is loaded in core's bypass mode and its strength moves with the curve
-    step by step (``LoraCurve``). The row's CLIP half is applied as usual.
+    step by step (``LoraCurve``). The row's CLIP half is applied as usual. A
+    row with a curve of its own (``own_curve``) follows that one instead.
     """
     import comfy.sd
 
-    follower = None
-    effective = rows
-    if curve is not None and any(row.get("curve") and row["enabled"] for row in rows):
-        from ._curve_helpers import keyframe_plan
+    shared = LoraCurve(curve) if curve is not None else None
+    followers: list[LoraCurve] = []
 
-        plan = keyframe_plan(curve)
-        if len(plan) == 1:
-            # A flat curve is a plain strength: nothing to schedule.
-            # Scaled copies; ``missing`` still gets the caller's own rows, which
-            # the node matches by identity to keep a skipped row's words out.
-            effective = [{**row, "strength": clamp_strength(row["strength"] * plan[0][1])}
-                         if row.get("curve") else row for row in rows]
-        else:
-            follower = LoraCurve(curve)
-
-    for given, row in zip(rows, effective):
+    for given in rows:
+        row = given
         if not row["enabled"]:
             continue
+        own = row.get("own_curve")
+        follower = LoraCurve(own) if own is not None else shared if row.get("curve") else None
+        if follower is not None and len(follower.plan) == 1:
+            # A flat curve is a plain strength: nothing to schedule.
+            # A scaled copy; ``missing`` still gets the caller's own row, which
+            # the node matches by identity to keep a skipped row's words out.
+            row = {**row, "strength": clamp_strength(row["strength"] * follower.plan[0][1])}
+            follower = None
         strength_clip = row["strength_clip"] if clip is not None else 0.0
         if row["strength"] == 0 and strength_clip == 0:
             continue
@@ -622,10 +647,12 @@ def apply_lora_stack(
             raise ValueError(
                 unreadable_lora_message(row["name"], unreadable_lora_reason(path), detail)
             ) from exc
-        if follower is not None and row.get("curve"):
+        if follower is not None:
             parts, known = 0, True
             if row["strength"] != 0:
                 model, parts = _curve_row(model, lora_sd, row["strength"], follower)
+                if follower not in followers:
+                    followers.append(follower)
             if strength_clip != 0:
                 before = patch_total(None, clip)
                 clip = _patch_clip_only(clip, lora_sd, strength_clip)
@@ -646,11 +673,13 @@ def apply_lora_stack(
         # and future, and never fires on a LoRA that actually did something.
         if before is not None and after is not None and after == before:
             _warn_no_effect(row["name"], base_model_family(read_safetensors_metadata(path)))
-    if follower is not None and follower.rows:
+    followers = [follower for follower in followers if follower.rows]
+    if followers:
         from comfy.patcher_extension import WrappersMP
 
         model = model.clone()
-        model.add_wrapper_with_key(WrappersMP.APPLY_MODEL, CURVE_WRAPPER_KEY, follower)
+        for follower in followers:
+            model.add_wrapper_with_key(WrappersMP.APPLY_MODEL, CURVE_WRAPPER_KEY, follower)
     return model, clip
 
 

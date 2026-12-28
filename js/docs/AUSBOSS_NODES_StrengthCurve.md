@@ -4,7 +4,8 @@ Draw how strong something should be over a run, from the first step to the
 last, and wire the curve into a node that follows it step by step.
 
 - **LoRA Loader 🆎**: wire the curve into its `curve` input and click the
-  curve mark on each row that should follow it. Fade a style LoRA out so
+  curve mark on each row that should follow it. To give one LoRA its own
+  curve, drop the wire on that row instead. Fade a style LoRA out so
   the fine detail at the end comes out clean, or bring a detail LoRA in
   late.
 - **Krea 2 Encode 🆎**: wire the curve into `reference_curve`. The picture

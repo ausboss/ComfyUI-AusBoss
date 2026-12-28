@@ -149,7 +149,7 @@ showing the number coming in. The bar behind the name follows it.
   to it, so a row at 1.0 / 0.5 fed 0.6 runs at 0.6 / 0.3.
 - Gear menu → **Linked strength wires** shows the wire (the default), shows
   it only while the pointer is on the loader or the number's node, or hides
-  it.
+  it. A row's own curve wire follows the same setting.
 
 ### Technical details
 
@@ -171,6 +171,13 @@ at the end comes out clean.
    it is; its mark turns gray. **Follow the strength curve** in the same
    menu turns it back on.
 
+**A different curve for one row:** drag a Strength Curve's wire onto that row
+and let go. The row lights up teal while you aim, and its curve mark turns
+dashed. That row now follows its own curve and ignores the one in the
+loader's `curve` input. Do this for as many rows as you like, with or without
+a curve in the loader. Click the dashed mark to jump to its curve, or
+right-click the row and pick **Unlink its own curve**.
+
 A row that follows the curve runs at its own strength times the curve: a row
 at 0.8 with a fade out goes from 0.8 down to 0. It works with every model
 file: full size, fp8, fp8 scaled and int8.
@@ -185,6 +192,8 @@ strength times the curve at that step. "Where in the run" is read by the
 step's noise level, the way ComfyUI reads hook keyframes, so it lines up
 with Krea 2 Encode's `reference_curve`. In the `loras` text a following row
 has `"curve": true`; in an API prompt, link `curve` and set that on the rows.
+A row's own curve is an input named `curve_<row id>`, which exists only while
+a curve is linked to that row.
 
 A moving curve costs a little speed and no memory: on Krea 2 each step ran
 3 to 8% slower, the same on every model file we tried. A flat curve

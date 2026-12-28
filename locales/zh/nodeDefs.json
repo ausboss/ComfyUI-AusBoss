@@ -911,6 +911,9 @@
       },
       "ratio": {
         "name": "比例"
+      },
+      "flip": {
+        "name": "翻转"
       }
     },
     "outputs": {

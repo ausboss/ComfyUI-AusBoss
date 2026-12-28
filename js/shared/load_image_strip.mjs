@@ -11,7 +11,7 @@
 import { api } from "../../../scripts/api.js";
 import { app } from "../../../scripts/app.js";
 import { notifyAusbossChange } from "./index.mjs";
-import { CROP_MODES, changeText, cropSideAt, keptPart, placeText, planLoadSize, shapeText, sizeText, stepFile, thumbSizes } from "./load_size.mjs";
+import { CROP_MODES, changeText, cropSideAt, flipAxes, keptPart, placeText, planLoadSize, shapeText, sizeText, stepFile, thumbSizes } from "./load_size.mjs";
 import { mediaViewQuery } from "./media_list.mjs";
 import { FONT_UI, RADIUS_CONTROL, THEME as T } from "./theme.mjs";
 import { commitWidgetValue, comboValues } from "./widget_card_math.mjs";
@@ -36,8 +36,8 @@ function ensureCss() {
 .ausboss-load-size b{color:${T.brandInk};font-weight:700}
 .ausboss-load-size i{color:${T.faint};font-style:normal;margin:0 5px}
 .ausboss-load-view{display:flex;align-items:center;justify-content:center;gap:10px;height:100%;min-width:0;font:500 10px/1.25 ${FONT_UI};color:${T.faint}}
-.ausboss-load-thumb{position:relative;flex:none;overflow:hidden;border-radius:2px;background-color:${T.fill};background-repeat:no-repeat}
-.ausboss-load-thumb.in{background-size:100% 100%}
+.ausboss-load-thumb{position:relative;flex:none;overflow:hidden;border-radius:2px;background-color:${T.fill}}
+.ausboss-load-pic{position:absolute;inset:0;background-repeat:no-repeat;background-size:100% 100%;pointer-events:none}
 .ausboss-load-thumb.in.pick{cursor:pointer}
 .ausboss-load-thumb.out{outline:1px solid ${T.brand};outline-offset:0}
 .ausboss-load-kept{position:absolute;box-sizing:border-box;border:1px solid ${T.brand};box-shadow:0 0 0 400px rgba(8,10,11,.68);pointer-events:none}
@@ -76,11 +76,17 @@ export function loadImagePreview(node) {
   input.className = "ausboss-load-thumb in";
   const kept = document.createElement("div");
   kept.className = "ausboss-load-kept";
-  input.append(kept);
+  // The picture is its own layer, so a flip turns it and not the lit part.
+  const inputPicture = document.createElement("div");
+  inputPicture.className = "ausboss-load-pic";
+  input.append(inputPicture, kept);
   const note = document.createElement("div");
   note.className = "ausboss-load-note";
   const output = document.createElement("div");
   output.className = "ausboss-load-thumb out";
+  const outputPicture = document.createElement("div");
+  outputPicture.className = "ausboss-load-pic";
+  output.append(outputPicture);
   root.append(input, note, output);
   let last = {};
 
@@ -113,17 +119,27 @@ export function loadImagePreview(node) {
     const picture = `url(${JSON.stringify(viewUrl(file))})`;
     const sizes = thumbSizes(source.width, source.height, plan, THUMB_WIDTH, THUMB_HEIGHT);
     const part = keptPart(plan);
-    Object.assign(input.style, { width: `${sizes.input[0]}px`, height: `${sizes.input[1]}px`, backgroundImage: picture });
+    const { across, down } = flipAxes(values.flip);
+    const transform = across || down ? `scale(${across ? -1 : 1}, ${down ? -1 : 1})` : "";
+    // Where the cut starts, 0 to 100. The layer is turned around as a whole,
+    // so on a flipped edge the place is counted from the other end.
+    const spot = (start, spare, flipped) => {
+      const place = spare > 0 ? (start / spare) * 100 : 0;
+      return flipped ? 100 - place : place;
+    };
+    Object.assign(input.style, { width: `${sizes.input[0]}px`, height: `${sizes.input[1]}px` });
+    Object.assign(inputPicture.style, { backgroundImage: picture, transform });
     Object.assign(kept.style, {
       left: `${part.x * 100}%`, top: `${part.y * 100}%`,
       width: `${part.width * 100}%`, height: `${part.height * 100}%`,
     });
     const spareWide = plan.resizeWidth - plan.width;
     const spareHigh = plan.resizeHeight - plan.height;
-    Object.assign(output.style, {
-      width: `${sizes.output[0]}px`, height: `${sizes.output[1]}px`, backgroundImage: picture,
+    Object.assign(output.style, { width: `${sizes.output[0]}px`, height: `${sizes.output[1]}px` });
+    Object.assign(outputPicture.style, {
+      backgroundImage: picture, transform,
       backgroundSize: `${(plan.resizeWidth / plan.width) * 100}% ${(plan.resizeHeight / plan.height) * 100}%`,
-      backgroundPosition: `${spareWide > 0 ? (plan.cropX / spareWide) * 100 : 0}% ${spareHigh > 0 ? (plan.cropY / spareHigh) * 100 : 0}%`,
+      backgroundPosition: `${spot(plan.cropX, spareWide, across)}% ${spot(plan.cropY, spareHigh, down)}%`,
     });
     const picks = CROP_MODES.includes(values.size) && !sideLinked();
     input.classList.toggle("pick", picks);
@@ -134,9 +150,10 @@ export function loadImagePreview(node) {
     const from = shapeText(source.width, source.height);
     const to = shapeText(plan.width, plan.height);
     const change = changeText(source.width, source.height, plan);
+    const said = [...(change ? change.split(" · ") : []), ...(across || down ? ["flipped"] : [])];
     note.replaceChildren(
       line("b", from === to ? from : `${from} → ${to}`),
-      ...(change ? change.split(" · ").map((text) => line("span", text)) : [line("span", "no change")]),
+      ...(said.length ? said : ["no change"]).map((text) => line("span", text)),
     );
   };
   return { element: root, sync };

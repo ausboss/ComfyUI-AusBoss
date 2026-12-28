@@ -17,6 +17,13 @@ picture as it comes out. On the first one the part that is kept is lit and
 the part that is cut off is dark. Between them the node says the shape
 (`3:4 → 1:1`) and what happens (`77% size`, `cuts 449 px of height`).
 
+## Flip
+
+**Flip** (`flip`) mirrors the picture. **horizontal** swaps left and right,
+**vertical** turns it upside down, and **both** does both. The two small
+pictures show it. The picture flips before it is cropped, so Keep `left`
+keeps the left side of the flipped picture. The mask flips with it.
+
 ## Size
 
 **Size** (`size`) picks how the picture is resized. Each choice shows only
@@ -62,7 +69,8 @@ boxes, for a shape that is not in the list (1600 and 900 give 16:9).
 
 The picture under the settings is ComfyUI's own preview, the same one the
 stock Load Image shows. Drop a file on the node or paste one to upload it,
-and right-click the node for the mask editor and for copy and paste.
+and right-click the node for the mask editor and for copy and paste. It shows
+the file as it is, before any flip, crop or resize.
 
 ## Outputs
 

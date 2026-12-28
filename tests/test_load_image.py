@@ -171,6 +171,8 @@ class NodeTests(unittest.TestCase):
             list(spec["required"]),
             ["image", "size", "megapixels", "longest_side", "scale", "width", "height", "multiple", "method", "enlarge", "crop_from", "ratio"],
         )
+        self.assertEqual(list(spec["optional"]), ["flip"])
+        self.assertEqual(spec["optional"]["flip"][1]["default"], "off")
         self.assertEqual(spec["required"]["size"][0], list(SIZE_MODES))
         self.assertEqual(spec["required"]["size"][1]["default"], "off")
         self.assertEqual(len(AusBossLoadImage.RETURN_TYPES), len(AusBossLoadImage.RETURN_NAMES))
@@ -230,6 +232,24 @@ class NodeTests(unittest.TestCase):
         shaped, _, width, height, *_ = self.run_node(name, size="crop to ratio", ratio="1:1", multiple=1, crop_from="top")
         self.assertEqual((width, height), (100, 100))
         self.assertTrue(torch.equal(shaped, whole[:, :, 50:150, :]))
+
+    def test_a_flip_turns_the_picture_and_its_mask_around(self):
+        name = self.write(mode="RGBA")
+        whole, cut_out, *_ = self.run_node(name)
+        for flip, axes in (("horizontal", (2,)), ("vertical", (1,)), ("both", (1, 2))):
+            image, mask, width, height, *_ = self.run_node(name, flip=flip)
+            self.assertTrue(torch.equal(image, torch.flip(whole, axes)), flip)
+            self.assertTrue(torch.equal(mask, torch.flip(cut_out, axes)), flip)
+            self.assertFalse(torch.equal(image, whole), flip)
+            self.assertEqual((width, height), (96, 64))
+        with self.assertRaisesRegex(ValueError, "flip must be one of"):
+            self.run_node(name, flip="sideways")
+
+    def test_a_crop_keeps_a_side_of_the_flipped_picture(self):
+        name = self.write("wide.png", width=200, height=100)
+        whole, *_ = self.run_node(name)
+        left, *_ = self.run_node(name, size="crop", width=60, height=100, multiple=1, crop_from="left", flip="horizontal")
+        self.assertTrue(torch.equal(left, torch.flip(whole, (2,))[:, :, 0:60, :]))
 
     def test_enlarge_off_leaves_a_small_file_alone(self):
         name = self.write()
