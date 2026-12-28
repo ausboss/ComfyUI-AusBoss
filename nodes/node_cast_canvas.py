@@ -14,8 +14,10 @@ import logging
 from ._execution_helpers import ignore_extra_inputs
 
 CAPTION_INPUTS = 3
-YOLO, SAM = "YOLO", "SAM 3.1"
-SEGMENTERS = [YOLO, SAM]
+# Only SAM 3.1 finds people. YOLO stays in the list so older workflows and API
+# prompts that hold it still run; the node's face does not show this input.
+SAM = "SAM 3.1"
+SEGMENTERS = [SAM, "YOLO"]
 
 # torch, ComfyUI and the working parts load when a node first runs, so the
 # pack can be read (node list, inputs, help) without them.
@@ -58,9 +60,8 @@ _DRAFT_TIP = (
     "Costs scan step extra steps, and the picture differs from one without a draft."
 )
 _SEGMENTER_TIP = (
-    "What finds the people. YOLO is quick and uses no video memory (needs the ultralytics package "
-    "and a person model in models/ultralytics/segm). SAM 3.1 keeps people who touch apart better "
-    "(needs sam3.1_multiplex_fp16.safetensors in models/checkpoints and 1 to 1.5 GB of video memory)."
+    "What finds the people: SAM 3.1. Needs sam3.1_multiplex_fp16.safetensors in models/checkpoints "
+    "and 1 to 1.5 GB of video memory."
 )
 _PLAN_TIP = (
     "For this many steps at the start the whole picture reads every caption, so Krea 2 knows how many "
@@ -110,7 +111,7 @@ def _tail_inputs():
         "follow_bodies": ("BOOLEAN", {"default": True, "label_on": "bodies", "label_off": "boxes", "tooltip": _FOLLOW_TIP}),
         "scan_step": ("INT", {"default": 2, "min": 1, "max": 50, "tooltip": _SCAN_TIP}),
         "draft": ("BOOLEAN", {"default": False, "label_on": "first", "label_off": "off", "tooltip": _DRAFT_TIP}),
-        "segmenter": (SEGMENTERS, {"default": YOLO, "tooltip": _SEGMENTER_TIP}),
+        "segmenter": (SEGMENTERS, {"default": SAM, "tooltip": _SEGMENTER_TIP}),
     }
 
 
@@ -197,7 +198,7 @@ def _outline_sender(node_id):
 
 
 def _prepare(family, title, model, width, height, canvas, captions, separation, softness, follow_bodies,
-             scan_step, draft, segmenter, node_id, placement=0.0, plan_steps=0):
+             scan_step, draft, node_id, placement=0.0, plan_steps=0):
     if not isinstance(model.model, getattr(comfy.model_base, family.model_class)):
         raise ValueError("{} needs a {} model, but got {}.".format(title, family.title, type(model.model).__name__))
     width, height = width // layout.GRID * layout.GRID, height // layout.GRID * layout.GRID
@@ -211,21 +212,17 @@ def _prepare(family, title, model, width, height, canvas, captions, separation, 
     follow = follow_bodies and bool(people) and (
         len(people) > 1 or any(box.loras for box in cast.boxes) or cast.scene_outside
     )
-    finder = bodies.find_with_yolo
-    if follow and segmenter == SAM:
+    finder = None
+    if follow:
         path = bodies.sam_file()
         if path is None:
-            raise ValueError(
-                "{}: no SAM 3.1 checkpoint was found. Put sam3.1_multiplex_fp16.safetensors in "
-                "models/checkpoints, or set the segmenter to YOLO.".format(title)
+            logging.warning(
+                "[AusBoss] %s: following bodies needs sam3.1_multiplex_fp16.safetensors in "
+                "models/checkpoints. Using the boxes.", title
             )
-        finder = bodies.SamFinder(path)
-    elif follow and not bodies.yolo_ready():
-        logging.warning(
-            "[AusBoss] %s: following bodies needs the ultralytics package and a person model such as "
-            "person_yolov8m-seg.pt in models/ultralytics/segm. Using the boxes.", title
-        )
-        follow = False
+            follow = False
+        else:
+            finder = bodies.SamFinder(path)
 
     wanted = [(None, pick) for pick in cast.scene_loras]
     wanted += [(i, pick) for i, box in enumerate(cast.boxes) for pick in box.loras]
@@ -296,7 +293,7 @@ class AusBossCastCanvasMoss:
         _load()
         cast, width, height, patched, masks = _prepare(
             MossFamily, "Cast Canvas · MOSS-Image", model, width, height, canvas, captions, separation, softness,
-            follow_bodies, scan_step, draft, segmenter, unique_id)
+            follow_bodies, scan_step, draft, unique_id)
         prompt, spans, scene_span = layout.moss_prompt(cast, scene, width, height)
         positive = encode(clip, prompt, spans, scene_span)
         device = comfy.model_management.intermediate_device()
@@ -347,7 +344,7 @@ class AusBossCastCanvasKrea2:
         _load()
         cast, width, height, patched, masks = _prepare(
             Krea2Family, "Cast Canvas · Krea 2", model, width, height, canvas, captions, separation, softness,
-            follow_bodies, scan_step, draft, segmenter, unique_id, placement, plan_steps)
+            follow_bodies, scan_step, draft, unique_id, placement, plan_steps)
         if prompt_style == "bbox tags":
             prompt, spans, scene_span = layout.tag_prompt(cast, scene, width, height)
         else:

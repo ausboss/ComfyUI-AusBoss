@@ -155,7 +155,7 @@ class CastRun:
     """Everything one canvas needs during sampling."""
 
     def __init__(self, cast, width, height, uses, separation, softness, scan_step=0, on_look=None,
-                 family=MossFamily, placement=0.0, plan_steps=0, finder=bodies.find_with_yolo, draft=False):
+                 family=MossFamily, placement=0.0, plan_steps=0, finder=None, draft=False):
         self.cast, self.width, self.height = cast, width, height
         self.uses, self.separation, self.softness = uses, separation, softness
         self.scan_step, self.on_look = scan_step, on_look  # scan_step 0: boxes all the way

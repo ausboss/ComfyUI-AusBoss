@@ -128,6 +128,7 @@ class NoCodeFromFilesTests(unittest.TestCase):
             "np.load(path, allow_pickle=True)",
             "yaml.load(text)",
             "eval(text)",
+            "from ultralytics import YOLO",
         ):
             self.assertEqual(len(self.problems(source)), 1, source)
 
