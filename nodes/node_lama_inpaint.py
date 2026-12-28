@@ -15,6 +15,8 @@ class AusBossLaMaInpaint:
         "downloaded by the node."
     )
     SEARCH_ALIASES = ["lama", "inpaint", "watermark remover", "object removal", "ausboss"]
+    # Retired: hidden from the node search, still runs in saved workflows.
+    DEPRECATED = True
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -105,7 +107,7 @@ class AusBossLegacySimpleWatermarkRemover:
     CATEGORY = "🆎 AusBoss/Compatibility"
     DESCRIPTION = (
         "Compatibility alias for older workflows that stored the class type "
-        "'SimpleWatermarkRemover'. Use LaMa Inpaint 🆎 in new workflows."
+        "'SimpleWatermarkRemover'."
     )
     DEPRECATED = True
 

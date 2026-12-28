@@ -449,6 +449,6 @@ new areas by 1.5 to 6.9 dE; on a turned night scene it lifted the new area
 ## Wiring
 
 ```text
-Crop For Inpaint ── image/mask ──> LaMa Inpaint ── image ──> Stitch Inpaint ── image
+Crop For Inpaint ── image/mask ──> your inpaint ── image ──> Stitch Inpaint ── image
         └── stitcher ────────────────────────────────────────────┘
 ```

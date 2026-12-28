@@ -2,6 +2,12 @@
 
 All notable changes to ComfyUI-AusBoss are documented here.
 
+## Unreleased
+
+- **LaMa Inpaint 🆎 is retired.** The node search no longer lists it.
+  Workflows that already use it keep running. "Replace with AusBoss nodes" no
+  longer swaps other LaMa nodes for it.
+
 ## 2.37.2 - 2026-12-27
 
 - **Workflow Bookmark 🆎 goes back to exactly where you were.** Pressing a
