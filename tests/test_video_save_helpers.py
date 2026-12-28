@@ -120,14 +120,20 @@ class FakeCoreVideo:
         return self.components
 
 
+_OUTPUT = tempfile.TemporaryDirectory()
+
+
 class FakeFolderPaths:
+
     @staticmethod
     def get_output_directory():
-        return "/tmp"
+        return _OUTPUT.name
 
     @staticmethod
     def get_save_image_path(*_args):
-        return "/tmp", "video", 3, "AusBoss", "AusBoss/video"
+        # The saver holds the name with an empty file; every save here gets 3.
+        Path(_OUTPUT.name, "video_00003_.mp4").unlink(missing_ok=True)
+        return _OUTPUT.name, "video", 3, "AusBoss", "AusBoss/video"
 
 
 class SaveVideoHelperTests(unittest.TestCase):
@@ -306,7 +312,7 @@ class SaveVideoHelperTests(unittest.TestCase):
                 filename_prefix="AusBoss/video", crf=19,
             ))
         # The path the encoder wrote to, verbatim, as the node's one output.
-        self.assertEqual(result["result"], ("/tmp/video_00003_.mp4",))
+        self.assertEqual(result["result"], (str(Path(_OUTPUT.name) / "video_00003_.mp4"),))
         self.assertTrue(Path(result["result"][0]).is_absolute())
 
     def test_symlinked_prefix_is_refused_before_core_creates_folders(self):

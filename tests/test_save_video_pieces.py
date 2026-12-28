@@ -186,6 +186,43 @@ class SaveVideoPiecesNodeTests(unittest.TestCase):
             self.assertAlmostEqual(decoded_levels(whole["result"][0])[0], 0.9, delta=0.03)
             self.assertEqual(len(decoded_levels(pieces["result"][0])), 3)
 
+    def test_a_file_another_program_just_made_is_never_taken(self):
+        # Two ComfyUIs on one output folder: the name looked free, then the
+        # other one finished a clip there.
+        for video_format in ("mp4 h264", "gif"):
+            extension = video_format.split()[0]
+            with tempfile.TemporaryDirectory() as tmp, patch.object(node_save_video, "folder_paths", fake_folders(tmp)):
+                claim, theirs = node_save_video._claim_file, Path(tmp) / f"long_00001_.{extension}"
+
+                def late(*args):
+                    path = claim(*args)
+                    if not theirs.exists():
+                        theirs.write_bytes(b"theirs")
+                    return path
+
+                with patch.object(node_save_video, "_claim_file", late):
+                    try:
+                        made = self.save(node_save_video.AusBossSaveVideo(), [0.2], True, True, format=video_format)
+                    except ValueError:
+                        made = None  # A gif cannot be saved in pieces.
+                self.assertEqual(theirs.read_bytes(), b"theirs", video_format)
+                self.assertEqual(len(list(Path(tmp).iterdir())), 2 if made else 1, video_format)
+                self.assertEqual(node_save_video._SAVING, set())
+                theirs.unlink()
+                with patch.object(node_save_video, "_claim_file", late):
+                    whole = run_node(node_save_video.AusBossSaveVideo().save(
+                        frames=flat_batch([0.9]), fps=12.0, filename_prefix="long", crf=12, save_metadata=False,
+                        format=video_format))
+                self.assertEqual(theirs.read_bytes(), b"theirs", video_format)
+                self.assertTrue(Path(whole["result"][0]).is_file())
+
+    def test_closing_comfyui_leaves_no_empty_file(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(node_save_video, "folder_paths", fake_folders(tmp)):
+            self.save(node_save_video.AusBossSaveVideo(), [0.2], True, False)
+            node_save_video._drop_all()
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+            self.assertEqual(node_save_video._PIECE_WRITERS, {})
+
     def loop_pass(self, node_id, shown_as, values, first, last, item=0):
         """One pass of a loop: a copy with its own id that stands for a node on the graph."""
         context = SimpleNamespace(prompt_id="run", node_id=node_id, list_index=item)

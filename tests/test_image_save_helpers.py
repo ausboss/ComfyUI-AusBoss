@@ -478,6 +478,39 @@ class WebpEncodeTests(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before)
             self.assertEqual([entry.name for entry in Path(tmp).iterdir()], ["open.png"])
 
+    def test_a_picture_that_cannot_be_put_back_is_kept_beside_it(self):
+        from nodes import _image_save_helpers as helpers
+        real = helpers.shutil.copyfile
+        with tempfile.TemporaryDirectory() as tmp, patch.object(helpers.os, "replace", side_effect=PermissionError):
+            path = Path(tmp) / "open.png"
+            path.write_bytes(b"the old picture")
+
+            def full(source, target):
+                if Path(target) == path:
+                    path.write_bytes(b"half")
+                    raise OSError("disk full")
+                return real(source, target)
+
+            with patch.object(helpers.shutil, "copyfile", full), self.assertRaisesRegex(OSError, "is kept as") as caught:
+                helpers.encode_image(path, torch.ones((8, 8, 3)), "png", None)
+            (kept,) = [entry for entry in Path(tmp).iterdir() if entry != path]
+            self.assertEqual(kept.read_bytes(), b"the old picture")
+            self.assertIn(kept.name, str(caught.exception))
+
+    @unittest.skipIf(os.name == "nt", "links need extra rights on Windows")
+    def test_a_linked_file_stays_linked(self):
+        from nodes._image_save_helpers import encode_image
+        for link in (os.symlink, os.link):
+            with tempfile.TemporaryDirectory() as tmp:
+                target, path = Path(tmp) / "target.png", Path(tmp) / "shot.png"
+                encode_image(target, torch.zeros((8, 8, 3)), "png", None)
+                link(target, path)
+                encode_image(path, torch.ones((8, 8, 3)), "png", None)
+                self.assertTrue(path.samefile(target), link.__name__)
+                with Image.open(target) as image:
+                    self.assertEqual(image.getpixel((0, 0)), (255, 255, 255))
+                self.assertEqual(len(list(Path(tmp).iterdir())), 2)
+
     def test_a_picture_too_wide_for_webp_leaves_the_file_that_was_there(self):
         # WebP stops at 16383 pixels. The old file was already emptied then.
         from nodes._image_save_helpers import encode_image

@@ -132,6 +132,11 @@ class MatroskaFrameBoundsTests(unittest.TestCase):
                     got, _rate = decode_video_range(path, first / 24, last / 24, 0, 0)
                     seen = [round(float(frame.mean()) * 11) for frame in got]
                     self.assertEqual(seen, list(range(first, last)), (name, first, last))
+            # A plain moment close to a frame's time is not that frame's name.
+            path = Path(tmp) / "slow.mp4"
+            encode_video(path, frames, 2.501, None, 0, None, "mp4 h264")
+            got, _rate = decode_video_range(path, 0.0, 0.4, 0, 0)
+            self.assertEqual(got.shape[0], 2)
 
 
 class VideoClipNodeTests(unittest.TestCase):
@@ -362,7 +367,7 @@ class VideoClipNodeTests(unittest.TestCase):
             self.assertEqual(first[11], count, trim)
             self.assertEqual(self.run_node(clip_settings=first[10])[3], count, trim)
         snapped = self.run_node(frame_load_cap=10, frame_snap="8n+1")
-        self.assertEqual((snapped[3], snapped[11]), (9, FRAMES))
+        self.assertEqual((snapped[3], snapped[11]), (9, self.run_node(frame_snap="8n+1")[11]))
         # Part of a frame counts as one, and an end past the video is its end.
         for trim in (dict(max_seconds=1.1), dict(max_seconds=9.0, end_frame=FRAMES * 2)):
             alone, capped = self.run_node(**trim), self.run_node(frame_load_cap=1, **trim)
@@ -371,6 +376,17 @@ class VideoClipNodeTests(unittest.TestCase):
         # A cap that cuts nothing changes nothing.
         for trim in (dict(frame_snap="8n+1"), dict(max_seconds=1.1)):
             self.assertEqual(self.run_node(frame_load_cap=100, **trim)[11], self.run_node(**trim)[11], trim)
+        # Not even one that is exactly as long as the clip.
+        for trim in (dict(frame_snap="8n+1"), dict(start_seconds=0.01, max_seconds=0.1),
+                     dict(force_rate=30, every_nth=2, max_seconds=1.1),
+                     dict(start_frame=FRAMES - 1, max_seconds=1.0, force_rate=FPS * 2 / 3)):
+            alone = self.run_node(**trim)
+            loaded = FRAMES if "frame_snap" in trim else alone[3]
+            for cap in (loaded, loaded + 1) + ((1,) if "max_seconds" in trim else ()):
+                capped = self.run_node(frame_load_cap=cap, **trim)
+                self.assertEqual(capped[3], min(cap, alone[3]), (trim, cap))
+                self.assertEqual(capped[11], alone[11], (trim, cap))
+                self.assertEqual(capped[12]["waveform"].shape, alone[12]["waveform"].shape, (trim, cap)) if alone[12] else None
 
     def test_fixed_frames_wins_over_the_length_limits(self):
         self.assertEqual(self.run_node(fixed_frames=6, min_seconds=1.0)[3], 6)

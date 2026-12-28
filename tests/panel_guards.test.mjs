@@ -635,6 +635,15 @@ test("the note's text never sets the Callout's height", () => {
   assert.match(card, /height:\s*100%/, "the card no longer takes the panel's height");
 });
 
+test("the lora panel climbs into the slot band in the classic renderer only", () => {
+  // Nodes 2.0 cannot lift it there: with the climb's shorter floor and taller
+  // element, the list hung out of the bottom of the node.
+  const source = readFileSync(join(JS_ROOT, "lora_loader", "index.js"), "utf-8");
+  assert.match(source, /const climb = \(\) => \(globalThis\.LiteGraph\?\.vueNodesMode === true \? 0 : reclaim\);/);
+  assert.equal(source.match(/panelHeight\(state\) \+ WIDGET_FRAME - climb\(\)/g)?.length, 2);
+  assert.match(source, /\[data-node-id\] \.ausboss-lora-panel\.climbs \{ height: auto; \}/);
+});
+
 test("the lora panel carries all three guards by name", () => {
   const source = readFileSync(join(JS_ROOT, "lora_loader", "index.js"), "utf-8");
   // Regexes cannot use [^}] here: the CSS lives in a template literal whose

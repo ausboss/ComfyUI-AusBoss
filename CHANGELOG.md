@@ -30,6 +30,8 @@ All notable changes to ComfyUI-AusBoss are documented here.
   Pad → Clip also shortened what Video Pieces and linked loaders got.
 - **Start and end frames are right for MKV and WebM videos.** They came out
   one frame late, and picking a single frame could find nothing.
+- **LoRA Loader's list stays inside its node in Nodes 2.0.** On the newest
+  ComfyUI the bottom of the list hung out under the node.
 - **A pasted Workflow Switches card never touches a node it did not come
   with.** If a node it switched had been deleted, the paste could switch
   another node that had the same number.

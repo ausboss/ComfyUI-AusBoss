@@ -85,16 +85,23 @@ def window_frame_count(path, window) -> int:
     return max(0, -(-frames // window["every_nth"]))
 
 
-def limited_window(metadata, limits, force_rate):
+def uncapped_window(metadata, limits, force_rate, nth=1, frame_snap="free"):
     """The shared window after Min and Max seconds, ``limits`` as limit_clip_length
-    gives them, when a wired cap kept this node from loading all of it: it ends
-    on a whole frame and inside the video, as the frames a loader reads do."""
-    start, end, _ = limits
-    duration = float(metadata["duration"])
-    rate = float(force_rate or 0) or float(metadata["fps"])
+    gives them, and the frame snap, when a wired cap kept this node from loading all of it: as many
+    frames as a load without that cap reads, ending where that load ends."""
+    start, end, cap = limits
+    duration, fps = float(metadata["duration"]), float(metadata["fps"])
+    rate = float(force_rate or 0) or fps
     end = min(end or duration, duration)
-    frames = math.ceil((end - start) * rate - 1e-6)
-    return {"start_seconds": start, "end_seconds": min(start + frames / rate, duration)}
+    if float(force_rate or 0) > 0:
+        frames = math.ceil((end - start) * rate - 1e-6)
+    else:
+        frames = math.ceil(end * fps - 1e-4) - math.ceil(start * fps - 1e-4)
+    frames = -(-max(0, frames) // nth)
+    if cap > 0:
+        frames = min(frames, cap)
+    frames = snap_frame_count(frames, frame_snap)
+    return {"start_seconds": start, "end_seconds": start + frames * nth / rate}
 
 
 def transform_and_resize(frames, spec, resize=None):
@@ -427,6 +434,8 @@ class AusBossVideoCropRotatePadClip:
         start_seconds, end_seconds, cap = clip_load_window(
             path, start_seconds, end_seconds, max_frames, start_frame, end_frame, frame_load_cap, last_seconds
         )
+        # The same load without the wired cap, which says whether the cap cuts anything.
+        free = clip_load_window(path, window["start_seconds"], window["end_seconds"], max_frames, None, None, None, 0.0)
         fixed_frames = int(fixed_frames)
         limited = not fixed_frames and (float(min_seconds or 0) > 0 or float(max_seconds or 0) > 0)
         if not 0 <= fixed_frames <= 100000:
@@ -440,8 +449,13 @@ class AusBossVideoCropRotatePadClip:
             metadata = video_metadata(path)
             rate = float(force_rate or 0) or float(metadata.get("fps") or 0)
             limits = (metadata.get("duration") or 0, nth / rate if rate > 0 else 0.0, min_seconds, max_seconds)
-            uncapped = limit_clip_length(window["start_seconds"], window["end_seconds"], 0, *limits)
+            free = limit_clip_length(*free, *limits)
             start_seconds, end_seconds, cap = limit_clip_length(start_seconds, end_seconds, cap, *limits)
+        own_cap = 0 if fixed_frames or clip_settings else int(frame_load_cap or 0)
+        capped = 0 < own_cap == cap and not 0 < free[2] <= own_cap and abs(free[0] - start_seconds) < 1e-9
+        if capped:
+            # One frame more than the cap tells a cap that cuts from one that just fits.
+            start_seconds, end_seconds, cap = free[0], free[1], own_cap + 1
         # The decode blocks for as long as the trim is; off the loop so the
         # executor keeps answering, with the context ComfyUI's progress and
         # interrupt hooks need carried along. Its errors name this node and
@@ -454,6 +468,9 @@ class AusBossVideoCropRotatePadClip:
                 "frames with max_frames or fixed_frames."
             ),
         )
+        capped = capped and int(frames.shape[0]) > own_cap
+        if capped:
+            frames = frames[:own_cap]
         decoded = int(frames.shape[0])
         if fixed_frames and int(frames.shape[0]) != fixed_frames:
             raise ValueError("The source did not decode enough frames for Fixed frames. Reduce the requested length.")
@@ -462,10 +479,9 @@ class AusBossVideoCropRotatePadClip:
             frames = frames[:keep]
         # Fixed frames, the min/max limits and frame snapping move the trim after the window above was read, so the
         # next loader gets the window this node really loaded (a wired frame_load_cap stays this node's own).
-        own_cap = 0 if fixed_frames else int(frame_load_cap or 0)
-        if not clip_settings and 0 < own_cap <= decoded:
-            if limited:
-                window.update(limited_window(video_metadata(path), uncapped, force_rate))
+        if capped:
+            if limited or str(frame_snap) != "free":
+                window.update(uncapped_window(video_metadata(path), free, force_rate, nth, frame_snap))
         elif not clip_settings and (fixed_frames or keep < decoded or limited):
             window["start_seconds"] = float(start_seconds)
             window["end_seconds"] = float(start_seconds) + int(frames.shape[0]) * nth / float(source_fps)

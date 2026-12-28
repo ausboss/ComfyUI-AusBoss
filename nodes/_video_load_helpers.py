@@ -247,7 +247,7 @@ def _bound_slack(seconds, stream, fps) -> float:
     millisecond (0.083). Any other bound is a plain moment and gets no room,
     or a frame on its wrong side would slip over.
     """
-    if not math.isfinite(seconds) or abs(seconds * fps - round(seconds * fps)) > 1e-3:
+    if not math.isfinite(seconds) or abs(seconds * fps - round(seconds * fps)) > 1e-6:
         return _TIME_EPSILON
     return max(_TIME_EPSILON, min(0.6 * float(stream.time_base or 0), 0.49 / fps))
 

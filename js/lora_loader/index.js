@@ -113,7 +113,7 @@ const BLANK_HEIGHT = 44;
 const PANEL_PADDING = 10;
 // How many of the slot band's pixels the panel climbs back up into. Three output slots reserve 66px of node height before the first
 // widget, and the band's whole middle is empty - so the control bar rides
-// there (like Pixaroma's controls do) and the row stack starts at the
+// there and the row stack starts at the
 // band's bottom edge. 52 puts the 36px bar at y 24..60, clear of the title
 // and flush with the band.
 const BAND_RECLAIM = 52;
@@ -259,6 +259,8 @@ function installStyles() {
      inline on its own wrapper each frame; pointer-events does not inherit,
      so the interactive children stay clickable regardless. */
   .dom-widget:has(> .ausboss-lora-panel) { pointer-events: none !important; }
+  .ausboss-lora-panel.climbs { height: calc(100% + ${BAND_RECLAIM}px); }
+  [data-node-id] .ausboss-lora-panel.climbs { height: auto; }
   .ausboss-lora-body { display: flex; flex-direction: column; gap: ${ROW_GAP}px;
     box-sizing: border-box; width: 100%; height: 100%; padding: ${PANEL_PADDING}px;
     overflow: hidden; pointer-events: none; }
@@ -3562,6 +3564,9 @@ function mountCard(node, { box = null, separatorWidget = null, onMissingWidget =
   // A box card sits under the box's own slots: a box's slots are whatever
   // its subgraph has, so there is no empty band to climb into.
   const reclaim = box ? 0 : BAND_RECLAIM;
+  // Nodes 2.0 lays the panel out under the slots and it cannot climb there, so
+  // it needs its whole height, or it hangs out of the bottom of the node.
+  const climb = () => (globalThis.LiteGraph?.vueNodesMode === true ? 0 : reclaim);
   const state = { node, box, widget: null, owner: null, panel, rows: [], settings, renderedValue: null, reclaim };
   const source = rowsSource(state);
   if (!source.widget) return null;
@@ -3582,7 +3587,7 @@ function mountCard(node, { box = null, separatorWidget = null, onMissingWidget =
   const domWidget = node.addDOMWidget(box ? `ausboss_lora_rows:${box.inputName}` : "ausboss_lora_rows", "ausboss_lora_rows", panel, {
     serialize: false,
     hideOnZoom: false,
-    getMinHeight: () => panelHeight(state) + WIDGET_FRAME - reclaim,
+    getMinHeight: () => panelHeight(state) + WIDGET_FRAME - climb(),
   });
   keepDomWidgetWidthAuto(domWidget);
   // Not saved with the workflow either: options.serialize only keeps it out
@@ -3601,7 +3606,7 @@ function mountCard(node, { box = null, separatorWidget = null, onMissingWidget =
   // stack really goes down to it.
   fillNodeHeight(domWidget, {
     minWidth: () => panelMinWidth(state),
-    minHeight: () => panelHeight(state) + WIDGET_FRAME - reclaim,
+    minHeight: () => panelHeight(state) + WIDGET_FRAME - climb(),
     minNodeSize: [PANEL_MIN_WIDTH, 160],
     exactMinWidth: true,
   });
@@ -3625,7 +3630,8 @@ function mountCard(node, { box = null, separatorWidget = null, onMissingWidget =
     // bottom. The panel stretches past its wrapper by exactly that much -
     // inner CSS pixels are pre-transform canvas units, so this stays correct
     // at every zoom.
-    panel.style.height = `calc(100% + ${reclaim}px)`;
+    // The class does that in the classic renderer only: see `climb`.
+    panel.classList.add("climbs");
   }
 
   if (!box) {

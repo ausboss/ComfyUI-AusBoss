@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 from pathlib import Path
 from ._image_save_helpers import metadata_disabled, require_output_path, sanitize_exact_name
 from ._step_preview_helpers import STEP_PREVIEW_DEFAULT, register_step_preview_handler
@@ -48,6 +49,23 @@ def _claim_file(folder, filename: str, counter: int, extension: str) -> Path:
         counter += 1
     _SAVING.add(path)
     return path
+
+
+def _hold_file(folder, filename: str, counter: int, extension: str) -> Path:
+    """_claim_file with an empty file on disk that holds the name, and only a
+    name nothing else has taken by then: another ComfyUI may share the folder."""
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    while True:
+        path = _claim_file(folder, filename, counter, extension)
+        try:
+            path.touch(exist_ok=False)
+            return path
+        except FileExistsError:
+            counter = int(path.stem[len(filename) + 1:].rstrip("_")) + 1
+            _SAVING.discard(path)
+        except BaseException:
+            _SAVING.discard(path)
+            raise
 
 
 def _executing():
@@ -97,6 +115,13 @@ def _drop_unfinished(run) -> None:
         return
     for key in [key for key, writer in _PIECE_WRITERS.items() if writer.run not in (None, run)]:
         _PIECE_WRITERS.pop(key).abort()
+
+
+@atexit.register
+def _drop_all() -> None:
+    """ComfyUI is closing: a clip still open is never going to be finished."""
+    while _PIECE_WRITERS:
+        _PIECE_WRITERS.popitem()[1].abort()
 
 
 class AusBossSaveVideo:
@@ -353,7 +378,8 @@ class AusBossSaveVideo:
             )
         )
         extension = VIDEO_FORMATS[format][0] if format in VIDEO_FORMATS else "mp4"
-        output_path = _claim_file(full_output_folder, filename, counter, extension)
+        require_output_path(Path(full_output_folder) / filename, output_root)
+        output_path = _hold_file(full_output_folder, filename, counter, extension)
         file = output_path.name
         try:
             require_output_path(output_path, output_root)
@@ -370,6 +396,9 @@ class AusBossSaveVideo:
                 workflow_metadata(prompt, extra_pnginfo) if embed else None,
                 str(format),
             )
+        except BaseException:
+            output_path.unlink(missing_ok=True)
+            raise
         finally:
             _SAVING.discard(output_path)
         return {
@@ -415,15 +444,14 @@ class AusBossSaveVideo:
                 filename_prefix, folder_paths.get_output_directory(), width, height
             )
             extension = VIDEO_FORMATS[format][0] if format in VIDEO_FORMATS else "mp4"
-            output_path = _claim_file(full_output_folder, filename, counter, extension)
+            # The encoder may write nothing until the clip is finished. An
+            # empty file holds the name until then, for every other saver.
+            require_output_path(Path(full_output_folder) / filename, output_root)
+            output_path = _hold_file(full_output_folder, filename, counter, extension)
             file = output_path.name
             try:
                 require_output_path(output_path, output_root)
                 embed = save_metadata and not metadata_disabled()
-                # The encoder may write nothing until the clip is finished. An
-                # empty file holds the name until then, for every other saver.
-                output_path.parent.mkdir(parents=True, exist_ok=True)
-                output_path.touch()
                 writer = await asyncio.to_thread(
                     PieceWriter, output_path, float(fps), audio, int(crf),
                     workflow_metadata(prompt, extra_pnginfo) if embed else None, str(format), width, height,
