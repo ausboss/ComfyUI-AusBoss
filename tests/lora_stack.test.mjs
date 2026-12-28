@@ -37,6 +37,8 @@ import {
   moveHighlight,
   moveRow,
   newRow,
+  drawCurve,
+  drawnPoints,
   followCurve,
   normalizeRows,
   parseRows,
@@ -1250,6 +1252,21 @@ test("a first curve marks every row, and a chosen mark is left alone", () => {
   assert.deepEqual(rowsForNewCurve(fresh), [{ id: "a", curve: true }, { id: "b", curve: true }]);
   const chosen = [{ id: "a" }, { id: "b", curve: true }];
   assert.equal(rowsForNewCurve(chosen), chosen);
+});
+
+test("a curve drawn on a row is saved with it and comes back", () => {
+  const drawn = drawCurve([{ id: "a", name: "a", curve: true }, { id: "b", name: "b" }], "a", [[0, 1], [1, 0]]);
+  assert.deepEqual(drawn, [{ id: "a", name: "a", curve: [[0, 1], [1, 0]] }, { id: "b", name: "b" }]);
+  const back = parseRows(JSON.stringify(drawn));
+  assert.deepEqual(back.map((row) => row.curve), [[[0, 1], [1, 0]], undefined]);
+  // Full strength all the way is no curve, and nonsense is not one either.
+  assert.deepEqual(drawCurve(drawn, "a", [[0, 1], [1, 1]])[0], { id: "a", name: "a" });
+  for (const odd of [[], "yes", 3, null, true, { 0: [0, 1] }]) assert.equal(drawnPoints(odd), null);
+});
+
+test("wiring a curve into the loader leaves a row's own curve alone", () => {
+  const rows = [{ id: "a", curve: [[0, 1], [1, 0]] }, { id: "b" }];
+  assert.deepEqual(rowsForNewCurve(rows), [rows[0], { id: "b", curve: true }]);
 });
 
 test("a click on a folder's name opens or folds it, and never adds its files", () => {

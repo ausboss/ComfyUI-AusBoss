@@ -47,6 +47,21 @@ class PointTests(unittest.TestCase):
     def test_objects_and_lists_both_work_and_a_repeated_place_keeps_the_last(self):
         self.assertEqual(parse_points([{"x": 0, "y": 0.5}, [0, 0.25], [1, 1]]), [(0.0, 0.25), (1.0, 1.0)])
 
+    def test_a_rows_drawn_curve_is_read_from_the_stack(self):
+        def read(curve):
+            return parse_lora_stack(json.dumps([{"id": "a", "name": "a.safetensors", "curve": curve}]))[0]
+
+        self.assertEqual(read([[0, 1], [1, 0]])["points"], [(0.0, 1.0), (1.0, 0.0)])
+        self.assertFalse(read([[0, 1], [1, 0]])["curve"])
+        self.assertIsNone(read([[0, 1], [1, 1]])["points"])
+        for other in (True, False, None, "yes", []):
+            self.assertIsNone(read(other)["points"])
+        self.assertTrue(read(True)["curve"])
+        with self.assertRaisesRegex(ValueError, "a.safetensors"):
+            read([["x", 1]])
+        fade, rise = [read(c) for c in ([[0, 1], [1, 0]], [[0, 0], [1, 1]])]
+        self.assertNotEqual(stack_fingerprint([fade]), stack_fingerprint([rise]))
+
     def test_empty_is_a_flat_line_at_one(self):
         for raw in (None, "", "[]", []):
             self.assertEqual(parse_points(raw), [(0.0, 1.0), (1.0, 1.0)])
@@ -412,6 +427,17 @@ class CoreHookTests(unittest.TestCase):
         self.assertEqual(self.lora_strength_per_step(model), [0.8, 0.6, 0.4, 0.2])
         flat = self.own(parse_lora_stack(json.dumps(row)), a=build_schedule("[[0, 1], [1, 1]]", high=0.5))
         model, _ = self.stack(flat, build_schedule(FADE_OUT))
+        self.assertEqual(self.lora_strength_per_step(model), [0.4] * 4)
+
+    def test_a_curve_drawn_on_the_row_is_followed_and_a_wire_takes_its_place(self):
+        row = [{"id": "a", "name": "a.safetensors", "strength": 0.8, "strength_clip": 0, "curve": [[0, 1], [1, 0]]}]
+        rows = parse_lora_stack(json.dumps(row))
+        model, _ = self.stack(rows, None)
+        self.assertEqual(self.lora_strength_per_step(model), [0.8, 0.6, 0.4, 0.2])
+        # The loader's shared curve leaves it alone; a wire on the row wins.
+        model, _ = self.stack(rows, build_schedule("[[0, 0], [1, 1]]"))
+        self.assertEqual(self.lora_strength_per_step(model), [0.8, 0.6, 0.4, 0.2])
+        model, _ = self.stack(self.own(rows, a=[0.5]), None)
         self.assertEqual(self.lora_strength_per_step(model), [0.4] * 4)
 
     def test_a_lora_that_matches_nothing_is_reported(self):

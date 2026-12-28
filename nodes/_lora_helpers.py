@@ -11,6 +11,7 @@ import json
 import os
 import re
 from collections import OrderedDict
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,20 @@ def clamp_strength(value: Any, fallback: float = 1.0) -> float:
     except (TypeError, ValueError):
         return fallback
     return max(-STRENGTH_LIMIT, min(STRENGTH_LIMIT, number))
+
+
+def _row_points(value: Any, name: str) -> list[tuple[float, float]] | None:
+    """The points of a curve drawn on the row, or None for a row without one."""
+    if not isinstance(value, list) or not value:
+        return None
+    from ._curve_helpers import parse_points
+
+    try:
+        points = parse_points(value)
+    except ValueError as exc:
+        raise ValueError(f"The curve on '{name}' cannot be read. {exc}") from None
+    # Full strength all the way is no curve at all.
+    return None if all(y == 1.0 for _, y in points) else points
 
 
 def parse_lora_stack(raw: str | None) -> list[dict[str, Any]]:
@@ -71,8 +86,10 @@ def parse_lora_stack(raw: str | None) -> list[dict[str, Any]]:
                 "strength_clip": clamp_strength(entry.get("strength_clip", strength), strength),
                 "enabled": enabled,
                 "triggers": str(entry.get("triggers") or "").strip(),
-                # The row follows the node's strength curve when one is linked.
+                # true: the row follows the node's strength curve when one is
+                # linked. A list of points: a curve drawn on the row itself.
                 "curve": entry.get("curve") is True,
+                "points": _row_points(entry.get("curve"), name),
             }
         )
     return rows
@@ -93,6 +110,31 @@ def is_row_strength_input(name: Any) -> bool:
 
 def is_row_curve_input(name: Any) -> bool:
     return isinstance(name, str) and bool(_ROW_CURVE_INPUT.match(name))
+
+
+# The row inputs of the prompt being checked right now. ComfyUI checks, and
+# unwraps the values of, only the nodes it reaches through inputs a node
+# lists; a node wired to nothing but a row was skipped, and ComfyUI's Curve
+# Editor then failed on its own value.
+_checked_row_inputs: ContextVar[tuple[str, ...]] = ContextVar("ausboss_lora_row_inputs", default=())
+
+
+def row_inputs_being_checked() -> tuple[str, ...]:
+    return _checked_row_inputs.get()
+
+
+def note_row_inputs(json_data: Any) -> Any:
+    """Keep the names of a prompt's linked LoRA rows while ComfyUI checks it; the prompt is not changed."""
+    names: set[str] = set()
+    prompt = json_data.get("prompt") if isinstance(json_data, dict) else None
+    for node in prompt.values() if isinstance(prompt, dict) else ():
+        if not isinstance(node, dict) or node.get("class_type") != "AUSBOSS_NODES_LoraLoader":
+            continue
+        inputs = node.get("inputs")
+        if isinstance(inputs, dict):
+            names.update(name for name in inputs if is_row_strength_input(name) or is_row_curve_input(name))
+    _checked_row_inputs.set(tuple(sorted(names)))
+    return json_data
 
 
 def apply_linked_curves(rows: list[dict[str, Any]], linked: dict[str, Any]) -> list[dict[str, Any]]:
@@ -597,9 +639,12 @@ def apply_lora_stack(
     With a ``curve`` (a schedule from _curve_helpers), a row marked to follow
     it is loaded in core's bypass mode and its strength moves with the curve
     step by step (``LoraCurve``). The row's CLIP half is applied as usual. A
-    row with a curve of its own (``own_curve``) follows that one instead.
+    row with a curve of its own follows that one instead: a linked one
+    (``own_curve``), else the one drawn on the row (``points``).
     """
     import comfy.sd
+
+    from ._curve_helpers import build_schedule
 
     shared = LoraCurve(curve) if curve is not None else None
     followers: list[LoraCurve] = []
@@ -609,6 +654,8 @@ def apply_lora_stack(
         if not row["enabled"]:
             continue
         own = row.get("own_curve")
+        if own is None and row.get("points"):
+            own = build_schedule(row["points"])
         follower = LoraCurve(own) if own is not None else shared if row.get("curve") else None
         if follower is not None and len(follower.plan) == 1:
             # A flat curve is a plain strength: nothing to schedule.
@@ -695,6 +742,7 @@ def stack_fingerprint(rows: list[dict[str, Any]]) -> str:
         parts.append(
             f"{row['name']}|{row['strength']}|{row['strength_clip']}|{row['enabled']}|{identity}"
             + ("|curve" if row.get("curve") else "")
+            + (f"|{row['points']}" if row.get("points") else "")
         )
     return ";".join(parts)
 
@@ -1089,6 +1137,8 @@ def register_lora_routes() -> None:
     if prompt_server is None or getattr(prompt_server, "_ausboss_lora_routes", False):
         return
     prompt_server._ausboss_lora_routes = True
+    if callable(getattr(prompt_server, "add_on_prompt_handler", None)):
+        prompt_server.add_on_prompt_handler(note_row_inputs)
     from ._route_errors import safe_route_error
 
     @prompt_server.routes.get("/ausboss/lora/list")

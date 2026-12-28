@@ -13,6 +13,8 @@ import { compactAction } from "../shared/panel_controls.mjs";
 import {
   STRENGTH_LINK_STYLES, WIRE_LOOKS, installStrengthLinks, linkedRows, sourceTitle, sourceValue, syncStrengthLinks, unlinkRow,
 } from "./strength_links.mjs";
+import { makeCurveStage } from "../shared/curve_stage.mjs";
+import { PRESETS, curveIconPath, nodeCurve, parsePoints } from "../shared/strength_curve_math.mjs";
 import { makeScrubInput } from "../shared/scrub_input.mjs";
 import { TYPE_COLOR } from "../shared/theme.mjs";
 import { isAppShortcut, keepKeyInField } from "../shared/canvas_passthrough.mjs";
@@ -31,7 +33,10 @@ import {
   STRENGTH_MIN,
   appendFolderRows,
   clampHighlight,
+  drawCurve,
+  drawnPoints,
   followCurve,
+  followsShared,
   rowsForNewCurve,
   fitLoraLabel,
   formatFileSize,
@@ -167,6 +172,13 @@ const SETTINGS_SCHEMA = [
       + "largest magnitude spans the field (never less than 1.0).",
   },
   {
+    key: "curve_buttons", label: "Curve button on every row", type: "toggle",
+    default: true,
+    hint: "The small line beside the strength: click it to change a LoRA's "
+      + "strength over the run. Off: only rows that have a curve show it, and "
+      + "right-click a row to draw one.",
+  },
+  {
     key: "separator", label: "Trigger word separator", type: "text",
     default: ", ", placeholder: '", "',
     hint: "Joins the triggers output. This node now, new nodes later.",
@@ -229,7 +241,7 @@ const SETTINGS_SCHEMA = [
 // as much, and the name keeps the same room.
 const PANEL_MIN_WIDTH = 320;
 const SEPARATE_EXTRA_WIDTH = 72;
-// The curve mark and its gap, on every row while a Strength Curve is wired in.
+// Extra room for the curve mark and its gap while a curve is wired in.
 const CURVE_MARK_WIDTH = 28;
 // The popups' font, shared with the picker's width measurement, and the
 // picker's side paddings, from which an option's text width is worked out.
@@ -268,11 +280,18 @@ function installStyles() {
   .ausboss-lora-actions { pointer-events: auto; }
   .ausboss-lora-row { flex: none; display: flex; align-items: center; gap: 6px; height: ${ROW_HEIGHT}px; }
   .ausboss-lora-row:focus-visible { outline: 2px solid ${BRAND}; outline-offset: 1px; border-radius: 4px; }
-  .ausboss-lora-curve { flex: none; width: 22px; height: 22px; display: grid; place-items: center; padding: 0;
+  .ausboss-lora-curve { flex: none; width: 26px; height: 22px; display: grid; place-items: center; padding: 0;
     border: 0; border-radius: 5px; background: #2d3134; color: #62676d; cursor: pointer; }
   .ausboss-lora-curve:hover { background: #383c40; color: #b4b9bd; }
   .ausboss-lora-curve.on { background: rgba(0,180,170,.26); color: #45d6cb; }
   .ausboss-lora-curve.own { outline: 2px dashed rgba(0,180,170,.7); outline-offset: -2px; background: none; }
+  .ausboss-lora-curve:disabled { cursor: default; }
+  .ausboss-lora-curvepop { gap: 6px; padding: 8px; }
+  .ausboss-lora-curvepop .title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ausboss-lora-curvepop .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ausboss-lora-curvepop .chips > * { flex: 1 1 auto; }
+  .ausboss-lora-curvepop .hint { color: #9ba2aa; font-size: 11px; }
+  .ausboss-lora-curvepop [hidden] { display: none; }
   .ausboss-lora-curve:focus-visible { outline: 2px solid ${BRAND}; outline-offset: 1px; }
   /* An off row dims its controls, not itself: the row's own opacity would
      dim the focus outline with them. A dragged row is dimmed as one piece. */
@@ -753,7 +772,7 @@ function openPopup(element, anchorRect, { width, onEscape } = {}) {
     { capture: true, signal: abort.signal }
   );
   activePopup = { element, abort };
-  return { place };
+  return { place, signal: abort.signal, popup: activePopup };
 }
 
 // Every commit is a user gesture and enters undo history; a drag passes
@@ -817,8 +836,7 @@ function linked(state) {
   return (state.box?.loader ?? state.node).properties?.ausbossLoraLinked !== false;
 }
 
-// A Strength Curve is wired into this loader's `curve` input. Only then do
-// the rows show the mark that makes one follow it.
+// A curve is wired into this loader's `curve` input, so a row can follow it.
 function curveWired(state) {
   if (state.box || state.readOnly) return false;
   return Boolean(state.node.inputs?.some((input) => input?.name === "curve" && input.link != null));
@@ -830,11 +848,135 @@ function ownCurves(state) {
   return state.box || state.readOnly ? new Map() : linkedRows(state.node, "curve");
 }
 
+// The node whose curve the loader's marked rows follow, or null. A box asks
+// the loader inside it.
+function sharedCurve(state) {
+  const node = state.box?.loader ?? state.node;
+  const id = node.inputs?.find((input) => input?.name === "curve")?.link;
+  if (id === null || id === undefined) return null;
+  const link = node.graph?.links?.get?.(id) ?? node.graph?.links?.[id];
+  return { source: link ? node.graph.getNodeById?.(link.origin_id) ?? null : null };
+}
+
+const STEADY = [[0, 0.5], [1, 0.5]];
+const CURVE_ICON = { width: 18, height: 12 };
+
+// What a row's mark says: where its curve comes from and the line to draw. A
+// source that keeps no curve in sight gives a plain slope.
+function rowCurve(state, row, wire) {
+  const drawn = drawnPoints(row.curve);
+  const shared = followsShared(row) ? sharedCurve(state) : null;
+  const kind = wire ? "wire" : drawn ? "drawn" : shared ? "shared" : "steady";
+  const found = kind === "drawn" ? { points: drawn } : kind === "steady" ? { points: STEADY }
+    : nodeCurve((wire ?? shared).source) ?? { points: PRESETS[1].points };
+  return { kind, path: curveIconPath(found.points, CURVE_ICON.width, CURVE_ICON.height, { linear: found.linear }) };
+}
+
+const MARK_TITLES = {
+  drawn: "This LoRA follows its own curve. Click to change it.",
+  shared: "This LoRA follows the curve wired into the loader. Click to change that.",
+  steady: "This LoRA keeps one strength. Click to change it over the run.",
+};
+
+function paintMark(state, mark, row, wire) {
+  const { kind, path } = rowCurve(state, row, wire);
+  mark.classList.toggle("on", kind !== "steady");
+  mark.classList.toggle("own", kind === "wire");
+  const line = mark.querySelector("path");
+  if (line.getAttribute("d") !== path) line.setAttribute("d", path);
+  const title = kind === "wire"
+    ? `This LoRA follows its own curve, "${sourceTitle(wire)}". Click to show it. Right-click the row to unlink.`
+    : MARK_TITLES[kind];
+  if (mark.dataset.said === title) return;
+  mark.dataset.said = title;
+  mark.title = title;
+  mark.setAttribute("aria-label", title);
+}
+
+function paintMarks(state) {
+  const marks = state.panel.querySelectorAll(".ausboss-lora-curve");
+  if (!marks.length) return;
+  const wires = ownCurves(state);
+  for (const mark of marks) {
+    const id = mark.closest(".ausboss-lora-row")?.dataset.rowId;
+    const row = state.rows.find((entry) => entry.id === id);
+    if (row) paintMark(state, mark, row, wires.get(id));
+  }
+}
+
+// A row's curve, drawn right here: nothing to add to the graph.
+function openCurve(state, rowId, anchor) {
+  const rowNow = () => state.rows.find((row) => row.id === rowId);
+  if (!rowNow() || state.readOnly) return;
+  const box = el("div", "ausboss-lora-curvepop");
+  const wired = Boolean(sharedCurve(state));
+  const chips = el("div", "chips");
+  const own = PRESETS.map((preset) => {
+    const chip = compactAction(preset.name === "flat" ? "steady" : preset.name, preset.title);
+    chip.addEventListener("click", () => {
+      stage.points = preset.points.map((point) => [...point]);
+      stage.selected = 0;
+      keep(drawCurve(state.rows, rowId, stage.points));
+    });
+    chip.__ausbossPoints = JSON.stringify(preset.points);
+    return chip;
+  });
+  chips.append(...own);
+  let loaderChip = null;
+  if (wired) {
+    loaderChip = compactAction("loader's curve", "Follow the curve wired into the loader");
+    loaderChip.addEventListener("click", () => keep(followCurve(state.rows, [rowId], true)));
+    chips.append(loaderChip);
+  }
+  const hint = el("div", "hint");
+  const stage = makeCurveStage({
+    points: parsePoints(drawnPoints(rowNow().curve) ?? []),
+    minHeight: 120,
+    range: () => ({ low: 0, high: 1 }),
+    onEdit: () => keep(drawCurve(state.rows, rowId, stage.points), false),
+    onSettle: () => keep(drawCurve(state.rows, rowId, stage.points)),
+  });
+  box.append(el("div", "title", rowLabel(state, rowNow().name) || "LoRA"), chips, stage.root, hint);
+
+  const show = () => {
+    const row = rowNow();
+    const shared = wired && followsShared(row);
+    stage.root.hidden = shared;
+    hint.textContent = shared ? "This LoRA follows the curve wired into the loader."
+      : "Drag a point. Double-click adds one, right-click removes it.";
+    loaderChip?.classList.toggle("active", shared);
+    const now = JSON.stringify(stage.points);
+    for (const chip of own) chip.classList.toggle("active", !shared && chip.__ausbossPoints === now);
+    stage.render();
+  };
+  function keep(rows, record = true) {
+    if (!rowNow()) { closePopup(); return; }
+    commitRows(state, rows, { record });
+    // With the buttons off, a row shows its mark only while it has a curve.
+    if (record && state.settings?.curve_buttons === false) renderRows(state);
+    paintMarks(state);
+    show();
+  }
+  const { signal, popup } = openPopup(box, anchor.getBoundingClientRect(), { width: 320 });
+  signal.addEventListener("abort", () => stage.destroy());
+  // An undo, or the row taken away, while this is open.
+  popup.sync = () => {
+    if (stage.drag) return;
+    const row = rowNow();
+    if (!row) { closePopup(); return; }
+    stage.points = parsePoints(drawnPoints(row.curve) ?? []);
+    stage.selected = Math.min(stage.selected, stage.points.length - 1);
+    show();
+  };
+  show();
+}
+
 // Select the node a wire comes from and bring it into view.
 function showSource(entry) {
   if (!entry.source) return;
-  app.canvas?.selectNode?.(entry.source);
   app.canvas?.centerOnNode?.(entry.source);
+  // After the click itself: in classic it selects the node it landed on.
+  setTimeout(() => app.canvas?.selectNode?.(entry.source), 0);
 }
 
 const curveSignature = (curves) => [...curves].map(([id, entry]) => `${id}:${entry.link.id}:${sourceTitle(entry)}`).join("|");
@@ -849,7 +991,7 @@ function curveLinksChanged(state, { opening = false } = {}) {
   const wired = curveWired(state);
   if (wired === state.curveWired) return;
   state.curveWired = wired;
-  if (wired && !opening && !app.configuringGraph && state.rows.length && !state.rows.some((row) => row.curve)) {
+  if (wired && !opening && !app.configuringGraph && state.rows.length && !state.rows.some(followsShared)) {
     commitRows(state, rowsForNewCurve(state.rows), { structural: true });
   } else {
     renderRows(state);
@@ -1124,6 +1266,7 @@ function decorateStrengthLinks(state) {
     growToNodeFloor(state.domWidget);
     return;
   }
+  paintMarks(state);
   for (const box of state.panel.querySelectorAll(".ausboss-lora-strengthbox")) {
     const rowId = box.closest(".ausboss-lora-row")?.dataset.rowId;
     const entry = rowId ? state.linkedStrengths.get(rowId) : null;
@@ -2128,8 +2271,15 @@ function openRowMenu(state, index, event) {
     });
     menu.append(el("div", "ausboss-lora-menu-rule"));
   } else if (curveWired(state)) {
-    const follow = !chosen.every((entry) => entry.curve);
+    const follow = !chosen.every(followsShared);
     item(follow ? "Follow the strength curve" : "Keep a steady strength", () => setFollowsCurve(state, ids, follow));
+    menu.append(el("div", "ausboss-lora-menu-rule"));
+  }
+  if (!ownCurves(state).has(row.id)) {
+    item("Draw its own curve…", () => {
+      const at = { left: event.clientX, top: event.clientY, bottom: event.clientY };
+      openCurve(state, row.id, { getBoundingClientRect: () => at });
+    });
     menu.append(el("div", "ausboss-lora-menu-rule"));
   }
   item("Insert empty LoRA above", () => insertEmpty(index));
@@ -3268,24 +3418,16 @@ function renderRows(state) {
     name.addEventListener("pointerleave", hideHoverThumb);
 
     rowElement.append(grip, toggle, name);
-    const ownCurve = curves.get(row.id);
-    if (ownCurve || curveWired(state)) {
-      const mark = el("button", `ausboss-lora-curve${ownCurve ? " on own" : row.curve ? " on" : ""}`);
+    const wire = curves.get(row.id);
+    const curved = rowCurve(state, row, wire).kind !== "steady";
+    if (curved || (!state.readOnly && state.settings?.curve_buttons !== false)) {
+      const mark = el("button", "ausboss-lora-curve");
       mark.type = "button";
-      mark.innerHTML = '<svg width="14" height="10" viewBox="0 0 14 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M1 2 C5 2 6 8 13 8"/></svg>';
+      mark.disabled = Boolean(state.readOnly);
+      mark.innerHTML = `<svg width="${CURVE_ICON.width}" height="${CURVE_ICON.height}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path/></svg>`;
+      paintMark(state, mark, row, wire);
+      mark.addEventListener("click", () => (wire ? showSource(wire) : openCurve(state, row.id, mark)));
       rowElement.append(mark);
-      if (ownCurve) {
-        mark.title = `This LoRA follows its own curve, "${sourceTitle(ownCurve)}". Click to show it. Right-click the row to unlink.`;
-        mark.setAttribute("aria-label", mark.title);
-        mark.addEventListener("click", () => showSource(ownCurve));
-      } else {
-        mark.title = row.curve
-          ? "This LoRA follows the strength curve. Click to keep it steady."
-          : "This LoRA keeps one strength. Click to make it follow the strength curve.";
-        mark.setAttribute("role", "switch");
-        mark.setAttribute("aria-checked", String(Boolean(row.curve)));
-        mark.addEventListener("click", () => setFollowsCurve(state, [row.id], !row.curve));
-      }
     }
     rowElement.append(strengthBox(state, index, "strength"));
     if (!linked(state) && !clipUnplugged(state)) rowElement.append(strengthBox(state, index, "strength_clip"));
@@ -3345,6 +3487,7 @@ function renderRows(state) {
   });
   state.nameObserver.disconnect();
   state.nameObserver.observe(stack);
+  activePopup?.sync?.();
   if (focusedRowId) {
     const index = state.rows.findIndex((row) => row.id === focusedRowId);
     focusStackRow(state, index >= 0 ? index : Math.min(focusedIndex, state.rows.length));
