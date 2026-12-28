@@ -8,8 +8,10 @@ bottom and are the only functions that touch PIL.
 
 from __future__ import annotations
 
+import os
 import re
 import secrets
+import shutil
 import threading
 from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -379,7 +381,63 @@ def encode_image(
     path: Path, frame: torch.Tensor, format_name: str, metadata: dict | None, quality: int = DEFAULT_QUALITY,
 ) -> None:
     """Write one frame; metadata=None saves clean. ``quality`` (1-100) is
-    for the lossy formats and changes nothing in the others."""
+    for the lossy formats and changes nothing in the others.
+
+    The picture is written beside its place and moved in once it is whole, so
+    a save that fails (a WebP over 16383 pixels, a full disk) leaves the file
+    that was there as it was."""
+    path = Path(path)
+    if path.is_symlink():
+        path = path.resolve()
+    unfinished = path.with_name(f".{secrets.token_hex(8)}.part")
+    try:
+        _write_image(unfinished, frame, format_name, metadata, quality)
+        _move_over(unfinished, path)
+    finally:
+        unfinished.unlink(missing_ok=True)
+
+
+def _move_over(finished: Path, path: Path) -> None:
+    if not path.exists():
+        os.replace(finished, path)
+        return
+    if not os.access(path, os.W_OK):
+        raise PermissionError(f"Save Image: '{path.name}' is write-protected.")
+    if path.stat().st_nlink < 2:
+        shutil.copymode(path, finished)
+        try:
+            os.replace(finished, path)
+            return
+        except PermissionError:
+            # Windows will not swap a file another program is reading, but
+            # lets it be written over.
+            pass
+    # Written over in place, which also keeps a file with a second name (a
+    # hard link) one file. The old picture is set aside first: a disk too full
+    # for that stops here, before anything is touched.
+    before = path.with_name(f"{path.stem[:40]}.{secrets.token_hex(4)}.old{path.suffix}")
+    try:
+        before.touch(mode=0o600)
+        shutil.copyfile(path, before)
+        shutil.copymode(path, before)
+    except OSError:
+        before.unlink(missing_ok=True)
+        raise
+    try:
+        shutil.copyfile(finished, path)
+    except OSError:
+        try:
+            shutil.copyfile(before, path)
+        except OSError as error:
+            raise OSError(
+                f"Save Image: '{path.name}' could not be written. The picture that was there is kept as '{before.name}'."
+            ) from error
+        before.unlink(missing_ok=True)
+        raise
+    before.unlink(missing_ok=True)
+
+
+def _write_image(path: Path, frame: torch.Tensor, format_name: str, metadata: dict | None, quality: int) -> None:
     require_format(format_name)
     image = frame_to_pil(frame)
     if format_name == "png":

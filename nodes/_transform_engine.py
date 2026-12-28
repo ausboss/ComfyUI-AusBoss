@@ -473,14 +473,15 @@ def _unchanged_frames(image: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, 
 
 
 def transform_tensor_batch_chunked(
-    image: torch.Tensor, spec: TransformSpec, chunk_size: int = 16
+    image: torch.Tensor, spec: TransformSpec, chunk_size: int = 16, *, track: bool = True
 ) -> tuple[torch.Tensor, torch.Tensor, TransformGeometry]:
     """transform_tensor_batch over a long batch, one chunk of frames at a time.
 
     Every chunk goes through the same PIL round trip, but peak memory stays
     at the finished output plus one chunk instead of every frame twice, and
     the queue's interrupt and progress bar are serviced between chunks - the
-    video node feeds whole clips through here.
+    video node feeds whole clips through here. ``track`` off leaves the bar
+    to a caller that feeds a clip in pieces and counts them itself.
     """
     if not isinstance(image, torch.Tensor) or image.ndim != 4:
         received = tuple(image.shape) if isinstance(image, torch.Tensor) else type(image).__name__
@@ -490,7 +491,7 @@ def transform_tensor_batch_chunked(
         return _unchanged_frames(image)
     size = max(1, int(chunk_size))
     output = mask = geometry = None
-    progress = frame_progress(total)
+    progress = frame_progress(total) if track else None
     for start in range(0, total, size):
         raise_if_interrupted()
         chunk_output, chunk_mask, chunk_geometry = transform_tensor_batch(image[start : start + size], spec)

@@ -120,14 +120,20 @@ class FakeCoreVideo:
         return self.components
 
 
+_OUTPUT = tempfile.TemporaryDirectory()
+
+
 class FakeFolderPaths:
+
     @staticmethod
     def get_output_directory():
-        return "/tmp"
+        return _OUTPUT.name
 
     @staticmethod
     def get_save_image_path(*_args):
-        return "/tmp", "video", 3, "AusBoss", "AusBoss/video"
+        # The saver holds the name with an empty file; every save here gets 3.
+        Path(_OUTPUT.name, "video_00003_.mp4").unlink(missing_ok=True)
+        return _OUTPUT.name, "video", 3, "AusBoss", "AusBoss/video"
 
 
 class SaveVideoHelperTests(unittest.TestCase):
@@ -306,7 +312,7 @@ class SaveVideoHelperTests(unittest.TestCase):
                 filename_prefix="AusBoss/video", crf=19,
             ))
         # The path the encoder wrote to, verbatim, as the node's one output.
-        self.assertEqual(result["result"], ("/tmp/video_00003_.mp4",))
+        self.assertEqual(result["result"], (str(Path(_OUTPUT.name) / "video_00003_.mp4"),))
         self.assertTrue(Path(result["result"][0]).is_absolute())
 
     def test_symlinked_prefix_is_refused_before_core_creates_folders(self):
@@ -645,8 +651,9 @@ class FpsWidgetTests(unittest.TestCase):
         # Load Video's fps output is a FLOAT; an INT here would refuse the link
         # and would round 29.97 to 30, drifting the picture off its audio.
         self.assertEqual(declared, "FLOAT")
-        # step 1 is what makes it read and nudge like whole frames.
-        self.assertEqual(options["step"], 1.0)
+        # The frontend rounds a typed value to the step, so 1 made 29.97 a 30.
+        # The card's own arrows still go by whole frames.
+        self.assertEqual(options["step"], 0.001)
         self.assertLess(options["min"], 1.0)
 
     def test_a_fractional_rate_still_reaches_the_container(self):

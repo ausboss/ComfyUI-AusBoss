@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
+from types import SimpleNamespace
 
 import torch
 
@@ -18,15 +19,23 @@ sys.path.insert(0, str(ROOT / "tests"))
 if "nodes" in sys.modules and not hasattr(sys.modules["nodes"], "__path__"):
     del sys.modules["nodes"]
 
+from nodes import node_video_crop_rotate_pad_clip
 from nodes._transform_engine import (
     TransformSpec,
+    resize_then_pad,
     transform_tensor_batch,
     transform_tensor_batch_chunked,
 )
 from nodes._inpaint_crop_helpers import STITCHER_KIND, apply_stitch
 from nodes._transform_inputs import resize_inputs, transform_inputs
 from nodes.node_inpaint_crop_stitch import AusBossStitchInpaint
-from nodes.node_video_crop_rotate_pad_clip import AusBossVideoCropRotatePadClip, snap_frame_count
+from nodes.node_video_crop_rotate_pad_clip import (
+    AusBossVideoCropRotatePadClip,
+    snap_frame_count,
+    transform_and_resize,
+)
+from nodes._video_load_helpers import _bound_slack, decode_video_range
+from nodes._video_save_helpers import encode_video
 from test_video_load_helpers import FPS, FRAMES, HEIGHT, WIDTH, ensure_core_video_api, write_test_video
 
 
@@ -61,6 +70,73 @@ class ChunkedTransformTests(unittest.TestCase):
     def test_empty_batch_is_reported(self):
         with self.assertRaisesRegex(ValueError, "no decodable frames"):
             transform_tensor_batch_chunked(torch.zeros((0, 8, 8, 3)), TransformSpec())
+
+
+class BoundSlackTests(unittest.TestCase):
+    def test_only_a_frames_own_time_gets_room(self):
+        clock = lambda ticks: SimpleNamespace(time_base=1 / ticks)
+        self.assertAlmostEqual(_bound_slack(2 / 24, clock(1000), 24.0), 0.0006)
+        # A plain moment between two frames, on a clock as coarse as the frames.
+        self.assertEqual(_bound_slack(0.07, clock(30), 30.0), 1e-4)
+        self.assertEqual(_bound_slack(float("inf"), clock(1000), 24.0), 1e-4)
+        # 720 frames a second: 1/720 is stored as 1 ms.
+        self.assertGreater(_bound_slack(1 / 720, clock(1000), 720.0), 1 / 720 - 0.001)
+
+
+class GroupedResizeTests(unittest.TestCase):
+    SPEC = TransformSpec(rotation_degrees=12.5, pad_left=9, pad_top=4, feather=6, canvas_multiple=8)
+    RESIZE = (0.001, "lanczos", 8)
+
+    def setUp(self):
+        if not ensure_core_video_api(self):
+            self.skipTest("Set AUSBOSS_COMFY_ROOT to test ComfyUI's resize implementation.")
+
+    def test_groups_match_the_whole_clip_at_once(self):
+        torch.manual_seed(7)
+        batch = torch.rand((9, 40, 56, 3))
+        for spec in (self.SPEC, TransformSpec()):
+            whole, whole_mask, geometry = transform_tensor_batch(batch, spec)
+            whole, whole_mask, _ = resize_then_pad(whole, whole_mask, geometry, spec.fill_color, *self.RESIZE)
+            out, mask, got = transform_and_resize(batch, spec, self.RESIZE)
+            self.assertEqual(got, geometry)
+            self.assertTrue(torch.equal(out, whole))
+            self.assertTrue(torch.equal(mask, whole_mask))
+
+    def test_the_transformed_clip_is_never_whole_at_full_size(self):
+        # A long 1080p clip made small used to be held a second time at full
+        # size on the way, which ran computers with 16 GB out of memory.
+        sizes = []
+        real = node_video_crop_rotate_pad_clip.resize_then_pad
+
+        def resize(frames, *rest):
+            sizes.append(int(frames.shape[0]))
+            return real(frames, *rest)
+
+        with unittest.mock.patch.object(node_video_crop_rotate_pad_clip, "resize_then_pad", resize):
+            transform_and_resize(torch.rand((30, 40, 56, 3)), self.SPEC, self.RESIZE)
+        self.assertEqual(sum(sizes), 30)
+        self.assertLessEqual(max(sizes), 4)
+
+
+class MatroskaFrameBoundsTests(unittest.TestCase):
+    def test_frame_bounds_pick_the_same_frames_as_in_an_mp4(self):
+        # Matroska keeps times to a millisecond: frame 2 of 24 a second is
+        # stored at 0.083, just before the 0.08333 it means.
+        levels = [index / 11 for index in range(12)]
+        frames = torch.stack([torch.full((32, 48, 3), level) for level in levels])
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, video_format in (("a.mp4", "mp4 h264"), ("a.mkv", "mkv ffv1")):
+                path = Path(tmp) / name
+                encode_video(path, frames, 24.0, None, 0, None, video_format)
+                for first, last in ((2, 5), (2, 3), (0, 1), (1, 12), (7, 8)):
+                    got, _rate = decode_video_range(path, first / 24, last / 24, 0, 0)
+                    seen = [round(float(frame.mean()) * 11) for frame in got]
+                    self.assertEqual(seen, list(range(first, last)), (name, first, last))
+            # A plain moment close to a frame's time is not that frame's name.
+            path = Path(tmp) / "slow.mp4"
+            encode_video(path, frames, 2.501, None, 0, None, "mp4 h264")
+            got, _rate = decode_video_range(path, 0.0, 0.4, 0, 0)
+            self.assertEqual(got.shape[0], 2)
 
 
 class VideoClipNodeTests(unittest.TestCase):
@@ -281,6 +357,36 @@ class VideoClipNodeTests(unittest.TestCase):
             linked = self.run_node(clip_settings=first[10])
             self.assertEqual(linked[3], first[3], trim)
             self.assertEqual(first[11], first[3], trim)
+
+    def test_a_wired_cap_never_shortens_the_window_a_linked_loader_gets(self):
+        # The cap is this node's own (one frame for a preview); with a limit
+        # or a frame snap on, it used to cut the shared window too.
+        for trim, count in ((dict(max_seconds=1.0), FPS), (dict(max_seconds=9.0), FRAMES), (dict(), FRAMES)):
+            first = self.run_node(frame_load_cap=1, **trim)
+            self.assertEqual(first[3], 1, trim)
+            self.assertEqual(first[11], count, trim)
+            self.assertEqual(self.run_node(clip_settings=first[10])[3], count, trim)
+        snapped = self.run_node(frame_load_cap=10, frame_snap="8n+1")
+        self.assertEqual((snapped[3], snapped[11]), (9, self.run_node(frame_snap="8n+1")[11]))
+        # Part of a frame counts as one, and an end past the video is its end.
+        for trim in (dict(max_seconds=1.1), dict(max_seconds=9.0, end_frame=FRAMES * 2)):
+            alone, capped = self.run_node(**trim), self.run_node(frame_load_cap=1, **trim)
+            self.assertEqual(capped[11], alone[11], trim)
+            self.assertEqual(self.run_node(clip_settings=capped[10])[3], alone[3], trim)
+        # A cap that cuts nothing changes nothing.
+        for trim in (dict(frame_snap="8n+1"), dict(max_seconds=1.1)):
+            self.assertEqual(self.run_node(frame_load_cap=100, **trim)[11], self.run_node(**trim)[11], trim)
+        # Not even one that is exactly as long as the clip.
+        for trim in (dict(frame_snap="8n+1"), dict(start_seconds=0.01, max_seconds=0.1),
+                     dict(force_rate=30, every_nth=2, max_seconds=1.1),
+                     dict(start_frame=FRAMES - 1, max_seconds=1.0, force_rate=FPS * 2 / 3)):
+            alone = self.run_node(**trim)
+            loaded = FRAMES if "frame_snap" in trim else alone[3]
+            for cap in (loaded, loaded + 1) + ((1,) if "max_seconds" in trim else ()):
+                capped = self.run_node(frame_load_cap=cap, **trim)
+                self.assertEqual(capped[3], min(cap, alone[3]), (trim, cap))
+                self.assertEqual(capped[11], alone[11], (trim, cap))
+                self.assertEqual(capped[12]["waveform"].shape, alone[12]["waveform"].shape, (trim, cap)) if alone[12] else None
 
     def test_fixed_frames_wins_over_the_length_limits(self):
         self.assertEqual(self.run_node(fixed_frames=6, min_seconds=1.0)[3], 6)

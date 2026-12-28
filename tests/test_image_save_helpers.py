@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 import tempfile
 import threading
@@ -444,6 +445,84 @@ class LocalNamingTests(unittest.TestCase):
 
 
 class WebpEncodeTests(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "needs file permissions that hold")
+    def test_writing_over_a_picture_keeps_its_permissions(self):
+        from nodes._image_save_helpers import encode_image
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mine.png"
+            encode_image(path, torch.zeros((8, 8, 3)), "png", None)
+            path.chmod(0o600)
+            encode_image(path, torch.ones((8, 8, 3)), "png", None)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            path.chmod(0o444)
+            before = path.read_bytes()
+            with self.assertRaises(PermissionError):
+                encode_image(path, torch.zeros((8, 8, 3)), "png", None)
+            self.assertEqual(path.read_bytes(), before)
+
+    def test_a_file_that_cannot_be_swapped_is_written_over_or_left_whole(self):
+        from nodes import _image_save_helpers as helpers
+        with tempfile.TemporaryDirectory() as tmp, patch.object(helpers.os, "replace", side_effect=PermissionError):
+            path = Path(tmp) / "open.png"
+            path.write_bytes(b"old")
+            helpers.encode_image(path, torch.zeros((8, 8, 3)), "png", None)
+            before = path.read_bytes()
+            self.assertNotEqual(before, b"old")
+
+            def half(_source, target):
+                Path(target).write_bytes(b"half")
+                raise OSError("disk full")
+
+            with patch.object(helpers.shutil, "copyfile", half), self.assertRaises(OSError):
+                helpers.encode_image(path, torch.ones((8, 8, 3)), "png", None)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual([entry.name for entry in Path(tmp).iterdir()], ["open.png"])
+
+    def test_a_picture_that_cannot_be_put_back_is_kept_beside_it(self):
+        from nodes import _image_save_helpers as helpers
+        real = helpers.shutil.copyfile
+        with tempfile.TemporaryDirectory() as tmp, patch.object(helpers.os, "replace", side_effect=PermissionError):
+            path = Path(tmp) / "open.png"
+            path.write_bytes(b"the old picture")
+
+            def full(source, target):
+                if Path(target) == path:
+                    path.write_bytes(b"half")
+                    raise OSError("disk full")
+                return real(source, target)
+
+            with patch.object(helpers.shutil, "copyfile", full), self.assertRaisesRegex(OSError, "is kept as") as caught:
+                helpers.encode_image(path, torch.ones((8, 8, 3)), "png", None)
+            (kept,) = [entry for entry in Path(tmp).iterdir() if entry != path]
+            self.assertEqual(kept.read_bytes(), b"the old picture")
+            self.assertIn(kept.name, str(caught.exception))
+
+    @unittest.skipIf(os.name == "nt", "links need extra rights on Windows")
+    def test_a_linked_file_stays_linked(self):
+        from nodes._image_save_helpers import encode_image
+        for link in (os.symlink, os.link):
+            with tempfile.TemporaryDirectory() as tmp:
+                target, path = Path(tmp) / "target.png", Path(tmp) / "shot.png"
+                encode_image(target, torch.zeros((8, 8, 3)), "png", None)
+                link(target, path)
+                encode_image(path, torch.ones((8, 8, 3)), "png", None)
+                self.assertTrue(path.samefile(target), link.__name__)
+                with Image.open(target) as image:
+                    self.assertEqual(image.getpixel((0, 0)), (255, 255, 255))
+                self.assertEqual(len(list(Path(tmp).iterdir())), 2)
+
+    def test_a_picture_too_wide_for_webp_leaves_the_file_that_was_there(self):
+        # WebP stops at 16383 pixels. The old file was already emptied then.
+        from nodes._image_save_helpers import encode_image
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "panorama.webp"
+            encode_image(path, torch.zeros((8, 64, 3)), "webp lossy", None)
+            before = path.read_bytes()
+            with self.assertRaises(Exception):
+                encode_image(path, torch.zeros((8, 16384, 3)), "webp lossy", None)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual([entry.name for entry in Path(tmp).iterdir()], ["panorama.webp"])
+
     def test_webp_lossless_roundtrips_bit_identical_with_exif_metadata(self):
         from nodes._image_save_helpers import encode_image
         frame = gradient_batch(1, 8, 16)[0]

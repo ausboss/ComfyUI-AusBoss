@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 
-from ._execution_helpers import ignore_extra_inputs
+import torch
+
+from ._execution_helpers import advance_progress, frame_progress, ignore_extra_inputs, raise_if_interrupted
 from ._inpaint_crop_helpers import build_transform_stitcher as clip_stitcher
 from ._media_helpers import list_input_videos, register_video_routes, resolve_video_path, video_metadata
 from ._transform_engine import (
@@ -23,6 +26,9 @@ from ._video_load_helpers import (
     start_on_frame,
 )
 
+
+# Full-size frames worked on at a time when the clip is also resized.
+_GROUP = 4
 
 FRAME_SNAP_RULES = ("free", "8n+1", "4n+1", "17n+5")
 
@@ -77,6 +83,53 @@ def window_frame_count(path, window) -> int:
     rate = window["force_rate"] or float(meta["fps"])
     frames = int((end - window["start_seconds"]) * rate + 1e-6)
     return max(0, -(-frames // window["every_nth"]))
+
+
+def uncapped_window(metadata, limits, force_rate, nth=1, frame_snap="free"):
+    """The shared window after Min and Max seconds, ``limits`` as limit_clip_length
+    gives them, and the frame snap, when a wired cap kept this node from loading all of it: as many
+    frames as a load without that cap reads, ending where that load ends."""
+    start, end, cap = limits
+    duration, fps = float(metadata["duration"]), float(metadata["fps"])
+    rate = float(force_rate or 0) or fps
+    end = min(end or duration, duration)
+    if float(force_rate or 0) > 0:
+        frames = math.ceil((end - start) * rate - 1e-6)
+    else:
+        frames = math.ceil(end * fps - 1e-4) - math.ceil(start * fps - 1e-4)
+    frames = -(-max(0, frames) // nth)
+    if cap > 0:
+        frames = min(frames, cap)
+    frames = snap_frame_count(frames, frame_snap)
+    return {"start_seconds": start, "end_seconds": start + frames * nth / rate}
+
+
+def transform_and_resize(frames, spec, resize=None):
+    """The clip through the transform and then the resize; ``resize`` is
+    (megapixels, method, steps) or None.
+
+    A resized clip goes through both a few frames at a time, so the transformed
+    frames never sit in memory whole at their full size. Neither step looks
+    across frames: each one gets the numbers the whole clip at once gives it.
+    """
+    total = int(frames.shape[0])
+    if not resize or not total:
+        return transform_tensor_batch_chunked(frames, spec)
+    output = mask = geometry = None
+    progress = frame_progress(total)
+    for start in range(0, total, _GROUP):
+        raise_if_interrupted()
+        part, part_mask, part_geometry = transform_tensor_batch_chunked(frames[start : start + _GROUP], spec, track=False)
+        part, part_mask, _ = resize_then_pad(part, part_mask, part_geometry, spec.fill_color, *resize)
+        if output is None:
+            geometry = part_geometry
+            output = torch.empty((total, *part.shape[1:]), dtype=part.dtype, device=part.device)
+            mask = torch.empty((total, *part_mask.shape[1:]), dtype=part_mask.dtype, device=part_mask.device)
+        done = start + int(part.shape[0])
+        output[start:done] = part
+        mask[start:done] = part_mask
+        advance_progress(progress, done, total)
+    return output, mask, geometry
 
 
 class AusBossVideoCropRotatePadClip:
@@ -381,6 +434,8 @@ class AusBossVideoCropRotatePadClip:
         start_seconds, end_seconds, cap = clip_load_window(
             path, start_seconds, end_seconds, max_frames, start_frame, end_frame, frame_load_cap, last_seconds
         )
+        # The same load without the wired cap, which says whether the cap cuts anything.
+        free = clip_load_window(path, window["start_seconds"], window["end_seconds"], max_frames, None, None, None, 0.0)
         fixed_frames = int(fixed_frames)
         limited = not fixed_frames and (float(min_seconds or 0) > 0 or float(max_seconds or 0) > 0)
         if not 0 <= fixed_frames <= 100000:
@@ -393,10 +448,14 @@ class AusBossVideoCropRotatePadClip:
             # An exact Fixed frames count wins over the limits.
             metadata = video_metadata(path)
             rate = float(force_rate or 0) or float(metadata.get("fps") or 0)
-            start_seconds, end_seconds, cap = limit_clip_length(
-                start_seconds, end_seconds, cap, metadata.get("duration") or 0,
-                nth / rate if rate > 0 else 0.0, min_seconds, max_seconds,
-            )
+            limits = (metadata.get("duration") or 0, nth / rate if rate > 0 else 0.0, min_seconds, max_seconds)
+            free = limit_clip_length(*free, *limits)
+            start_seconds, end_seconds, cap = limit_clip_length(start_seconds, end_seconds, cap, *limits)
+        own_cap = 0 if fixed_frames or clip_settings else int(frame_load_cap or 0)
+        capped = 0 < own_cap == cap and not 0 < free[2] <= own_cap and abs(free[0] - start_seconds) < 1e-9
+        if capped:
+            # One frame more than the cap tells a cap that cuts from one that just fits.
+            start_seconds, end_seconds, cap = free[0], free[1], own_cap + 1
         # The decode blocks for as long as the trim is; off the loop so the
         # executor keeps answering, with the context ComfyUI's progress and
         # interrupt hooks need carried along. Its errors name this node and
@@ -409,6 +468,9 @@ class AusBossVideoCropRotatePadClip:
                 "frames with max_frames or fixed_frames."
             ),
         )
+        capped = capped and int(frames.shape[0]) > own_cap
+        if capped:
+            frames = frames[:own_cap]
         decoded = int(frames.shape[0])
         if fixed_frames and int(frames.shape[0]) != fixed_frames:
             raise ValueError("The source did not decode enough frames for Fixed frames. Reduce the requested length.")
@@ -417,15 +479,15 @@ class AusBossVideoCropRotatePadClip:
             frames = frames[:keep]
         # Fixed frames, the min/max limits and frame snapping move the trim after the window above was read, so the
         # next loader gets the window this node really loaded (a wired frame_load_cap stays this node's own).
-        if not clip_settings and (fixed_frames or keep < decoded or limited):
+        if capped:
+            if limited or str(frame_snap) != "free":
+                window.update(uncapped_window(video_metadata(path), free, force_rate, nth, frame_snap))
+        elif not clip_settings and (fixed_frames or keep < decoded or limited):
             window["start_seconds"] = float(start_seconds)
             window["end_seconds"] = float(start_seconds) + int(frames.shape[0]) * nth / float(source_fps)
         spec = spec_from_values(**values)
-        output, mask, geometry = await asyncio.to_thread(transform_tensor_batch_chunked, frames, spec)
-        if resize_to_megapixels:
-            output, mask, _ = resize_then_pad(
-                output, mask, geometry, spec.fill_color, float(megapixels), str(resize_method), int(resolution_steps)
-            )
+        resize = (float(megapixels), str(resize_method), int(resolution_steps)) if resize_to_megapixels else None
+        output, mask, geometry = await asyncio.to_thread(transform_and_resize, frames, spec, resize)
         stitcher = clip_stitcher(
             output, mask, geometry, int(stitch_blend), int(stitch_grow),
             source="Video Crop + Rotate + Pad -> Clip",
