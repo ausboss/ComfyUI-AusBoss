@@ -239,6 +239,19 @@ def fixed_clip_window(metadata, start_seconds, frames, force_rate=0, every_nth=1
     return start, start + length, int(frames)
 
 
+def _bound_slack(seconds, stream, fps) -> float:
+    """How far from ``seconds`` the frame it names may be stored.
+
+    A bound that is a frame's exact time (frame 2 of 24 a second is 0.08333)
+    can miss that frame in Matroska and WebM, which round times to a
+    millisecond (0.083). Any other bound is a plain moment and gets no room,
+    or a frame on its wrong side would slip over.
+    """
+    if not math.isfinite(seconds) or abs(seconds * fps - round(seconds * fps)) > 1e-3:
+        return _TIME_EPSILON
+    return max(_TIME_EPSILON, min(0.6 * float(stream.time_base or 0), 0.49 / fps))
+
+
 def _frames_at_rate(decoded, stream, fps, start, end, rate):
     """Sample-and-hold on a uniform grid; stream frames without a second batch.
 
@@ -349,13 +362,17 @@ def decode_video_range(
             decoded = container.decode(stream)
         size: tuple[int, int] | None = None
         window_index = 0
+        # At a set rate the times are the exact grid's, not the file's.
+        first_slack = last_slack = _TIME_EPSILON
+        if rate <= 0:
+            first_slack, last_slack = _bound_slack(start, stream, fps), _bound_slack(end, stream, fps)
         for frame, time in _frames_at_rate(decoded, stream, fps, start, end, rate):
             # Checked before the per-frame work, and on skipped frames too, so
             # cancelling during a long lead-in still stops within one frame.
             raise_if_interrupted()
-            if time < start - _TIME_EPSILON:
+            if time < start - first_slack:
                 continue
-            if time > end - _TIME_EPSILON:
+            if time > end - last_slack:
                 break
             keep = window_index % nth == 0
             window_index += 1

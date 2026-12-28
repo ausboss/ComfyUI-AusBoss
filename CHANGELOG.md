@@ -7,6 +7,32 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **LaMa Inpaint 🆎 is retired.** The node search no longer lists it.
   Workflows that already use it keep running. "Replace with AusBoss nodes" no
   longer swaps other LaMa nodes for it.
+- **Video Crop + Rotate + Pad → Clip needs about half the memory when it
+  makes a clip smaller.** 300 frames of 1080p took 22 GB on the way and now
+  take about 10 GB. The frames are the same.
+- **Save Video no longer writes one clip over another when a loop saves in
+  pieces.** While a clip was still being put together, a second save could
+  take its file name and be overwritten by it. Two Save Video nodes in one
+  loop with the same prefix also mixed their frames; each now makes its own
+  clip. With Cache iterations on, running the loop again no longer saves only
+  the last pieces.
+- **Save Video keeps a typed 23.976 or 29.97.** The box rounded it to 24 or
+  30, and anything under half a frame a second to 0. The arrows still go up
+  and down by 1.
+- **Save Image keeps your old file when a save fails.** With Counter off, a
+  WebP wider or taller than 16,383 pixels emptied the file it was meant to
+  replace.
+- **"Save this one" no longer overwrites the picture you saved before it.**
+  With Auto save and Counter off, every picture of a batch was saved under the
+  same name. Each now keeps its own number.
+- **A preview cap no longer cuts the whole job short.** With Min or Max
+  seconds on, a number wired into frame_load_cap on Video Crop + Rotate +
+  Pad → Clip also shortened what Video Pieces and linked loaders got.
+- **Start and end frames are right for MKV and WebM videos.** They came out
+  one frame late, and picking a single frame could find nothing.
+- **A pasted Workflow Switches card never touches a node it did not come
+  with.** If a node it switched had been deleted, the paste could switch
+  another node that had the same number.
 
 ## 2.37.2 - 2026-12-27
 

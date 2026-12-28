@@ -18,10 +18,10 @@ test("a card says what its targets are: kind, title and place from the card", ()
   const graph = graphOf(card, node(5, "Loader", [400, 90]), node(6, "9f0c-uuid", [0, 0], "Box", { subgraph: {} }));
   graph._groups.push({ id: 3, title: "Models", pos: [380, 40] });
   assert.deepEqual(describeTargets(card, { nodes: ["5", 6, 99], groups: [3] }), {
-    nodes: { 5: ["Loader", "Loader", 300, -10], 6: ["subgraph", "Box", -100, -100] },
+    nodes: { 5: ["Loader", "Loader", 300, -10], 6: ["subgraph", "Box", -100, -100], 99: null },
     groups: { 3: ["group", "Models", 280, -60] },
   });
-  assert.equal(describeTargets(card, { nodes: [99], groups: [] }), null);
+  assert.equal(describeTargets(card, { nodes: [], groups: [] }), null);
 });
 
 test("a whole paste: every target is its copy, not the node that has the old number", () => {
@@ -61,6 +61,21 @@ test("a file that opens keeps its ids; a renumbered box inside a paste is follow
   const gone = node(1, "Card", [0, 0]);
   graphOf(gone, node(9, "Size", [100, 0]));
   assert.deepEqual([...findTargets(gone, described, false).nodes], []);
+});
+
+test("a target deleted before the copy is let go by the paste, never met by its number", () => {
+  const source = graphOf(node(1, "Card", [0, 0]), node(2, "Upscale", [300, 0]));
+  const described = JSON.parse(JSON.stringify(describeTargets(source._nodes[0], { nodes: [2, 3], groups: [4] })));
+  const card = node(200, "Card", [1000, 0]);
+  const graph = graphOf(node(3, "KSampler", [0, 0]), card, node(201, "Upscale", [1300, 0]));
+  graph._groups.push({ id: 4, title: "Other", pos: [0, 0] });
+  const { nodes, groups } = findTargets(card, described, true);
+  const [entry] = repointSwitches({ switches: [{ id: 1, title: "Finish", nodes: [2, 3], groups: [4] }] }, nodes, groups).switches;
+  assert.deepEqual([entry.nodes, entry.groups], [[201], []]);
+  // Inside a pasted box nothing says it is a paste, but node 3 was not there.
+  assert.deepEqual(maps(findTargets(card, described, false)), [[["2", 201], ["3", null]], [["4", null]]]);
+  // A file that opens is left as it was saved.
+  assert.deepEqual(maps(findTargets(source._nodes[0], described, false)), [[], []]);
 });
 
 // The way the frontend copies: serialize, configure a copy that is in no

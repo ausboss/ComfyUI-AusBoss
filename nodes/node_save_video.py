@@ -25,8 +25,9 @@ except ImportError:  # Offline tests import this module without ComfyUI.
 # Files being written now. ComfyUI starts every save of a list together, so the
 # next free number on disk is the same one for all of them.
 _SAVING: set = set()
-# Clips being saved a piece at a time, by (filename_prefix, format). A loop
-# runs a fresh copy of the node on every pass, so the open file is kept here.
+# Clips being saved a piece at a time, by (filename_prefix, format, place in a
+# list, node). A loop runs a fresh copy of the node on every pass, so the open
+# file is kept here; two nodes in one loop each keep their own.
 _PIECE_WRITERS: dict = {}
 PIECES_NEED_FRAMES = (
     "Save Video: a wired video is saved whole. To save a clip a piece at a time, wire each piece to frames."
@@ -49,15 +50,45 @@ def _claim_file(folder, filename: str, counter: int, extension: str) -> Path:
     return path
 
 
-def _run_id():
-    """The id of the run executing now, or None when it cannot be told."""
+def _executing():
     try:
         from comfy_execution.utils import get_executing_context
 
-        context = get_executing_context()
+        return get_executing_context()
     except Exception:
         return None
+
+
+def _run_id():
+    """The id of the run executing now, or None when it cannot be told."""
+    context = _executing()
     return context.prompt_id if context else None
+
+
+def _place_on_graph(dynprompt):
+    """Which item of a list this is, and the id the running node has on the
+    graph: the same on every pass of a loop. None where it cannot be told."""
+    context = _executing()
+    if context is None:
+        return None, None
+    node_id = str(context.node_id)
+    try:
+        node_id = str(dynprompt.get_display_node_id(node_id))
+    except Exception:
+        pass
+    return getattr(context, "list_index", None), node_id
+
+
+def _open_clip(key, first_piece):
+    """The key of the clip this pass adds to.
+
+    A loop that does not say which node its copies stand for gives every pass
+    another id. A later pass then adds to the only clip open under its name.
+    """
+    if key in _PIECE_WRITERS or first_piece is None or first_piece:
+        return key
+    alike = [other for other in _PIECE_WRITERS if other[:3] == key[:3]]
+    return alike[0] if len(alike) == 1 else key
 
 
 def _drop_unfinished(run) -> None:
@@ -100,14 +131,15 @@ class AusBossSaveVideo:
                 # FLOAT, not INT, however whole the number usually looks: the
                 # real broadcast rates are 23.976, 29.97 and 59.94, and Load
                 # Video's fps output is a FLOAT that would no longer connect
-                # here. step 1 is what makes it read and nudge like an integer.
+                # here. The step is what a typed rate is rounded to; the card's
+                # own arrows go by 1 (js/widget_cards).
                 "fps": (
                     "FLOAT",
                     {
                         "default": 16.0,
                         "min": 0.01,
                         "max": 240.0,
-                        "step": 1.0,
+                        "step": 0.001,
                         "tooltip": (
                             "Playback frame rate; wire Load Video's fps output to match "
                             "the source. A connected video input brings its own rate and "
@@ -245,7 +277,7 @@ class AusBossSaveVideo:
                     },
                 ),
             },
-            "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
+            "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO", "dynprompt": "DYNPROMPT"},
         }
 
     RETURN_TYPES = ("STRING",)
@@ -273,6 +305,7 @@ class AusBossSaveVideo:
         last_piece=None,
         prompt=None,
         extra_pnginfo=None,
+        dynprompt=None,
     ):
         if folder_paths is None:
             raise RuntimeError("Save Video requires ComfyUI's folder_paths at runtime.")
@@ -280,7 +313,7 @@ class AusBossSaveVideo:
         if first_piece is not None or last_piece is not None:
             return await self._save_piece(
                 fps, filename_prefix, crf, frames, audio, video, format, pingpong, save_metadata,
-                first_piece, last_piece, prompt, extra_pnginfo,
+                first_piece, last_piece, prompt, extra_pnginfo, dynprompt,
             )
         # Pulling a VIDEO's components decodes the whole file, so it joins the
         # encode on a worker thread rather than stalling the event loop. It is
@@ -357,7 +390,7 @@ class AusBossSaveVideo:
         }
 
     async def _save_piece(self, fps, filename_prefix, crf, frames, audio, video, format, pingpong,
-                          save_metadata, first_piece, last_piece, prompt, extra_pnginfo):
+                          save_metadata, first_piece, last_piece, prompt, extra_pnginfo, dynprompt=None):
         """One piece of a clip saved through a loop: open on the first, add, finish on the last."""
         if video is not None:
             raise ValueError(PIECES_NEED_FRAMES)
@@ -368,7 +401,7 @@ class AusBossSaveVideo:
         if last_piece is None:
             raise ValueError(PIECES_NEED_LAST)
         filename_prefix = sanitize_exact_name(filename_prefix, "Save Video: filename_prefix")
-        key = (filename_prefix, str(format))
+        key = _open_clip((filename_prefix, str(format), *_place_on_graph(dynprompt)), first_piece)
         writer = _PIECE_WRITERS.get(key)
         if writer is not None and (first_piece is None or first_piece):
             # A run that stopped part way left this one open: it is not a clip.
@@ -387,11 +420,17 @@ class AusBossSaveVideo:
             try:
                 require_output_path(output_path, output_root)
                 embed = save_metadata and not metadata_disabled()
-                # The open file is on disk after this, so its number is taken.
+                # The encoder may write nothing until the clip is finished. An
+                # empty file holds the name until then, for every other saver.
+                output_path.parent.mkdir(parents=True, exist_ok=True)
+                output_path.touch()
                 writer = await asyncio.to_thread(
                     PieceWriter, output_path, float(fps), audio, int(crf),
                     workflow_metadata(prompt, extra_pnginfo) if embed else None, str(format), width, height,
                 )
+            except BaseException:
+                output_path.unlink(missing_ok=True)
+                raise
             finally:
                 _SAVING.discard(output_path)
             writer.shown = (file, subfolder, float(fps))
@@ -425,6 +464,15 @@ class AusBossSaveVideo:
             },
             "result": (str(writer.path),),
         }
+
+    @classmethod
+    def IS_CHANGED(cls, **values):
+        # A clip saved in pieces needs every pass, so a loop that reuses its
+        # finished passes must still run this node on each. A wired input is
+        # named here with no value; one that is not wired is not named.
+        if "first_piece" in values or "last_piece" in values:
+            return float("nan")
+        return ""
 
     # No VALIDATE_INPUTS: ComfyUI's own check holds a typed fps to the
     # widget's 0.01-240 and every other value to its range or list. A wired

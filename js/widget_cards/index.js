@@ -677,8 +677,8 @@ const CARDS = {
       { widget: "format", label: "Format", kind: "select" },
       // CRF and Metadata show only for the formats that read them; fps keeps
       // its lifted socket either way.
-      { pair: ["fps", "crf"], label: "FPS · CRF", sep: "·", top: true, when: formatReads("crf") },
-      { widget: "fps", label: "FPS", top: true, when: (values) => !formatReads("crf")(values) },
+      { pair: ["fps", "crf"], label: "FPS · CRF", sep: "·", step: 1, minDecimals: 0, top: true, when: formatReads("crf") },
+      { widget: "fps", label: "FPS", step: 1, minDecimals: 0, top: true, when: (values) => !formatReads("crf")(values) },
       { widget: "pingpong", label: "Ping-pong", onText: "forward, back", offText: "off" },
       { widget: "save_metadata", label: PANEL_LABELS.embed, onText: PANEL_LABELS.on, offText: PANEL_LABELS.off, when: formatReads("save_metadata"), title: "On embeds the workflow in the video file, so dropping the file back on the canvas restores the graph that made it." },
     ],

@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -170,6 +171,74 @@ class SaveVideoPiecesNodeTests(unittest.TestCase):
                     frames=flat_batch([0.5, 0.6]), fps=12.0, filename_prefix="plain", crf=12, save_metadata=False))
             self.assertEqual(node_save_video._PIECE_WRITERS, {})
             self.assertEqual(len(list(Path(tmp).glob("*.mp4"))), 1)
+
+    def test_a_clip_that_is_still_open_keeps_its_file_name(self):
+        # The encoder may write nothing until the end, so the open clip was
+        # not on disk yet: another save took its name and was written over.
+        with tempfile.TemporaryDirectory() as tmp, patch.object(node_save_video, "folder_paths", fake_folders(tmp)):
+            opened = self.save(node_save_video.AusBossSaveVideo(), [0.2, 0.2], True, False)
+            # On disk from the first piece, for savers of other packs too.
+            self.assertTrue(Path(opened["result"][0]).exists())
+            whole = run_node(node_save_video.AusBossSaveVideo().save(
+                frames=flat_batch([0.9]), fps=12.0, filename_prefix="long", crf=12, save_metadata=False))
+            pieces = self.save(node_save_video.AusBossSaveVideo(), [0.2], False, True)
+            self.assertNotEqual(whole["result"], pieces["result"])
+            self.assertAlmostEqual(decoded_levels(whole["result"][0])[0], 0.9, delta=0.03)
+            self.assertEqual(len(decoded_levels(pieces["result"][0])), 3)
+
+    def loop_pass(self, node_id, shown_as, values, first, last, item=0):
+        """One pass of a loop: a copy with its own id that stands for a node on the graph."""
+        context = SimpleNamespace(prompt_id="run", node_id=node_id, list_index=item)
+        graph = SimpleNamespace(get_display_node_id=lambda _id: shown_as)
+        with patch.object(node_save_video, "_executing", lambda: context):
+            return self.save(node_save_video.AusBossSaveVideo(), values, first, last, dynprompt=graph)["result"][0]
+
+    def test_two_nodes_in_one_loop_with_the_same_prefix_make_two_clips(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(node_save_video, "folder_paths", fake_folders(tmp)):
+            self.loop_pass("10", "10", [0.2, 0.2], True, False)
+            self.loop_pass("11", "11", [0.8], True, False)
+            dark = self.loop_pass("5.1_10", "10", [0.2], False, True)
+            light = self.loop_pass("5.1_11", "11", [0.8], False, True)
+            self.assertNotEqual(dark, light)
+            for path, level, count in ((dark, 0.2, 3), (light, 0.8, 2)):
+                seen = decoded_levels(path)
+                self.assertEqual(len(seen), count)
+                for value in seen:
+                    self.assertAlmostEqual(value, level, delta=0.03)
+            self.assertEqual(node_save_video._PIECE_WRITERS, {})
+
+    def test_each_item_of_a_list_makes_its_own_clip(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(node_save_video, "folder_paths", fake_folders(tmp)):
+            for item, level in enumerate((0.2, 0.8)):
+                self.loop_pass("10", "10", [level], True, False, item)
+            for item, level in enumerate((0.2, 0.8)):
+                path = self.loop_pass("5.1_10", "10", [level], False, True, item)
+                seen = decoded_levels(path)
+                self.assertEqual(len(seen), 2)
+                for value in seen:
+                    self.assertAlmostEqual(value, level, delta=0.03)
+
+    def test_a_clip_in_pieces_runs_on_every_pass_and_a_whole_one_is_cached(self):
+        # A loop that reuses its finished passes left this node out of them,
+        # and the clip held only the passes that were new.
+        changed = node_save_video.AusBossSaveVideo.IS_CHANGED
+        pieces = changed(fps=12.0, first_piece=None, last_piece=None)
+        self.assertNotEqual(pieces, pieces)
+        self.assertEqual(changed(fps=12.0), changed(fps=12.0))
+
+    def test_a_loop_that_does_not_name_its_copies_still_makes_one_clip(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(node_save_video, "folder_paths", fake_folders(tmp)):
+            first = self.loop_pass("10", "10", [0.2], True, False)
+            self.loop_pass("5.0.10", "5", [0.4], False, False)
+            last = self.loop_pass("5.0.5.0.10", "7", [0.6], False, True)
+            self.assertEqual(first, last)
+            self.assertEqual(len(decoded_levels(last)), 3)
+
+    def test_a_typed_broadcast_rate_is_not_rounded_to_a_whole_number(self):
+        # The frontend rounds a typed number to the step.
+        step = node_save_video.AusBossSaveVideo.INPUT_TYPES()["required"]["fps"][1]["step"]
+        for rate in (23.976, 29.97, 59.94, 0.25):
+            self.assertAlmostEqual(round(rate / step) * step, rate, places=6)
 
     def test_one_pass_that_is_first_and_last_saves_like_a_normal_run(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(node_save_video, "folder_paths", fake_folders(tmp)):

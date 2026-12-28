@@ -180,6 +180,8 @@ test("zeroes the steps never reach are dropped, a value that uses them is shown 
 test("Float 🆎 drops the zeroes its steps never reach", () => {
   const cards = readFileSync(join(ROOT, "js", "widget_cards", "index.js"), "utf-8");
   assert.match(cards, /AUSBOSS_NODES_Float: \{[\s\S]{0,200}?\btrimZeros: true\b/);
+  // Save Video's FPS reads 16, and a typed 23.976 in full, whichever row shows it.
+  assert.equal(cards.match(/widget: "fps", label: "FPS", step: 1, minDecimals: 0|pair: \["fps", "crf"\][^}]*step: 1, minDecimals: 0/g)?.length, 2);
 });
 
 test("a sum typed into a number box comes to its answer", () => {

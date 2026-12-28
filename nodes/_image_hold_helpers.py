@@ -56,8 +56,9 @@ def plan_destinations(settings: dict, count: int, now: datetime, root: Path, out
     """Where each picture goes, as (path, what to do if it exists).
 
     Call it with IMAGE_SAVE_LOCK held: the counter it reads stays free only
-    until the lock is let go. `picks` keeps some of a run's pictures; an
-    exact name then keeps the number it would have had in the whole run.
+    until the lock is let go. `picks` keeps some of a run's pictures; a name
+    without a counter then keeps the number it would have had in the whole
+    run, so pictures kept one at a time never land on each other.
     """
     wanted = list(range(count)) if picks is None else list(picks)
     extension = settings["extension"]
@@ -78,13 +79,14 @@ def plan_destinations(settings: dict, count: int, now: datetime, root: Path, out
     counter = bool(settings["name_counter"])
     existing = [entry.name for entry in folder.iterdir()] if folder.is_dir() else []
     names = plan_local_names(
-        stem, extension, len(wanted), counter=counter, batch=bool(settings["name_batch"]),
+        stem, extension, len(wanted) if counter else count, counter=counter, batch=bool(settings["name_batch"]),
         next_counter=next_free_counter(existing, stem),
     )
     # With a counter the name is free by construction. Without one, the
     # legacy policy decides whether to overwrite.
-    policy = "overwrite" if counter else settings["on_existing"]
-    return [(folder / name, policy) for name in names]
+    if counter:
+        return [(folder / name, "overwrite") for name in names]
+    return [(folder / names[index], settings["on_existing"]) for index in wanted]
 
 
 def settle_destinations(planned, has_caption: bool, output_root: Path) -> list[str]:

@@ -192,7 +192,7 @@ function isFloatWidget(widget) {
 }
 
 // Mount a card on `node`. Rows:
-//   { widget, label?, kind?, labels?, suffix?, title?, when?, group?, linkedBy?, snap?, pixels?, step?, limits?, trimZeros? }
+//   { widget, label?, kind?, labels?, suffix?, title?, when?, group?, linkedBy?, snap?, pixels?, step?, limits?, trimZeros?, minDecimals? }
 //                                          - `when(values, node)` shows the row
 //                                          - `linkedBy` names other inputs
 //                                            whose link also dims the row
@@ -284,7 +284,8 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
     const steps = scrubSteps(widget?.options, isFloat, row.pixels ?? row.suffix === "px");
     // `trimZeros`: the box shows the decimals its arrow step reaches (at
     // least one) and only goes past them for a value that uses more.
-    const shownDecimals = (step, held) => (row.trimZeros ? Math.min(held, Math.max(1, stepDecimals(step))) : null);
+    // `minDecimals` names how many it always shows: 0 reads 16, and 23.976 in full.
+    const shownDecimals = (step, held) => row.minDecimals ?? (row.trimZeros ? Math.min(held, Math.max(1, stepDecimals(step))) : null);
     const control = makeScrubInput({
       value: Number(widget?.value) || 0,
       min: Number(widget?.options?.min ?? -Infinity),

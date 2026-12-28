@@ -645,8 +645,9 @@ class FpsWidgetTests(unittest.TestCase):
         # Load Video's fps output is a FLOAT; an INT here would refuse the link
         # and would round 29.97 to 30, drifting the picture off its audio.
         self.assertEqual(declared, "FLOAT")
-        # step 1 is what makes it read and nudge like whole frames.
-        self.assertEqual(options["step"], 1.0)
+        # The frontend rounds a typed value to the step, so 1 made 29.97 a 30.
+        # The card's own arrows still go by whole frames.
+        self.assertEqual(options["step"], 0.001)
         self.assertLess(options["min"], 1.0)
 
     def test_a_fractional_rate_still_reaches_the_container(self):

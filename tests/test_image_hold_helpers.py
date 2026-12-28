@@ -81,6 +81,20 @@ class HoldTests(unittest.TestCase):
         picked = self.keep(token, [1])["saved"][0]["path"]
         self.assertEqual(picked, whole[1].replace("other", "portrait"))
 
+    def test_pictures_kept_one_at_a_time_without_a_counter_keep_their_own_names(self):
+        # Each click used to plan its picture as the only one, so the second
+        # was written over the first.
+        for batch, names in ((True, ["shoot_b001.png", "shoot_b002.png"]), (False, ["shoot_001.png", "shoot_002.png"])):
+            whole = [item["path"] for item in self.keep(self.hold(count=2, name_counter=False, name_batch=batch)[0])["saved"]]
+            self.assertEqual(whole, names)
+            for name in names:
+                (self.output / name).unlink()
+            token, _ = self.hold(count=2, name_counter=False, name_batch=batch)
+            for index, name in enumerate(names):
+                self.assertEqual(self.keep(token, [index])["saved"], [{"index": index, "path": name}])
+            for index, name in enumerate(names):
+                self.assertEqual((self.output / name).read_bytes(), f"picture {index}".encode())
+
     def test_a_request_cannot_name_a_place(self):
         token, _ = self.hold()
         for bad in ["../" + token, token + "/..", "", None, 5, token.upper(), "g" * 16]:

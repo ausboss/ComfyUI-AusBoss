@@ -34,20 +34,22 @@ function itemsOf(graph) {
 }
 
 // What the targets of `node` are, by id: { nodes: { id: [kind, title, dx, dy] },
-// groups: {...} }, or null when none of them is in the graph.
+// groups: {...} }, or null when it names none. A target that is not in the
+// graph (deleted since) is null: its number may be anybody's after a paste.
 export function describeTargets(node, targets) {
   const items = itemsOf(node?.graph);
   const [x, y] = placeOf(node);
   const described = {};
   for (const side of ["nodes", "groups"]) {
     const wanted = new Set([...(targets?.[side] ?? [])].map(String));
+    const gone = Object.fromEntries([...wanted].map((id) => [id, null]));
     const entries = items[side]
       .filter(({ item }) => wanted.has(String(item.id)))
       .map(({ item, kind }) => {
         const at = placeOf(item);
         return [String(item.id), [kind, String(item.title ?? ""), Math.round(at[0] - x), Math.round(at[1] - y)]];
       });
-    if (entries.length) described[side] = Object.fromEntries(entries);
+    if (wanted.size) described[side] = { ...gone, ...Object.fromEntries(entries) };
   }
   return Object.keys(described).length ? described : null;
 }
@@ -66,6 +68,9 @@ export function findTargets(node, described, pasted) {
   const found = { nodes: new Map(), groups: new Map() };
   for (const side of ["nodes", "groups"]) {
     for (const [id, hint] of Object.entries(described?.[side] ?? {})) {
+      // Not there when it was saved: a node with its number now is another
+      // one (the inside of a pasted box is renumbered without saying so).
+      if (hint === null && (pasted || items[side].some((entry) => String(entry.item.id) === id))) found[side].set(id, null);
       if (!Array.isArray(hint)) continue;
       const [kind, title, dx, dy] = hint;
       const alike = items[side].filter((entry) => entry.kind === kind && entry.item !== node).map((entry) => entry.item);
