@@ -20,6 +20,7 @@ cannot read gives no line, and the file saves as it always did.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -40,6 +41,8 @@ MODEL_KEYS = {
 LORA_FOLDERS = ("loras",)
 
 LORA_LOADER = "AUSBOSS_NODES_LoraLoader"
+# Core's If/Else Switch: "switch" says which of "on_true" and "on_false" runs.
+SWITCHES = ("ComfySwitchNode", "ComfySoftSwitchNode")
 
 
 def _is_link(value: Any) -> bool:
@@ -52,9 +55,41 @@ def _is_link(value: Any) -> bool:
 class _Graph:
     def __init__(self, prompt: dict):
         self.nodes = {str(key): node for key, node in prompt.items() if isinstance(node, dict)}
+        # What each switch passes on. None while it is being worked out, so a circle ends.
+        self._passed: dict[str, Any] = {}
 
     def node(self, link) -> dict | None:
+        link = self.resolve(link)
         return self.nodes.get(str(link[0])) if _is_link(link) else None
+
+    def is_switch(self, node_id: Any) -> bool:
+        return self.nodes.get(str(node_id), {}).get("class_type") in SWITCHES
+
+    def branches(self, node_id: Any) -> list[Any]:
+        """What a switch holds, the side that runs first. A switch only the
+        run can set (a text match, say) puts its off side first."""
+        inputs = self.inputs(self.nodes.get(str(node_id)))
+        sides = ["on_true", "on_false"] if self.is_on(inputs.get("switch")) else ["on_false", "on_true"]
+        return [inputs[side] for side in sides if side in inputs]
+
+    def is_on(self, value: Any) -> bool | None:
+        """A switch's setting, typed or from a Boolean node; None when only the run knows it."""
+        value = self.resolve(value)
+        if _is_link(value):
+            node = self.nodes.get(str(value[0])) or {}
+            value = self.inputs(node).get("value") if "Boolean" in str(node.get("class_type")) else None
+        return value if isinstance(value, bool) else None
+
+    def resolve(self, value: Any) -> Any:
+        """The link or typed value behind any switches ``value`` comes through."""
+        if not _is_link(value) or not self.is_switch(value[0]):
+            return value
+        node_id = str(value[0])
+        if node_id not in self._passed:
+            self._passed[node_id] = None
+            branches = self.branches(node_id)
+            self._passed[node_id] = self.resolve(branches[0]) if branches else None
+        return self._passed[node_id]
 
     @staticmethod
     def inputs(node: dict | None) -> dict:
@@ -70,7 +105,10 @@ class _Graph:
         queue = [str(start)]
         while queue:
             current = queue.pop(0)
-            for value in self.inputs(self.nodes.get(current)).values():
+            values = self.inputs(self.nodes.get(current)).values()
+            if self.is_switch(current):  # The side that is off never ran.
+                values = self.branches(current)[:1]
+            for value in values:
                 if _is_link(value) and str(value[0]) in self.nodes and str(value[0]) not in seen:
                     seen.add(str(value[0]))
                     order.append(str(value[0]))
@@ -79,6 +117,7 @@ class _Graph:
 
     def literal(self, value: Any, keys: tuple[str, ...], depth: int = 0):
         """A typed value, or the value a linked primitive node holds."""
+        value = self.resolve(value)
         if not _is_link(value):
             return value
         if depth > MAX_DEPTH:
@@ -91,11 +130,23 @@ class _Graph:
 
     def words(self, value: Any, depth: int = 0) -> str | None:
         """The text a STRING input carries: typed, or from a text node."""
+        if _is_link(value) and self.is_switch(value[0]) and depth <= MAX_DEPTH:
+            # What a text model wrote is not in the graph, only what it was
+            # told to do. The typed prompt on the other side says more.
+            sides = [self.resolve(side) for side in self.branches(value[0])]
+            sides.sort(key=lambda side: str((self.node(side) or {}).get("class_type")).startswith("TextGenerate"))
+            return next((found for found in (self.words(side, depth + 1) for side in sides) if found is not None), None)
         if isinstance(value, str):
             return value
         if not _is_link(value) or depth > MAX_DEPTH:
             return None
         inputs = self.inputs(self.node(value))
+        if isinstance(inputs.get("f_string"), str):
+            # Core's Format Text. A part only the run knows is left out.
+            def part(match):
+                return self.words(inputs.get(f"values.{match.group(1)}"), depth + 1) or ""
+
+            return re.sub(r"\{(\w+)\}", part, inputs["f_string"]).strip()
         for key in TEXT_KEYS:
             if key in inputs:
                 found = self.words(inputs[key], depth + 1)
@@ -110,6 +161,7 @@ class _Graph:
     def conditioning_text(self, link: Any, depth: int = 0) -> str | None:
         """The prompt behind a CONDITIONING link, through encoders and the
         nodes that pass conditioning on (ControlNet, guidance, inpaint)."""
+        link = self.resolve(link)
         node = self.node(link)
         if node is None or depth > MAX_DEPTH:
             return None
@@ -134,7 +186,10 @@ class _Graph:
 
 
 def _sampler(graph: _Graph, order: list[str]) -> dict | None:
-    """The settings of the nearest sampler upstream of the save node."""
+    """The settings of the nearest sampler upstream of the save node that has
+    a prompt. An upscaler's own sampler has none; it counts only when no
+    other sampler does."""
+    nearest = None
     for node_id in order:
         node = graph.nodes[node_id]
         inputs = graph.inputs(node)
@@ -175,8 +230,10 @@ def _sampler(graph: _Graph, order: list[str]) -> dict | None:
         settings["negative"] = graph.conditioning_text(negative) or ""
         settings["model_link"] = model_link
         settings["latent_link"] = inputs.get("latent_image")
-        return settings
-    return None
+        if settings["positive"].strip():
+            return settings
+        nearest = nearest or settings
+    return nearest
 
 
 def _lora_rows(graph: _Graph, node: dict) -> list[tuple[str, Any]]:
@@ -212,7 +269,7 @@ def _starts_from_a_picture(graph: _Graph, latent_link: Any, denoise: Any) -> boo
     start = graph.node(latent_link)
     if start is None:
         return False
-    first = str(latent_link[0])
+    first = str(graph.resolve(latent_link)[0])
     for node_id in [first] + graph.upstream(first):
         kind = str(graph.nodes[node_id].get("class_type", ""))
         if "VAEEncode" in kind or "Inpaint" in kind:
@@ -263,7 +320,7 @@ def civitai_parameters(
         model_node = graph.node(settings["model_link"])
         model_order = order
         if model_node is not None:
-            start = str(settings["model_link"][0])
+            start = str(graph.resolve(settings["model_link"])[0])
             model_order = [start] + graph.upstream(start)
         model_name = model_hash = None
         loras: list[tuple[str, Any, str]] = []

@@ -37,6 +37,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
 - **Save Image keeps your old file when a save fails.** With Counter off, a
   WebP wider or taller than 16,383 pixels emptied the file it was meant to
   replace.
+- **Save Image's Civitai choice finds the prompt in workflows with switches.**
+  A prompt that passed through an If/Else Switch was left out of the picture,
+  and after an upscale the settings were the upscaler's. Both are now the ones
+  that made the picture. Pictures saved before keep what they have.
 - **"Save this one" no longer overwrites the picture you saved before it.**
   With Auto save and Counter off, every picture of a batch was saved under the
   same name. Each now keeps its own number.

@@ -141,6 +141,69 @@ class CivitaiLineTests(unittest.TestCase):
         self.assertTrue(line(graph, "o9").startswith("the other branch\n"))
         self.assertTrue(line(graph, "9").startswith("a lighthouse at dusk"))
 
+    def switched_graph(self, **switches):
+        """A prompt and conditioning behind core's If/Else Switch, the way a workflow with options is wired."""
+        graph = sd15_graph()
+        graph.update({
+            "t": {"class_type": "AUSBOSS_NODES_Text", "inputs": {"text": "a red fox in snow"}},
+            "b": {"class_type": "AUSBOSS_NODES_Text", "inputs": {"text": "a blue car"}},
+            "off": {"class_type": "PrimitiveBoolean", "inputs": {"value": False}},
+            "f": {"class_type": "StringFormat", "inputs": {"f_string": "{a}\n\n{b}", "values.a": ["t", 0], "values.b": ["boxes", 5]}},
+            "boxes": {"class_type": "AUSBOSS_NODES_LayoutBoxes", "inputs": {"width": 1024}},
+            "s1": {"class_type": "ComfySwitchNode", "inputs": {"switch": switches.get("boxes", False), "on_false": ["t", 0], "on_true": ["f", 0]}},
+            "w": {"class_type": "TextGenerate", "inputs": {"prompt": "You write prompts. Rewrite this idea."}},
+            "s2": {"class_type": "ComfySwitchNode", "inputs": {"switch": switches.get("auto", ["off", 0]), "on_false": ["s1", 0], "on_true": ["w", 0]}},
+            "e": {"class_type": "CLIPTextEncode", "inputs": {"text": ["b", 0]}},
+            "s3": {"class_type": "ComfySwitchNode", "inputs": {"switch": switches.get("edit", False), "on_false": ["6", 0], "on_true": ["e", 0]}},
+        })
+        graph["6"]["inputs"]["text"] = ["s2", 0]
+        graph["3"]["inputs"]["positive"] = ["s3", 0]
+        return graph
+
+    def test_a_prompt_is_found_behind_switches(self):
+        self.assertTrue(line(self.switched_graph()).startswith("a red fox in snow\nNegative prompt: blurry\n"))
+        # The branch that ran is the one written down.
+        self.assertTrue(line(self.switched_graph(edit=True)).startswith("a blue car\n"))
+        # Text with a part nobody typed keeps the part somebody did.
+        self.assertTrue(line(self.switched_graph(boxes=True)).startswith("a red fox in snow\n"))
+
+    def test_a_prompt_a_model_wrote_falls_back_to_the_typed_one(self):
+        # What the model wrote is not in the graph, and its instructions are not the prompt.
+        self.assertTrue(line(self.switched_graph(auto=True)).startswith("a red fox in snow\n"))
+        # A switch set by something only the run knows.
+        graph = self.switched_graph(auto=["r", 0])
+        graph["r"] = {"class_type": "RegexMatch", "inputs": {"string": ["t", 0], "regex_pattern": "x"}}
+        self.assertTrue(line(graph).startswith("a red fox in snow\n"))
+
+    def test_an_upscale_after_the_picture_does_not_hide_its_prompt(self):
+        graph = sd15_graph()
+        graph.update({
+            "u1": {"class_type": "UNETLoader", "inputs": {"unet_name": "upscaler.safetensors"}},
+            "u2": {"class_type": "VAEEncode", "inputs": {"pixels": ["8", 0]}},
+            "u3": {"class_type": "SeedVR2Conditioning", "inputs": {"model": ["u1", 0], "vae_conditioning": ["u2", 0]}},
+            "u4": {"class_type": "KSampler", "inputs": {
+                "seed": 1, "steps": 1, "cfg": 1, "sampler_name": "euler", "scheduler": "simple", "denoise": 1,
+                "model": ["u1", 0], "positive": ["u3", 0], "negative": ["u3", 1], "latent_image": ["u2", 0],
+            }},
+            "u5": {"class_type": "VAEDecode", "inputs": {"samples": ["u4", 0]}},
+        })
+        graph["9"]["inputs"]["images"] = ["u5", 0]
+        text = line(graph)
+        self.assertTrue(text.startswith("a lighthouse at dusk, oil paint\n"))
+        self.assertIn("Steps: 20,", text)
+        self.assertIn("Model: dreamshaper_8", text)
+
+    def test_a_long_or_circular_chain_of_switches_ends(self):
+        graph = sd15_graph()
+        graph["s0"] = {"class_type": "PrimitiveBoolean", "inputs": {"value": False}}
+        for number in range(1, 200):
+            before = [f"s{number - 1}", 0]
+            graph[f"s{number}"] = {"class_type": "ComfySwitchNode", "inputs": {"switch": before, "on_false": before, "on_true": before}}
+        graph["6"]["inputs"]["text"] = ["s199", 0]
+        self.assertIn("Steps: 20", line(graph))
+        graph["s0"] = {"class_type": "ComfySwitchNode", "inputs": {"switch": ["s199", 0], "on_false": ["s199", 0], "on_true": ["s199", 0]}}
+        self.assertIn("Steps: 20", line(graph))
+
     def test_no_sampler_or_an_odd_graph_gives_no_line(self):
         self.assertIsNone(line({"1": {"class_type": "LoadImage", "inputs": {"image": "x.png"}}, "9": {"class_type": "AUSBOSS_NODES_SaveImage", "inputs": {"images": ["1", 0]}}}))
         self.assertIsNone(line(None))
