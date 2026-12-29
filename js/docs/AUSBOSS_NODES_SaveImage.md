@@ -149,6 +149,9 @@ not hold, so a plain ComfyUI picture always says no resources were found.
 Pick **Civitai** in the Embed switch before saving pictures you mean to
 upload.
 
+Picture viewers that show a prompt often read the same line, so **Civitai**
+also helps when a viewer finds no prompt in your pictures.
+
 ### Technical details
 
 - The line is the one A1111 writes (`parameters` text in PNG, EXIF
@@ -164,7 +167,7 @@ upload.
   line, so its page shows no workflow to copy. The workflow is still in the
   file for anyone who downloads it.
 - It is built from the run's own graph, walking up from this node to the
-  nearest sampler (KSampler, KSamplerAdvanced, SamplerCustom and
+  nearest sampler with a prompt (KSampler, KSamplerAdvanced, SamplerCustom and
   SamplerCustomAdvanced), its prompt encoder, and the checkpoint or
   diffusion model and LoRAs on its model input. LoRA Loader 🆎 rows that are
   off or at strength 0 are left out. A graph with no sampler gets no line.
@@ -173,6 +176,10 @@ upload.
   VAEs are not listed; Civitai does not credit a picture to them.
 - A prompt made while the graph runs (Prompt Variations 🆎) is written as
   the text typed into its node.
+- A prompt behind core's If/Else Switch is read from the side that ran. When
+  a text model rewrote the prompt, the one you typed is written.
+- After an upscale with its own sampler, the line describes the sampler that
+  has a prompt.
 - Videos cannot carry it: Civitai reads only the `prompt` and `workflow`
   tags of an mp4 or webm.
 
