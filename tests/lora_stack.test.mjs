@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import {
   BYPASS_MODE,
@@ -1131,6 +1132,30 @@ test("the stack layout puts a header before each group with its on count", async
   assert.equal(uniqueGroupName([groupRow("a", "group 1")]), "Group 2");
   assert.equal(hasGroupName(rows, "g"), true);
   assert.equal(hasGroupName(rows, "g", "G"), false, "a group may change its own case");
+});
+
+test("the template search finds every typed word, in any order and case", async () => {
+  const { filterTemplates } = await import("../js/shared/lora_stack.mjs");
+  const list = ["Night city 04", "Night portrait", "Portrait 04"].map((name) => ({ name, rows: [] }));
+  const names = (query) => filterTemplates(list, query).map((entry) => entry.name);
+  assert.deepEqual(names(""), list.map((entry) => entry.name));
+  assert.deepEqual(names("   "), list.map((entry) => entry.name));
+  assert.deepEqual(names("PORTRAIT"), ["Night portrait", "Portrait 04"]);
+  assert.deepEqual(names("04 night"), ["Night city 04"]);
+  assert.deepEqual(names("nothing"), []);
+  assert.deepEqual(filterTemplates(null, "x"), []);
+});
+
+// Issue 523: 85 saved templates made a popup 2764 px tall in a 1100 px
+// window, with no scrollbar and no search, so most could not be reached.
+test("the template popup scrolls its list and has a search box", () => {
+  const source = readFileSync(new URL("../js/lora_loader/index.js", import.meta.url), "utf8");
+  const popup = source.slice(source.indexOf("function openTemplates("), source.indexOf("// ---------- row menu ----------"));
+  assert.match(popup, /el\("div", "ausboss-lora-list ausboss-lora-template-list"\)/);
+  assert.match(popup, /list\.append\(row\)/);
+  assert.doesNotMatch(popup, /menu\.append\(row\)/);
+  assert.match(popup, /filterTemplates\(/);
+  assert.match(source, /\.ausboss-lora-list \{[^}]*overflow-y: auto; max-height: 48vh/);
 });
 
 test("templates keep groups", async () => {
