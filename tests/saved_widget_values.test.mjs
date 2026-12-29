@@ -134,6 +134,7 @@ const LAST_GUARDED_INPUT = {
   AUSBOSS_NODES_Krea2Encode: "vlm_reference",
   AUSBOSS_NODES_Krea2OutpaintModelPatch: "placement",
   AUSBOSS_NODES_LaMaInpaint: "preview",
+  AUSBOSS_NODES_LoadImage: "ratio",
   AUSBOSS_NODES_LoadImagePad: "source_image",
   AUSBOSS_NODES_LoraLoader: "on_missing",
   AUSBOSS_NODES_MathExpression: "c",
@@ -174,6 +175,8 @@ const APPENDED_SINCE = {
     remove_specks: "number", close_gaps: "number", grow_frames: "number", smooth_frames: "number" },
   AUSBOSS_NODES_SelectFrame: { preview: "toggle" },
   AUSBOSS_NODES_LoraLoader: { on_missing: "combo", curve: "socket" },
+  // The upload button's saved "image" can sit where flip is now.
+  AUSBOSS_NODES_LoadImage: { flip: "combo" },
   AUSBOSS_NODES_Krea2Encode: { mask: "socket", reference_curve: "socket", reference_size: "combo" },
   // Sockets, which hold no saved value.
   AUSBOSS_NODES_Compare: { filename: "socket" },

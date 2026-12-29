@@ -33,6 +33,7 @@ from nodes._curve_helpers import (  # noqa: E402
     schedule_at,
     strength_at_noise,
 )
+from nodes import _lora_helpers  # noqa: E402
 from nodes._lora_helpers import parse_lora_stack, stack_fingerprint  # noqa: E402
 from nodes.node_strength_curve import AusBossStrengthCurve  # noqa: E402
 
@@ -45,6 +46,21 @@ class PointTests(unittest.TestCase):
 
     def test_objects_and_lists_both_work_and_a_repeated_place_keeps_the_last(self):
         self.assertEqual(parse_points([{"x": 0, "y": 0.5}, [0, 0.25], [1, 1]]), [(0.0, 0.25), (1.0, 1.0)])
+
+    def test_a_rows_drawn_curve_is_read_from_the_stack(self):
+        def read(curve):
+            return parse_lora_stack(json.dumps([{"id": "a", "name": "a.safetensors", "curve": curve}]))[0]
+
+        self.assertEqual(read([[0, 1], [1, 0]])["points"], [(0.0, 1.0), (1.0, 0.0)])
+        self.assertFalse(read([[0, 1], [1, 0]])["curve"])
+        self.assertIsNone(read([[0, 1], [1, 1]])["points"])
+        for other in (True, False, None, "yes", []):
+            self.assertIsNone(read(other)["points"])
+        self.assertTrue(read(True)["curve"])
+        with self.assertRaisesRegex(ValueError, "a.safetensors"):
+            read([["x", 1]])
+        fade, rise = [read(c) for c in ([[0, 1], [1, 0]], [[0, 0], [1, 1]])]
+        self.assertNotEqual(stack_fingerprint([fade]), stack_fingerprint([rise]))
 
     def test_empty_is_a_flat_line_at_one(self):
         for raw in (None, "", "[]", []):
@@ -142,6 +158,15 @@ class LoraRowTests(unittest.TestCase):
             {"id": "c", "name": "c.safetensors"},
         ]))
         self.assertEqual([row["curve"] for row in rows], [True, False, False])
+
+    def test_a_linked_curve_reaches_only_its_own_row(self):
+        rows = parse_lora_stack('[{"id": "a", "name": "a.safetensors"}, {"id": "b", "name": "b.safetensors"}]')
+        out = _lora_helpers.apply_linked_curves(rows, {"curve_b": [1, 0], "curve_gone": [1, 0], "strength_a": 0.5})
+        self.assertNotIn("own_curve", out[0])
+        self.assertEqual(out[1]["own_curve"], [1.0, 0.0])
+        self.assertEqual(_lora_helpers.apply_linked_curves(rows, {"curve_a": None}), rows)
+        for name in ("curve", "curve_", "curve_a b", "strength_a", None):
+            self.assertFalse(_lora_helpers.is_row_curve_input(name), name)
 
     def test_the_mark_changes_the_cache_key_and_old_rows_keep_theirs(self):
         plain = parse_lora_stack('[{"id": "a", "name": "a.safetensors"}]')
@@ -258,6 +283,18 @@ class CoreHookTests(unittest.TestCase):
              patch.object(lora, "_load_lora_file", lambda path: self.lora):
             return lora.apply_lora_stack(self.patcher, clip, rows, curve=curve)
 
+    def test_a_curve_from_cores_curve_editor_reads_like_ours(self):
+        import comfy_api.latest  # noqa: F401  (first: comfy_api.input needs it)
+        from comfy_api.input import CurveInput
+
+        for points in ([[0, 1], [1, 0]], [[0, 0], [0.25, 0.08], [0.75, 0.92], [1, 1]], [[0, 1], [0.4, 0.2], [1, 0.7]]):
+            theirs = as_schedule(CurveInput.from_raw({"points": points, "interpolation": "monotone_cubic"}))
+            self.assertEqual(len(theirs), CURVE_SAMPLES)
+            for a, b in zip(theirs, build_schedule(points)):
+                self.assertAlmostEqual(a, b, places=9)
+        straight = as_schedule(CurveInput.from_raw({"points": [[0, 1], [0.5, 0], [1, 1]], "interpolation": "linear"}))
+        self.assertAlmostEqual(straight[25], 0.5)
+
     def test_core_keyframes_follow_the_schedule_step_by_step(self):
         from nodes._curve_helpers import hook_keyframes
 
@@ -350,6 +387,58 @@ class CoreHookTests(unittest.TestCase):
         # Both loaders follow their own curve: 0.5 fading out plus 0.25 fading in.
         self.assertEqual(self.lora_strength_per_step(both), [0.5, 0.4375, 0.375, 0.3125])
         self.assertEqual(self.lora_strength_per_step(self.patcher), [0.0] * 4, "the plain model runs clean after")
+
+    def own(self, rows, **curves):
+        from nodes import _lora_helpers as lora
+
+        return lora.apply_linked_curves(rows, {f"curve_{row_id}": curve for row_id, curve in curves.items()})
+
+    def test_each_row_can_follow_a_curve_of_its_own(self):
+        both = [{"id": "a", "name": "a.safetensors", "strength": 0.5, "strength_clip": 0},
+                {"id": "b", "name": "b.safetensors", "strength": 0.25, "strength_clip": 0}]
+        fade_in = build_schedule("[[0, 0], [1, 1]]")
+        rows = self.own(parse_lora_stack(json.dumps(both)), a=build_schedule(FADE_OUT), b=fade_in)
+        model, _ = self.stack(rows, None)
+        # 0.5 fading out plus 0.25 fading in, with nothing in the loader's curve input.
+        self.assertEqual(self.lora_strength_per_step(model), [0.5, 0.4375, 0.375, 0.3125])
+        self.assertEqual(self.lora_strength_per_step(self.patcher), [0.0] * 4, "the plain model runs clean after")
+        # One row on its own curve, the other marked for the shared one.
+        both[1]["curve"] = True
+        rows = self.own(parse_lora_stack(json.dumps(both)), a=build_schedule(FADE_OUT))
+        model, _ = self.stack(rows, fade_in)
+        self.assertEqual(self.lora_strength_per_step(model), [0.5, 0.4375, 0.375, 0.3125])
+
+    def test_a_moving_curve_stops_at_the_same_limit_as_a_flat_one(self):
+        class Adapter:
+            multiplier = 0.0
+
+        curve, adapter = _lora_helpers.LoraCurve([2.0, 0.0]), Adapter()
+        curve.add_row(6.0, [adapter])
+        curve.set_strength(2.0)
+        self.assertEqual(adapter.multiplier, _lora_helpers.STRENGTH_LIMIT)
+        curve.add_row(-6.0, [negative := Adapter()])
+        curve.set_strength(2.0)
+        self.assertEqual(negative.multiplier, -_lora_helpers.STRENGTH_LIMIT)
+
+    def test_a_rows_own_curve_wins_over_the_shared_one_and_a_flat_one_is_a_steady_strength(self):
+        row = [{"id": "a", "name": "a.safetensors", "strength": 0.8, "strength_clip": 0, "curve": True}]
+        rows = self.own(parse_lora_stack(json.dumps(row)), a=build_schedule(FADE_OUT))
+        model, _ = self.stack(rows, build_schedule("[[0, 0], [1, 1]]"))
+        self.assertEqual(self.lora_strength_per_step(model), [0.8, 0.6, 0.4, 0.2])
+        flat = self.own(parse_lora_stack(json.dumps(row)), a=build_schedule("[[0, 1], [1, 1]]", high=0.5))
+        model, _ = self.stack(flat, build_schedule(FADE_OUT))
+        self.assertEqual(self.lora_strength_per_step(model), [0.4] * 4)
+
+    def test_a_curve_drawn_on_the_row_is_followed_and_a_wire_takes_its_place(self):
+        row = [{"id": "a", "name": "a.safetensors", "strength": 0.8, "strength_clip": 0, "curve": [[0, 1], [1, 0]]}]
+        rows = parse_lora_stack(json.dumps(row))
+        model, _ = self.stack(rows, None)
+        self.assertEqual(self.lora_strength_per_step(model), [0.8, 0.6, 0.4, 0.2])
+        # The loader's shared curve leaves it alone; a wire on the row wins.
+        model, _ = self.stack(rows, build_schedule("[[0, 0], [1, 1]]"))
+        self.assertEqual(self.lora_strength_per_step(model), [0.8, 0.6, 0.4, 0.2])
+        model, _ = self.stack(self.own(rows, a=[0.5]), None)
+        self.assertEqual(self.lora_strength_per_step(model), [0.4] * 4)
 
     def test_a_lora_that_matches_nothing_is_reported(self):
         from nodes import _lora_helpers as lora

@@ -726,13 +726,45 @@ class LinkedRowStrengthTests(unittest.TestCase):
             self.skipTest(f"node module not importable offline: {exc}")
         optional = AusBossLoraLoader.INPUT_TYPES()["optional"]
         self.assertIn("strength_rb2", optional)
-        self.assertEqual(optional["strength_rb2"][0], "FLOAT")
+        self.assertEqual(optional["strength_rb2"][0], "FLOAT,INT")
+        self.assertIn("curve_rb2", optional)
+        self.assertEqual(optional["curve_rb2"][0], "FLOATS,CURVE")
         self.assertNotIn("strength_", optional)
         self.assertNotIn("bogus", optional)
         # The listed inputs are unchanged and new ones come last: saved
         # workflows keep their slots.
         self.assertEqual(list(optional), ["clip", "trigger_separator", "on_missing", "curve"])
         self.assertFalse(_lora_helpers.is_row_strength_input("curve"))
+
+    def test_a_prompt_being_checked_lists_its_own_row_inputs(self):
+        # ComfyUI checks only the nodes behind inputs a node lists. A Curve
+        # Editor wired to nothing but a row was skipped and failed at run.
+        import contextvars
+
+        try:
+            from nodes.node_lora_loader import AusBossLoraLoader
+        except Exception as exc:  # pragma: no cover - needs the package importable
+            self.skipTest(f"node module not importable offline: {exc}")
+        prompt = {"prompt": {
+            "1": {"class_type": "AUSBOSS_NODES_LoraLoader",
+                  "inputs": {"loras": "[]", "curve_a": ["2", 0], "strength_b": ["3", 0], "curve": ["2", 0]}},
+            "4": {"class_type": "Other", "inputs": {"curve_z": ["2", 0]}},
+        }}
+        before = json.dumps(prompt)
+
+        def check():
+            self.assertIs(_lora_helpers.note_row_inputs(prompt), prompt)
+            return AusBossLoraLoader.INPUT_TYPES()["optional"]
+
+        optional = contextvars.copy_context().run(check)
+        self.assertEqual(list(optional)[-2:], ["curve_a", "strength_b"])
+        self.assertEqual(optional["curve_a"][0], "FLOATS,CURVE")
+        self.assertNotIn("curve_z", list(optional))
+        self.assertEqual(json.dumps(prompt), before)
+        # Anything outside that request, such as the node list, is unchanged.
+        self.assertNotIn("curve_a", list(AusBossLoraLoader.INPUT_TYPES()["optional"]))
+        for odd in (None, [], {}, {"prompt": 3}, {"prompt": {"1": None, "2": {"class_type": "AUSBOSS_NODES_LoraLoader"}}}):
+            self.assertIs(contextvars.copy_context().run(_lora_helpers.note_row_inputs, odd), odd)
 
     def test_comfyui_hands_a_row_input_to_the_node(self):
         # ComfyUI passes a node only inputs it can look up; this is its own lookup.
@@ -742,7 +774,9 @@ class LinkedRowStrengthTests(unittest.TestCase):
         except Exception as exc:  # pragma: no cover - needs ComfyUI on the path
             self.skipTest(f"ComfyUI not importable: {exc}")
         kind, category, _info = get_input_info(AusBossLoraLoader, "strength_rb2")
-        self.assertEqual((kind, category), ("FLOAT", "optional"))
+        self.assertEqual((kind, category), ("FLOAT,INT", "optional"))
+        kind, category, _info = get_input_info(AusBossLoraLoader, "curve_rb2")
+        self.assertEqual((kind, category), ("FLOATS,CURVE", "optional"))
         self.assertEqual(get_input_info(AusBossLoraLoader, "bogus"), (None, None, None))
 
     def test_load_loras_applies_the_linked_strength(self):

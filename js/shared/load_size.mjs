@@ -9,6 +9,13 @@ export const CROP_GRID = Object.freeze(["top left", "top", "top right", "left", 
 // The choices that cut something off, so the kept part matters.
 export const CROP_MODES = Object.freeze(["crop to fill", "crop", "crop to ratio"]);
 
+// Which way the picture is mirrored. It happens before the size, so a crop
+// keeps a side of the flipped picture.
+export const flipAxes = (flip) => ({
+  across: flip === "horizontal" || flip === "both",
+  down: flip === "vertical" || flip === "both",
+});
+
 const roundHalfUp = (value) => Math.floor(value + 0.5);
 const whole = (value, fallback) => (Number.isFinite(Number(value)) ? Math.trunc(Number(value)) : fallback);
 // Nearest multiple, never below one step.

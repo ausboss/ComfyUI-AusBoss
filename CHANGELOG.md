@@ -4,6 +4,21 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **ComfyUI's own Curve Editor now works with LoRA Loader 🆎 and Krea 2
+  Encode 🆎.** Wire it in wherever a Strength Curve goes. The Curve Editor
+  draws in Nodes 2.0 only, so Strength Curve stays for the classic view.
+- **Each LoRA in LoRA Loader 🆎 can have its own strength curve, drawn on its
+  row.** Click the small line beside the strength, pick a fade or drag the
+  points. No extra nodes. You can also drop a curve's wire on a row. The
+  loader's `curve` input still sets one curve for several rows, and saved
+  workflows run as before.
+- **Load Image 🆎 can flip the picture.** Flip mirrors it left to right,
+  upside down or both, before any crop, and the mask flips with it.
+- **LoRA Loader 🆎 keeps a wire dropped on a row when a curve is wired in
+  too.** Reopening such a workflow lost the row's number wire, so the row ran
+  at its own strength.
+- **ComfyUI now checks the nodes wired to a LoRA row before a run.** A
+  mistake in one stops the run at once with its name, not halfway through.
 - **LaMa Inpaint 🆎 is retired.** The node search no longer lists it.
   Workflows that already use it keep running. "Replace with AusBoss nodes" no
   longer swaps other LaMa nodes for it.

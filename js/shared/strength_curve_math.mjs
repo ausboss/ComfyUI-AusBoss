@@ -158,3 +158,25 @@ export function tagPlace({ x, y, width, height, box, points = [], radius = 7, ga
   }
   return best;
 }
+
+// The curve as a tiny line for a button: an SVG path in a width x height box
+// with `pad` left free around it. `linear` joins the points with straight lines.
+export function curveIconPath(points, width, height, { pad = 1.5, linear = false } = {}) {
+  const places = linear ? points.map(([x]) => x) : Array.from({ length: 13 }, (_, i) => i / 12);
+  const levels = linear ? points.map(([, y]) => clamp01(y)) : curveValues(points, places);
+  return places.map((place, i) => {
+    const x = pad + place * (width - pad * 2);
+    const y = pad + (1 - levels[i]) * (height - pad * 2);
+    return `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`;
+  }).join("");
+}
+
+// The curve a node draws, read off its widgets: Strength Curve, or ComfyUI's
+// own Curve Editor. Null for any other source.
+export function nodeCurve(node) {
+  const value = (name) => node?.widgets?.find((widget) => widget?.name === name)?.value;
+  if (node?.type === "AUSBOSS_NODES_StrengthCurve") return { points: parsePoints(value("points") ?? ""), linear: false };
+  if (node?.type !== "CurveEditor") return null;
+  const curve = value("curve");
+  return Array.isArray(curve?.points) ? { points: parsePoints(curve.points), linear: curve.interpolation === "linear" } : null;
+}

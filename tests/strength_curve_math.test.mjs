@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 
 import {
   MAX_POINTS, PRESETS, addPoint, curveValues, movePoint, parsePoints, pointsText, presetOf, removePoint, strengthOf, tagPlace,
+  curveIconPath, nodeCurve,
 } from "../js/shared/strength_curve_math.mjs";
 
 const close = (actual, expected) => actual.forEach((value, i) => assert.ok(Math.abs(value - expected[i]) < 1e-6, `${value} vs ${expected[i]}`));
@@ -69,4 +70,18 @@ test("the hover readout never covers a point", () => {
   const crowd = [[110, 80], [90, 80], [110, 110]];
   const placed = tagPlace({ ...spot, width: 20, height: 10, box, points: crowd });
   assert.equal(crowd.filter((p) => covers(placed, p, 20, 10)).length, 0);
+});
+
+test("a button's tiny line runs corner to corner for a fade out", () => {
+  const path = curveIconPath([[0, 1], [1, 0]], 18, 12);
+  assert.ok(path.startsWith("M1.5 1.5L") && path.endsWith("L16.5 10.5"), path);
+  assert.equal(curveIconPath([[0, 1], [0.5, 0], [1, 1]], 12, 12, { pad: 0, linear: true }), "M0.0 0.0L6.0 12.0L12.0 0.0");
+});
+
+test("a wired curve is read off Strength Curve and ComfyUI's Curve Editor, nothing else", () => {
+  const ours = { type: "AUSBOSS_NODES_StrengthCurve", widgets: [{ name: "points", value: "[[0,1],[1,0]]" }] };
+  assert.deepEqual(nodeCurve(ours).points, [[0, 1], [1, 0]]);
+  const core = { type: "CurveEditor", widgets: [{ name: "curve", value: { points: [[0, 0], [1, 1]], interpolation: "linear" } }] };
+  assert.deepEqual(nodeCurve(core), { points: [[0, 0], [1, 1]], linear: true });
+  for (const other of [null, {}, { type: "CurveEditor" }, { type: "KSampler", widgets: [] }]) assert.equal(nodeCurve(other), null);
 });

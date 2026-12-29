@@ -149,7 +149,7 @@ showing the number coming in. The bar behind the name follows it.
   to it, so a row at 1.0 / 0.5 fed 0.6 runs at 0.6 / 0.3.
 - Gear menu → **Linked strength wires** shows the wire (the default), shows
   it only while the pointer is on the loader or the number's node, or hides
-  it.
+  it. A row's own curve wire follows the same setting.
 
 ### Technical details
 
@@ -164,14 +164,29 @@ A row can change strength while the picture is made: strong at the start
 and gone by the end, say, so a style LoRA sets the look and the fine detail
 at the end comes out clean.
 
-1. Wire a Strength Curve 🆎 into the loader's `curve` input.
-2. Each row now shows a small curve mark beside its strength. The first
-   curve you wire marks every row (teal). Click a mark, or right-click the
-   row and pick **Keep a steady strength**, for a row that should stay as
-   it is; its mark turns gray. **Follow the strength curve** in the same
-   menu turns it back on.
+1. Click the small line beside a row's strength.
+2. Pick **fade out**, **fade in**, **ease out** or **ease in**, or drag the
+   points yourself. Double-click adds a point, right-click removes it.
+3. Click anywhere else to close it. The button now shows the shape of the
+   curve in teal. **steady** takes the curve off again.
 
-A row that follows the curve runs at its own strength times the curve: a row
+Each row has its own curve, and nothing is added to your graph. If you would
+rather not see the button on every row, turn off **Curve button on every
+row** in the gear menu; right-click a row and pick **Draw its own curve…**
+to get to it.
+
+**One curve for several rows:** wire a curve into the loader's `curve`
+input, from ComfyUI's own Curve Editor (it draws in Nodes 2.0) or Strength
+Curve 🆎. The first one you wire is followed by every row without a curve of
+its own. To change one row, click its button and pick **steady** or
+**loader's curve**.
+
+**A wire for one row:** drop the curve's wire on that row instead. Its
+button turns dashed, and the wire is used in place of a curve drawn on the
+row. Click the button to jump to the node, or right-click the row and pick
+**Unlink its own curve**.
+
+A row with a curve runs at its own strength times the curve: a row
 at 0.8 with a fade out goes from 0.8 down to 0. It works with every model
 file: full size, fp8, fp8 scaled and int8.
 
@@ -183,8 +198,11 @@ layer's result as the layer runs, and the model's weights are never
 rewritten. Before every step the loader sets each following row to its
 strength times the curve at that step. "Where in the run" is read by the
 step's noise level, the way ComfyUI reads hook keyframes, so it lines up
-with Krea 2 Encode's `reference_curve`. In the `loras` text a following row
-has `"curve": true`; in an API prompt, link `curve` and set that on the rows.
+with Krea 2 Encode's `reference_curve`. In the `loras` text a
+row's own curve is a list of points, each a place in the run and a level from
+0 to 1: `"curve": [[0, 1], [1, 0]]` fades out. `"curve": true` follows the
+loader's `curve` input instead. A wire on one row is an input named
+`curve_<row id>`, which exists only while a curve is linked to that row.
 
 A moving curve costs a little speed and no memory: on Krea 2 each step ran
 3 to 8% slower, the same on every model file we tried. A flat curve

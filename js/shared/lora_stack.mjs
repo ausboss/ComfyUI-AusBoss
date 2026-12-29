@@ -4,6 +4,8 @@
 // master-toggle memory. DOM wiring lives in js/lora_loader/index.js;
 // everything here runs under node:test.
 
+import { parsePoints, pointsText } from "./strength_curve_math.mjs";
+
 export const STRENGTH_MIN = -10;
 export const STRENGTH_MAX = 10;
 export const DEFAULT_STEP = 0.05;
@@ -51,7 +53,8 @@ export function normalizeRows(parsed) {
       const group = groupName(entry.group);
       if (group) row.group = group;
       if (group && entry.group_off === true) row.group_off = true;
-      if (entry.curve === true) row.curve = true;
+      const curve = entry.curve === true || drawnPoints(entry.curve);
+      if (curve) row.curve = curve;
     }
     return row;
   }));
@@ -73,6 +76,30 @@ export function serializeRows(rows) {
 // A row with `curve` follows the Strength Curve wired into the loader's
 // `curve` input: its model strength is scaled step by step
 // (nodes/_lora_helpers.py). A row without it keeps one strength all the way.
+// `curve` can also be a list of [where, value] points: the row's own curve,
+// drawn in its popup, which needs no node and no wire.
+
+const atFull = (points) => points.every(([, y]) => y === 1);
+
+// A row's `curve` as clean points, or null when it is not a drawn curve.
+// Full strength all the way is no curve at all.
+export function drawnPoints(curve) {
+  if (!Array.isArray(curve) || !curve.length) return null;
+  const points = JSON.parse(pointsText(parsePoints(curve)));
+  return atFull(points) ? null : points;
+}
+
+export const followsShared = (row) => row?.curve === true;
+
+// One row with the curve drawn on it; full strength all the way takes it off.
+export function drawCurve(rows, id, points) {
+  return rows.map((row) => {
+    if (row.id !== id) return row;
+    const { curve, ...rest } = row;
+    const drawn = drawnPoints(points);
+    return drawn ? { ...rest, curve: drawn } : rest;
+  });
+}
 
 // The rows with these ids made to follow the curve (on) or keep steady.
 export function followCurve(rows, ids, on) {
@@ -84,11 +111,12 @@ export function followCurve(rows, ids, on) {
   });
 }
 
-// A curve wired into a loader where no row follows one yet: every row does.
-// Once any row is marked the person has chosen, and nothing changes.
+// A curve wired into a loader where no row follows one yet: every row does,
+// save the ones with a curve drawn on them. Once any row is marked the
+// person has chosen, and nothing changes.
 export function rowsForNewCurve(rows) {
-  if (rows.some((row) => row.curve)) return rows;
-  return followCurve(rows, rows.map((row) => row.id), true);
+  if (rows.some(followsShared)) return rows;
+  return followCurve(rows, rows.filter((row) => !row.curve).map((row) => row.id), true);
 }
 
 export function reorderRows(rows, from, to) {

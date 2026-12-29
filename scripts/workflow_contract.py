@@ -163,6 +163,13 @@ def named_copy_problems(node: dict) -> list[str]:
         slots = serialized_widget_names(node)
         if slots is None:
             return [f"node {node['id']} has no known serialized widget slot mapping"]
+        if "upload" in keys and slots[-1:] == ["upload"]:
+            # The upload button comes last, so an input added since the save
+            # sits in front of it. The save has no value for that input.
+            slots = slots[:-1]
+            while slots and slots[-1] not in keys:
+                slots = slots[:-1]
+            slots = [*slots, "upload"]
         last = max((slots.index(key) for key in keys if key in slots), default=-1) + 1
         unmatched = keys - set(slots)
         unmatched.update(key for index, key in enumerate(slots[:last]) if key not in keys or index >= len(values))

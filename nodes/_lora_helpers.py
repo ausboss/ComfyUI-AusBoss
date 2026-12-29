@@ -11,6 +11,7 @@ import json
 import os
 import re
 from collections import OrderedDict
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,20 @@ def clamp_strength(value: Any, fallback: float = 1.0) -> float:
     except (TypeError, ValueError):
         return fallback
     return max(-STRENGTH_LIMIT, min(STRENGTH_LIMIT, number))
+
+
+def _row_points(value: Any, name: str) -> list[tuple[float, float]] | None:
+    """The points of a curve drawn on the row, or None for a row without one."""
+    if not isinstance(value, list) or not value:
+        return None
+    from ._curve_helpers import parse_points
+
+    try:
+        points = parse_points(value)
+    except ValueError as exc:
+        raise ValueError(f"The curve on '{name}' cannot be read. {exc}") from None
+    # Full strength all the way is no curve at all.
+    return None if all(y == 1.0 for _, y in points) else points
 
 
 def parse_lora_stack(raw: str | None) -> list[dict[str, Any]]:
@@ -71,8 +86,10 @@ def parse_lora_stack(raw: str | None) -> list[dict[str, Any]]:
                 "strength_clip": clamp_strength(entry.get("strength_clip", strength), strength),
                 "enabled": enabled,
                 "triggers": str(entry.get("triggers") or "").strip(),
-                # The row follows the node's strength curve when one is linked.
+                # true: the row follows the node's strength curve when one is
+                # linked. A list of points: a curve drawn on the row itself.
                 "curve": entry.get("curve") is True,
+                "points": _row_points(entry.get("curve"), name),
             }
         )
     return rows
@@ -82,10 +99,62 @@ def parse_lora_stack(raw: str | None) -> list[dict[str, Any]]:
 # strength_<row id>, made by the frontend when a value is dropped on the row.
 ROW_STRENGTH_PREFIX = "strength_"
 _ROW_INPUT = re.compile(r"^strength_[A-Za-z0-9_-]{1,64}$")
+# A Strength Curve dropped on a row arrives the same way, as curve_<row id>.
+ROW_CURVE_PREFIX = "curve_"
+_ROW_CURVE_INPUT = re.compile(r"^curve_[A-Za-z0-9_-]{1,64}$")
 
 
 def is_row_strength_input(name: Any) -> bool:
     return isinstance(name, str) and bool(_ROW_INPUT.match(name))
+
+
+def is_row_curve_input(name: Any) -> bool:
+    return isinstance(name, str) and bool(_ROW_CURVE_INPUT.match(name))
+
+
+# The row inputs of the prompt being checked right now. ComfyUI checks, and
+# unwraps the values of, only the nodes it reaches through inputs a node
+# lists; a node wired to nothing but a row was skipped, and ComfyUI's Curve
+# Editor then failed on its own value.
+_checked_row_inputs: ContextVar[tuple[str, ...]] = ContextVar("ausboss_lora_row_inputs", default=())
+
+
+def row_inputs_being_checked() -> tuple[str, ...]:
+    return _checked_row_inputs.get()
+
+
+def note_row_inputs(json_data: Any) -> Any:
+    """Keep the names of a prompt's linked LoRA rows while ComfyUI checks it; the prompt is not changed."""
+    names: set[str] = set()
+    prompt = json_data.get("prompt") if isinstance(json_data, dict) else None
+    for node in prompt.values() if isinstance(prompt, dict) else ():
+        if not isinstance(node, dict) or node.get("class_type") != "AUSBOSS_NODES_LoraLoader":
+            continue
+        inputs = node.get("inputs")
+        if isinstance(inputs, dict):
+            names.update(name for name in inputs if is_row_strength_input(name) or is_row_curve_input(name))
+    _checked_row_inputs.set(tuple(sorted(names)))
+    return json_data
+
+
+def apply_linked_curves(rows: list[dict[str, Any]], linked: dict[str, Any]) -> list[dict[str, Any]]:
+    """Rows with each linked curve as the row's own (``own_curve``).
+
+    A row's own curve takes the place of the loader's shared one for that row,
+    marked or not. The row's strength still multiplies it.
+    """
+    from ._curve_helpers import as_schedule
+
+    curves = {
+        name[len(ROW_CURVE_PREFIX):]: as_schedule(value)
+        for name, value in linked.items()
+        if is_row_curve_input(name)
+    }
+    return [
+        {**row, "own_curve": curves[row["id"]]}
+        if row.get("id") and curves.get(row["id"]) is not None else row
+        for row in rows
+    ]
 
 
 def apply_linked_strengths(rows: list[dict[str, Any]], linked: dict[str, Any]) -> list[dict[str, Any]]:
@@ -422,7 +491,7 @@ class LoraCurve:
     def set_strength(self, value: float):
         for strength, adapters in self.rows:
             for adapter in adapters:
-                adapter.multiplier = strength * value
+                adapter.multiplier = clamp_strength(strength * value)
 
     def strength_for(self, model_sampling, sigma, first: bool) -> float:
         """The curve at this step. ``sigma`` is the step's noise level as the model gets it (a tensor)."""
@@ -569,28 +638,31 @@ def apply_lora_stack(
 
     With a ``curve`` (a schedule from _curve_helpers), a row marked to follow
     it is loaded in core's bypass mode and its strength moves with the curve
-    step by step (``LoraCurve``). The row's CLIP half is applied as usual.
+    step by step (``LoraCurve``). The row's CLIP half is applied as usual. A
+    row with a curve of its own follows that one instead: a linked one
+    (``own_curve``), else the one drawn on the row (``points``).
     """
     import comfy.sd
 
-    follower = None
-    effective = rows
-    if curve is not None and any(row.get("curve") and row["enabled"] for row in rows):
-        from ._curve_helpers import keyframe_plan
+    from ._curve_helpers import build_schedule
 
-        plan = keyframe_plan(curve)
-        if len(plan) == 1:
-            # A flat curve is a plain strength: nothing to schedule.
-            # Scaled copies; ``missing`` still gets the caller's own rows, which
-            # the node matches by identity to keep a skipped row's words out.
-            effective = [{**row, "strength": clamp_strength(row["strength"] * plan[0][1])}
-                         if row.get("curve") else row for row in rows]
-        else:
-            follower = LoraCurve(curve)
+    shared = LoraCurve(curve) if curve is not None else None
+    followers: list[LoraCurve] = []
 
-    for given, row in zip(rows, effective):
+    for given in rows:
+        row = given
         if not row["enabled"]:
             continue
+        own = row.get("own_curve")
+        if own is None and row.get("points"):
+            own = build_schedule(row["points"])
+        follower = LoraCurve(own) if own is not None else shared if row.get("curve") else None
+        if follower is not None and len(follower.plan) == 1:
+            # A flat curve is a plain strength: nothing to schedule.
+            # A scaled copy; ``missing`` still gets the caller's own row, which
+            # the node matches by identity to keep a skipped row's words out.
+            row = {**row, "strength": clamp_strength(row["strength"] * follower.plan[0][1])}
+            follower = None
         strength_clip = row["strength_clip"] if clip is not None else 0.0
         if row["strength"] == 0 and strength_clip == 0:
             continue
@@ -622,10 +694,12 @@ def apply_lora_stack(
             raise ValueError(
                 unreadable_lora_message(row["name"], unreadable_lora_reason(path), detail)
             ) from exc
-        if follower is not None and row.get("curve"):
+        if follower is not None:
             parts, known = 0, True
             if row["strength"] != 0:
                 model, parts = _curve_row(model, lora_sd, row["strength"], follower)
+                if follower not in followers:
+                    followers.append(follower)
             if strength_clip != 0:
                 before = patch_total(None, clip)
                 clip = _patch_clip_only(clip, lora_sd, strength_clip)
@@ -646,11 +720,13 @@ def apply_lora_stack(
         # and future, and never fires on a LoRA that actually did something.
         if before is not None and after is not None and after == before:
             _warn_no_effect(row["name"], base_model_family(read_safetensors_metadata(path)))
-    if follower is not None and follower.rows:
+    followers = [follower for follower in followers if follower.rows]
+    if followers:
         from comfy.patcher_extension import WrappersMP
 
         model = model.clone()
-        model.add_wrapper_with_key(WrappersMP.APPLY_MODEL, CURVE_WRAPPER_KEY, follower)
+        for follower in followers:
+            model.add_wrapper_with_key(WrappersMP.APPLY_MODEL, CURVE_WRAPPER_KEY, follower)
     return model, clip
 
 
@@ -666,6 +742,7 @@ def stack_fingerprint(rows: list[dict[str, Any]]) -> str:
         parts.append(
             f"{row['name']}|{row['strength']}|{row['strength_clip']}|{row['enabled']}|{identity}"
             + ("|curve" if row.get("curve") else "")
+            + (f"|{row['points']}" if row.get("points") else "")
         )
     return ";".join(parts)
 
@@ -1060,6 +1137,8 @@ def register_lora_routes() -> None:
     if prompt_server is None or getattr(prompt_server, "_ausboss_lora_routes", False):
         return
     prompt_server._ausboss_lora_routes = True
+    if callable(getattr(prompt_server, "add_on_prompt_handler", None)):
+        prompt_server.add_on_prompt_handler(note_row_inputs)
     from ._route_errors import safe_route_error
 
     @prompt_server.routes.get("/ausboss/lora/list")

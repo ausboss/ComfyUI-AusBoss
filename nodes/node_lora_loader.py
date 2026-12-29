@@ -6,9 +6,12 @@ from ._curve_helpers import as_schedule
 from ._execution_helpers import ignore_extra_inputs
 from ._lora_helpers import (
     MISSING_MODES,
+    apply_linked_curves,
     apply_linked_strengths,
     apply_lora_stack,
+    is_row_curve_input,
     is_row_strength_input,
+    row_inputs_being_checked,
     collect_trigger_words,
     missing_lora_rows,
     parse_lora_stack,
@@ -20,19 +23,30 @@ from ._lora_helpers import (
 
 
 class _OptionalWithRowStrengths(dict):
-    """The node's optional inputs, plus strength_<row id> for any row.
+    """The node's optional inputs, plus strength_<row id> and curve_<row id> for any row.
 
-    ComfyUI passes a node only the inputs it declares. A row's strength input
-    exists only while something is linked to that row, so its name is not
-    known ahead: this dict answers for any such name.
+    ComfyUI passes a node only the inputs it declares. A row's own inputs
+    exist only while something is linked to that row, so their names are not
+    known ahead: this dict answers for any such name. While ComfyUI checks a
+    prompt it also lists that prompt's own (``note_row_inputs``), so the nodes
+    wired to a row are checked like any other.
     """
 
+    def __init__(self, inputs):
+        super().__init__(inputs)
+        for name in row_inputs_being_checked():
+            self[name] = self[name]
+
     def __contains__(self, key):
-        return super().__contains__(key) or is_row_strength_input(key)
+        return super().__contains__(key) or is_row_strength_input(key) or is_row_curve_input(key)
 
     def __getitem__(self, key):
+        if not super().__contains__(key) and is_row_curve_input(key):
+            return ("FLOATS,CURVE", {
+                "tooltip": "A strength curve for one row. It takes the place of the loader's curve for that row.",
+            })
         if not super().__contains__(key) and is_row_strength_input(key):
-            return ("FLOAT", {
+            return ("FLOAT,INT", {
                 "forceInput": True,
                 "tooltip": "A linked strength for one row. The CLIP strength keeps its ratio.",
             })
@@ -109,12 +123,13 @@ class AusBossLoraLoader:
                 ),
                 # Appended last: saved workflows keep links by slot.
                 "curve": (
-                    "FLOATS",
+                    "FLOATS,CURVE",
                     {
                         "tooltip": (
-                            "A strength curve, from Strength Curve 🆎. Rows marked to "
-                            "follow it change strength step by step: the row's strength "
-                            "times the curve."
+                            "A strength curve, from ComfyUI's Curve Editor or Strength "
+                            "Curve 🆎. Rows marked to follow it change strength step by step: the row's strength "
+                            "times the curve. To give one row a curve of its own, "
+                            "drop the wire on that row."
                         ),
                     },
                 ),
@@ -137,9 +152,12 @@ class AusBossLoraLoader:
 
     def load_loras(self, model, loras: str, clip=None, trigger_separator=", ", on_missing="error",
                    curve=None, **linked):
-        rows = apply_linked_strengths(parse_lora_stack(loras), linked)
+        rows = apply_linked_curves(apply_linked_strengths(parse_lora_stack(loras), linked), linked)
         schedule = as_schedule(curve)
-        if schedule is not None and not any(row["curve"] and row["enabled"] for row in rows):
+        if schedule is not None and not any(
+            row["curve"] and row["enabled"] and row.get("own_curve") is None and not row.get("points")
+            for row in rows
+        ):
             print("[AusBoss] LoRA Loader: a strength curve is wired, but no enabled row follows it. "
                   "Click a row's curve mark to make it follow.")
         missing: list[dict] = []

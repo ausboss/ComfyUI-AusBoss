@@ -127,19 +127,22 @@ def build_schedule(points: Any, low: float = 0.0, high: float = 1.0, count: int 
 
 
 def as_schedule(value: Any) -> list[float] | None:
-    """A schedule from a FLOATS link: a list of numbers, or one number for a flat line.
+    """A schedule from a FLOATS link (a list of numbers, or one number for a
+    flat line) or a CURVE link (core's Curve Editor, read at CURVE_SAMPLES places).
 
     None stays None (nothing linked). Values are held to 0..SCHEDULE_LIMIT.
     """
     if value is None:
         return None
+    if callable(getattr(value, "to_lut", None)):
+        value = value.to_lut(CURVE_SAMPLES)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         items = [value]
     else:
         try:
             items = [float(item) for item in value]
         except (TypeError, ValueError):
-            raise ValueError("The curve input takes a list of numbers (FLOATS), like Strength Curve's output.") from None
+            raise ValueError("The curve input takes a curve from Curve Editor or Strength Curve, or a list of numbers (FLOATS).") from None
     if not items:
         return None
     out = []

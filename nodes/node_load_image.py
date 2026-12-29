@@ -5,9 +5,11 @@ from __future__ import annotations
 from ._execution_helpers import ignore_extra_inputs
 from ._load_image_helpers import (
     CROP_SIDES,
+    FLIPS,
     RATIOS,
     SIZE_MODES,
     apply_load_size,
+    flip_picture,
     frames_to_image_and_mask,
     plan_load_size,
 )
@@ -24,7 +26,8 @@ class AusBossLoadImage:
         "Size can stay off, or bring the picture to a megapixel count, a "
         "longest side, a scale, a box it must fit inside, or a box it fills "
         "by cropping. It can also cut a piece or a shape out of the picture "
-        "without resizing, keeping the side you choose. The node shows the "
+        "without resizing, keeping the side you choose, and flip the picture "
+        "left to right or upside down. The node shows the "
         "picture going in and coming out, with both sizes, before you run."
     )
     SEARCH_ALIASES = [
@@ -36,6 +39,8 @@ class AusBossLoadImage:
         "longest side",
         "crop",
         "aspect ratio",
+        "flip",
+        "mirror",
         "ausboss",
     ]
 
@@ -171,6 +176,19 @@ class AusBossLoadImage:
                     },
                 ),
             },
+            # Appended after a release: optional, so older API prompts still run.
+            "optional": {
+                "flip": (
+                    list(FLIPS),
+                    {
+                        "default": "off",
+                        "tooltip": (
+                            "horizontal swaps left and right, like a mirror. "
+                            "vertical turns the picture upside down. both does both."
+                        ),
+                    },
+                ),
+            },
         }
 
     RETURN_TYPES = ("IMAGE", "MASK", "INT", "INT", "STRING", "INT", "INT")
@@ -210,9 +228,11 @@ class AusBossLoadImage:
         enlarge=True,
         crop_from="center",
         ratio="1:1",
+        flip="off",
     ):
         path = resolve_input_path(image)
         picture, mask = frames_to_image_and_mask(load_image_frames(path))
+        picture, mask = flip_picture(picture, mask, str(flip))
         source_w, source_h = int(picture.shape[2]), int(picture.shape[1])
         plan = plan_load_size(
             source_w,

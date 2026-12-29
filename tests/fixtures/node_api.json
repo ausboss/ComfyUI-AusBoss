@@ -975,7 +975,9 @@
       "crop_from",
       "ratio"
     ],
-    "optional": [],
+    "optional": [
+      "flip"
+    ],
     "outputs": [
       [
         "IMAGE",
