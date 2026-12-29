@@ -737,6 +737,16 @@ export function upsertTemplate(list, template) {
   return next;
 }
 
+// Every typed word must be in the name, in any order: "04 night" finds
+// "Night city 04".
+export function filterTemplates(list, query) {
+  const words = String(query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  return (Array.isArray(list) ? list : []).filter((entry) => {
+    const name = String(entry?.name ?? "").toLowerCase();
+    return words.every((word) => name.includes(word));
+  });
+}
+
 export function removeTemplate(list, name) {
   const key = String(name ?? "").toLowerCase();
   return (Array.isArray(list) ? list : []).filter(

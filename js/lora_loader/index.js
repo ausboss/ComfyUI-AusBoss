@@ -49,6 +49,7 @@ import {
   applyTemplate,
   cycleMasterToggle,
   duplicateLoraKeys,
+  filterTemplates,
   importNeedsSeparateStrengths,
   importSummary,
   isScrubbing,
@@ -516,11 +517,15 @@ function installStyles() {
   .ausboss-lora-menu > button.ausboss-lora-delete-all { border-top: 1px solid #574047; margin-top: 6px; padding-top: 8px; }
   .ausboss-lora-templates { min-width: 240px; padding: 8px; gap: 6px; display: flex;
     flex-direction: column; }
+  .ausboss-lora-templates .ausboss-lora-search { margin: 0; flex: none; }
+  .ausboss-lora-templates .ausboss-lora-search[hidden] { display: none; }
+  .ausboss-lora-list.ausboss-lora-template-list { padding: 0; scrollbar-gutter: auto; }
   .ausboss-lora-template-row { display: flex; align-items: center; gap: 4px; }
   .ausboss-lora-template-row > button:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; text-align: left; border: none;
     background: transparent; color: inherit; padding: 6px 8px; border-radius: 4px; cursor: pointer; }
-  .ausboss-lora-template-row > button:first-child:hover { background: #2c3238; }
+  .ausboss-lora-template-row > button:first-child:hover,
+  .ausboss-lora-template-row.highlight > button:first-child { background: #2c3238; }
   .ausboss-lora-template-x { flex: none; width: 22px; height: 22px; border: none; border-radius: 4px;
     background: transparent; color: #9ba2aa; cursor: pointer; font-size: 14px; line-height: 1; }
   .ausboss-lora-template-x:hover { background: #2c3238; color: #ff8a80; }
@@ -2122,61 +2127,106 @@ function saveTemplates(list) {
   } catch {}
 }
 
+// The search box shows once there are more templates than this; fewer are
+// all in view.
+const TEMPLATE_SEARCH_FROM = 8;
+
 function openTemplates(state, anchor) {
   const menu = el("div", "ausboss-lora-menu ausboss-lora-templates");
-  const rebuild = () => {
-    menu.textContent = "";
-    const saveRow = el("div", "ausboss-lora-custom");
-    const nameInput = el("input");
-    nameInput.placeholder = "Save current as...";
-    nameInput.title = "Name this stack; saving over an existing name replaces it";
-    const saveButton = el("button", "ausboss-lora-add", "Save");
-    saveButton.type = "button";
-    const save = () => {
-      const template = templateFromRows(nameInput.value, state.rows);
-      if (!template) return;
-      saveTemplates(upsertTemplate(loadTemplates(), template));
-      nameInput.value = "";
-      rebuild();
-    };
-    saveButton.addEventListener("click", save);
-    nameInput.addEventListener("keydown", (event) => {
-      keepKeyInField(event);
-      if (event.key === "Enter" && !isAppShortcut(event)) save();
-    });
-    saveRow.append(nameInput, saveButton);
-    menu.append(saveRow);
+  const saveRow = el("div", "ausboss-lora-custom");
+  const nameInput = el("input");
+  nameInput.placeholder = "Save current as...";
+  nameInput.title = "Name this stack; saving over an existing name replaces it";
+  const saveButton = el("button", "ausboss-lora-add", "Save");
+  saveButton.type = "button";
+  saveRow.append(nameInput, saveButton);
+  const search = el("input", "ausboss-lora-search");
+  search.placeholder = "Search templates...";
+  search.setAttribute("aria-label", "Search templates");
+  const list = el("div", "ausboss-lora-list ausboss-lora-template-list");
+  menu.append(saveRow, search, list);
 
+  let place = null;
+  let shown = [];
+  let highlight = -1;
+  const applyRows = (template) => {
+    closePopup();
+    commitRows(state, applyTemplate(template), { structural: true });
+    fitNode(state);
+  };
+  const markHighlight = () => {
+    [...list.children].forEach((row, index) => row.classList.toggle("highlight", index === highlight));
+    list.children[highlight]?.scrollIntoView({ block: "nearest" });
+  };
+  const renderList = () => {
     const templates = loadTemplates();
-    if (!templates.length) {
-      menu.append(el("div", "ausboss-lora-empty", "No saved templates yet."));
-      return;
+    const scrollTop = list.scrollTop;
+    search.hidden = templates.length <= TEMPLATE_SEARCH_FROM;
+    if (search.hidden) search.value = "";
+    shown = filterTemplates(templates, search.value);
+    highlight = -1;
+    list.textContent = "";
+    if (!shown.length) {
+      list.append(el("div", "ausboss-lora-empty",
+        templates.length ? "No templates match." : "No saved templates yet."));
     }
-    for (const template of templates) {
+    for (const template of shown) {
       const row = el("div", "ausboss-lora-template-row");
       const apply = el("button", "", template.name);
       apply.type = "button";
       apply.title = `Replace this node's rows with "${template.name}" (${template.rows.length} LoRA${template.rows.length === 1 ? "" : "s"})`;
-      apply.addEventListener("click", () => {
-        closePopup();
-        commitRows(state, applyTemplate(template), { structural: true });
-        fitNode(state);
-      });
+      apply.addEventListener("click", () => applyRows(template));
       const remove = el("button", "ausboss-lora-template-x", "×");
       remove.type = "button";
       remove.title = `Delete "${template.name}"`;
       remove.addEventListener("click", (event) => {
         event.stopPropagation();
         saveTemplates(removeTemplate(loadTemplates(), template.name));
-        rebuild();
+        renderList();
       });
       row.append(apply, remove);
-      menu.append(row);
+      list.append(row);
     }
+    list.scrollTop = scrollTop;
+    place?.();
   };
-  rebuild();
-  openPopup(menu, anchor.getBoundingClientRect(), { width: 240 });
-  menu.querySelector("input")?.focus();
+
+  const save = () => {
+    const template = templateFromRows(nameInput.value, state.rows);
+    if (!template) return;
+    saveTemplates(upsertTemplate(loadTemplates(), template));
+    nameInput.value = "";
+    // The whole list again, at the one just saved.
+    search.value = "";
+    renderList();
+    highlight = shown.findIndex((entry) => entry.name === template.name);
+    markHighlight();
+  };
+  saveButton.addEventListener("click", save);
+  nameInput.addEventListener("keydown", (event) => {
+    keepKeyInField(event);
+    if (event.key === "Enter" && !isAppShortcut(event)) save();
+  });
+  search.addEventListener("input", () => { list.scrollTop = 0; renderList(); });
+  search.addEventListener("keydown", (event) => {
+    keepKeyInField(event);
+    if (isAppShortcut(event)) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      highlight = moveHighlight(highlight, event.key === "ArrowDown" ? 1 : -1, shown.length);
+      markHighlight();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      // Applying replaces the rows, so Enter in an empty box does nothing
+      // until a template is highlighted.
+      const template = shown[highlight] ?? (search.value.trim() ? shown[0] : null);
+      if (template) applyRows(template);
+    }
+  });
+
+  renderList();
+  ({ place } = openPopup(menu, anchor.getBoundingClientRect(), { width: 260 }));
+  (search.hidden ? nameInput : search).focus();
 }
 
 // ---------- row menu ----------

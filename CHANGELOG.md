@@ -4,6 +4,9 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **LoRA Loader 🆎's templates list scrolls and has a search box.** A long
+  list ran off the bottom of the window, so most of it could not be reached,
+  and the only box to type in was the one that names a new template.
 - **ComfyUI's own Curve Editor now works with LoRA Loader 🆎 and Krea 2
   Encode 🆎.** Wire it in wherever a Strength Curve goes. The Curve Editor
   draws in Nodes 2.0 only, so Strength Curve stays for the classic view.

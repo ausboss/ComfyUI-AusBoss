@@ -231,8 +231,9 @@ The bar rides the empty middle of the output-slot band, so the node spends
 its height on rows, not chrome. Left to right:
 
 - **▤ templates** — save the current stack under a name, or apply/delete a
-  saved one. Templates are kept in this browser and shared by every
-  workflow opened in it.
+  saved one. With more than eight saved, a search box finds one by any words
+  in its name, and Enter applies the first match. Templates are kept in this
+  browser and shared by every workflow opened in it.
 - **master pill** — cycles *mixed → all on → all off → back to the mixed
   setup it destroyed*. Every hand-made row toggle refreshes that memory, so
   an accidental master click is always one more click from home.
