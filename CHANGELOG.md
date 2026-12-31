@@ -4,6 +4,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **Save Image 🆎 and Save Video 🆎 can keep your file's own name, without its
+  ending in the middle.** Type `%Load Image.image%-upscaled` in Filename, with
+  the title of the node that loads your picture, and `cat.png` is saved as
+  `cat-upscaled`. It used to be `cat.png-upscaled`.
 - **The Load button on the Crop + Rotate + Pad nodes 🆎 is easier to spot.**
   It is now solid teal, like the picked Inputs or Outputs tab above it.
 - **H3 Prompt Writer 🆎 no longer tells H3 to keep a picture's colours.** The

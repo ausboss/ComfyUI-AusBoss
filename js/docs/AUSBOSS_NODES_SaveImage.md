@@ -23,7 +23,9 @@ file's name. A caption on the `caption_text` input writes the paired `.txt`.
   `%date:yyyy-MM-dd%` is today's date, `%KSampler.seed%` is a setting of
   another node (its title or type, a dot, the setting's name), and
   `%width%` and `%height%` are the picture's size. A token can name a
-  folder too: `%date:yyyy-MM-dd%/shot`. The list is under "Name tokens"
+  folder too: `%date:yyyy-MM-dd%/shot`. To keep your picture's own name, use
+  the title of the node that loads it: `%Load Image.image%-upscaled` saves
+  `cat.png` as `cat-upscaled`. The list is under "Name tokens"
   below.
 - **Path preview**: the name this save will produce, in the order the tags
   are appended: `prefix[_YYYY-MM-DD][_HH-mm-ss][_WIDTHxHEIGHT][_#####][_b###]`.
@@ -126,7 +128,7 @@ be, apart from the size, which only a run knows.
 | Token | Becomes |
 |---|---|
 | `%date:yyyy-MM-dd%` | The date and time in the form you give: `yyyy` year, `MM` month, `dd` day, `hh` hour, `mm` minute, `ss` second. |
-| `%KSampler.seed%` | A setting of another node: the node's title or type, a dot, then the setting's name. |
+| `%KSampler.seed%` | A setting of another node: the node's title or type, a dot, then the setting's name. A picture or clip gives its name without the `.png` or `.mp4`. |
 | `%width%`, `%height%` | The picture's size in pixels. |
 | `%year%`, `%month%`, `%day%` | The date of the save. |
 | `%hour%`, `%minute%`, `%second%` | The time of the save. |

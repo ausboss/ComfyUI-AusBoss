@@ -16,6 +16,7 @@ const core = (app, text) => {
   calls.push(text);
   if (text === "%date:yyyy-MM-dd%") return "2026-03-07";
   if (text === "%KSampler.seed%") return String(app.seed);
+  if (text.startsWith("%Your picture.")) return app.picture;
   if (text === "%boom.now%") throw new Error("no such node");
   return text;
 };
@@ -25,6 +26,17 @@ test("the browser fills the date and the settings of other nodes", () => {
   assert.equal(filledName("%date:yyyy-MM-dd%/img_%KSampler.seed%", app, core), "2026-03-07/img_1234");
   assert.equal(filledName("plain name", app, core), "plain name");
   assert.equal(filledName(undefined, app, core), "");
+});
+
+test("a picked picture or clip gives its name without its ending", () => {
+  const name = (picture) => filledName("%Your picture.image%-upscaled", { picture }, core);
+  assert.equal(name("grandma_1998.jpg"), "grandma_1998-upscaled");
+  assert.equal(name("my.old photo.PNG [output]"), "my.old photo-upscaled");
+  assert.equal(name("clip.mp4"), "clip-upscaled");
+  // Only a picture's or a clip's ending goes: other settings stay whole.
+  assert.equal(name("model_v1.5"), "model_v1.5-upscaled");
+  assert.equal(name("style.safetensors"), "style.safetensors-upscaled");
+  assert.equal(name(""), "-upscaled");
 });
 
 test("the size and time tokens are left for the server and never reach ComfyUI's utility", () => {
