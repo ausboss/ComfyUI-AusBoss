@@ -4,6 +4,10 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **H3 Prompt Writer 🆎 no longer tells H3 to keep a picture's colours.** The
+  prompt always said so, even for a picture that only shows a person, so a
+  dark photo worked against a line like "on a sunny beach". Now the light
+  comes from your line. A **style** picture still sets the look.
 - **LoRA Loader 🆎's templates list scrolls and has a search box.** A long
   list ran off the bottom of the window, so most of it could not be reached,
   and the only box to type in was the one that names a new template.

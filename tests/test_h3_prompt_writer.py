@@ -80,7 +80,8 @@ def moments(text):
 
 
 def shots(text, **options):
-    return split_sections(write_prompt(text, **options))["detailed_description"].split("\n")[1:]
+    lines = split_sections(write_prompt(text, **options))["detailed_description"].split("\n")
+    return lines if lines[0].startswith("[Shot") else lines[1:]
 
 
 def parts_of(text, **options):
@@ -677,7 +678,6 @@ class PictureJobTests(unittest.TestCase):
     def test_starting_on_a_picture_stays_in_it(self):
         parts = parts_of("She walks.", jobs={1: "start on it"})
         self.assertIn("<Subject 1> is as in <Picture 1>.", parts["detailed_description"])
-        self.assertIn("keeps the look, the light and the colours of <Picture 1>", parts["detailed_description"])
         self.assertNotIn("The background", parts["retention_analysis"])
 
     def test_a_person_can_end_on_a_picture(self):
@@ -743,9 +743,9 @@ class ShotFlowTests(unittest.TestCase):
         self.assertIn("Each place keeps its own light and colours.", parts["detailed_description"])
         self.assertNotIn("colours and the film grain", parts["detailed_description"])
 
-    def test_one_place_gives_the_colours(self):
-        parts = parts_of("@1 sits in @2.", seconds=8, jobs={1: "person", 2: "place"})
-        self.assertIn("the film grain of <Picture 2>", parts["detailed_description"])
+    def test_the_light_comes_from_the_line_not_the_pictures(self):
+        parts = parts_of("@1 sits in @2 on a sunny day.", seconds=8, jobs={1: "person", 2: "place"})
+        self.assertTrue(parts["detailed_description"].startswith("[Shot 1] "))
 
     def test_a_thing_leaves_its_background_behind(self):
         parts = parts_of("@1 spins on a glass table.", seconds=8, jobs={1: "thing"})
@@ -1075,7 +1075,8 @@ class VideoJobTests(unittest.TestCase):
     def test_an_edit_with_a_place_picture_takes_the_place_and_look_from_it(self):
         parts = parts_of("The hallway looks like @1.", jobs={1: "place"}, video="change something")
         self.assertIn("<Video 1> supplies the action, the timing, the camera movement and the sound.", parts["subject_definitions"])
-        self.assertIn("the colours and the film grain of <Picture 1>", parts["detailed_description"])
+        self.assertIn("with the same layout, light and colours", parts["subject_definitions"])
+        self.assertNotIn("Retain the look of <Video 1>", parts["detailed_description"])
         self.assertNotIn("is in the shot", parts["detailed_description"])
 
     def test_an_edit_about_someone_still_keeps_them(self):
@@ -2425,10 +2426,9 @@ class PromptBugBatchTests(unittest.TestCase):
         plain = parts_of("", seconds=6, jobs={1: "person"}, video="swap the person")["summary"]
         self.assertNotIn("audio reuse", plain)
 
-    def test_only_a_place_or_start_picture_sets_the_look(self):
-        for job in ("outfit", "thing"):
-            self.assertNotIn("film grain", write_prompt("He wears @1.", seconds=6, jobs={1: job}), job)
-        self.assertIn("film grain of <Picture 1>", write_prompt("He sits in @1.", seconds=6, jobs={1: "place"}))
+    def test_no_picture_sets_the_look(self):
+        for job in ("person", "character sheet", "place", "outfit", "thing", "start on it"):
+            self.assertNotIn("The target video keeps", write_prompt("He is with @1.", seconds=6, jobs={1: job}), job)
 
     def test_change_something_puts_an_unnamed_outfit_on_the_video_person(self):
         parts = parts_of("Add a hat.", seconds=6, jobs={1: "outfit"}, video="change something")
