@@ -23,8 +23,6 @@ from ._h3_cast_helpers import (
     PLACE,
     REVOICE,
     SHEET,
-    START as START_JOB,
-    END as END_JOB,
     STYLE,
     SWAP,
     SOUND_GOES_ON,
@@ -196,8 +194,6 @@ def speech_runs_on(script, seconds):
     return carried, cut_off
 
 HOLD = f"{MAIN} holds still"  # What fills the time before a first moment set later.
-KEEP_LOOK = "The target video keeps the look, the light and the colours of {picture}."
-KEEP_COLOURS = "The target video keeps the colours and the film grain of {picture}."
 OWN_COLOURS = "Each place keeps its own light and colours."
 ONE_SHOT = "One continuous shot with no cuts."
 EVERY_PLACE = "Every shot is a new place."
@@ -1308,15 +1304,12 @@ def script_parts(script, seconds, camera="", look="", sound="", say=None, cast=N
     cuts = [script.moments[shot[0]] for shot in shots_of(script)[1:]]
     new_view = [not moment.back and not framing(without_speech(moment)) for moment in cuts]
     new_places = last > 1 and not cast.of(PLACE) and any(new_view) and all(new_view)
-    # Only a place, a start frame or a person sets the look; an outfit, a thing or a style never does.
-    first = next(iter(cast.of(PLACE) or cast.of(START_JOB) or cast.of(PERSON, SHEET, PERFORMER, END_JOB)), None)
     if not style and cast.video == EDIT and not cast.of(PLACE):
         style = VIDEO_LOOKS[EDIT]
     if not style and len(cast.of(PLACE)) > 1:
         style = OWN_COLOURS
-    elif not style and (first or cast.video in VIDEO_LOOKS):
-        words = KEEP_LOOK if cast.opens else KEEP_COLOURS
-        style = (cast.video != EDIT and VIDEO_LOOKS.get(cast.video)) or words.format(picture=picture_label(first.picture if first else 1))
+    elif not style and cast.video != EDIT:  # A picture says who or what is in it. The light and the colours come from the script.
+        style = VIDEO_LOOKS.get(cast.video, "")
     takes = [EVERY_PLACE] if new_places else []
     if last == 1 and (len(script.moments) > 1 or cast.moves or script.one_take):
         takes = [ONE_SHOT]
