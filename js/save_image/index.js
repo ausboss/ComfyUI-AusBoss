@@ -348,6 +348,10 @@ function buildCard(node) {
     if (event.target.closest("button,input,select")) event.stopPropagation();
   });
 
+  // A name taken from another node's setting (%Load Image.image%) changes
+  // there, not here, so the path preview catches up when the mouse arrives.
+  root.addEventListener("pointerenter", () => state.refresh());
+
   state.refresh = () => {
     if (!state.alive) return;
     const values = readValues(node);

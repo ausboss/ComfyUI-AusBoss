@@ -14,6 +14,9 @@
 
 const SERVER_TOKENS = new Set(["width", "height", "year", "month", "day", "hour", "minute", "second"]);
 const TOKEN = /%([^%]+)%/g;
+// The ending of a picture or clip picked on another node, and the folder tag
+// ComfyUI may add after it: `cat.png` or `cat.png [output]`.
+const MEDIA_ENDING = /\.(png|jpe?g|webp|avif|jxl|gif|bmp|tiff?|mp4|webm|mov|mkv|avi|m4v)( \[(input|output|temp)\])?$/i;
 
 const coreReplace = () => globalThis.comfyAPI?.utils?.applyTextReplacements;
 
@@ -25,7 +28,9 @@ export function filledName(value, app, replace = coreReplace()) {
   return raw.replace(TOKEN, (match, name) => {
     if (SERVER_TOKENS.has(name)) return match;
     try {
-      return String(replace(app, match));
+      // A name built from another file's name reads cat-upscaled, not
+      // cat.png-upscaled.
+      return String(replace(app, match)).replace(MEDIA_ENDING, "");
     } catch {
       return match;
     }
