@@ -259,6 +259,8 @@ function installStyles() {
     .ausboss-transform-button:is(:focus-visible,:focus-within){outline:1px solid ${BRAND};outline-offset:1px}
     .ausboss-transform-button:active{background:#183330}
     .ausboss-transform-button.ausboss-transform-open{color:#a6e6e0;background:#152728;border-color:#386864}
+    .ausboss-transform-button.ausboss-transform-source-action{padding:0 16px;border:0;border-radius:5px;background:${BRAND};color:#04201d;font-size:12px}
+    .ausboss-transform-button.ausboss-transform-source-action:hover{filter:brightness(1.12)}
     .ausboss-transform-file{position:relative;text-align:center;overflow:hidden}.ausboss-transform-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
     .ausboss-transform-modal{position:fixed;inset:0;z-index:100000;background:#101214;color:#e6e8ea;font:13px system-ui;display:grid;grid-template-rows:42px minmax(0,1fr) auto}
     .ausboss-transform-header{display:flex;align-items:center;gap:12px;padding:0 12px;border-bottom:1px solid #30343a;background:#17191c}
