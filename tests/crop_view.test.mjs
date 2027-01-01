@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-import { boxesFromAlpha, contextRoom, cropView, roomAfterDrag, roomAtStart, shareOf, stageBox, namePlace } from "../js/shared/crop_math.mjs";
+import { boxesFromAlpha, contextRoom, cropView, customNumbers, roomAfterDrag, roomAtStart, shareOf, stageBox, namePlace } from "../js/shared/crop_math.mjs";
 import { visibleRows } from "../js/shared/widget_card_math.mjs";
 import { planPaintedMask } from "../js/shared/live_sources.mjs";
 
@@ -59,6 +59,34 @@ test("a drag starts from the room there is and moves with the pointer", () => {
   assert.equal(roomAfterDrag(room, "top", -40), Math.round((room + 40) / 8) * 8);
   assert.equal(roomAfterDrag(room, "bottom", -5000), 0);
   assert.equal(roomAfterDrag(room, "bottom", 5000, 1000), 1000);
+});
+
+test("picking custom keeps the crop a pick gave, to the pixel", () => {
+  let checked = 0;
+  for (const item of CASES) {
+    for (const context of ["tight", "normal", "wide"]) {
+      const picked = cropView(item, { ...item.values, context });
+      if (!picked.box) continue;
+      const own = cropView(item, { ...item.values, ...customNumbers(context, picked.box), context: "custom" });
+      assert.deepEqual([own.rect, own.size], [picked.rect, picked.size], `${context}: ${JSON.stringify(item)}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked > 100);
+  // No painted part known yet: the same room on a square mask.
+  const square = [300, 300, 400, 400];
+  const view = { ...VIEW, box: square };
+  const near = cropView(view, { ...VALUES, ...customNumbers("normal"), context: "custom" });
+  const exact = cropView(view, VALUES);
+  near.rect.forEach((value, index) => assert.ok(Math.abs(value - exact.rect[index]) <= 16, `${near.rect} / ${exact.rect}`));
+});
+
+test("Crop For Inpaint keeps its height whatever Context is", () => {
+  const card = read("js/widget_cards/index.js").split("AUSBOSS_NODES_CropForInpaint: {")[1].split("AUSBOSS_NODES_RefineMask")[0];
+  for (const name of ["context_factor", "context_pixels"]) {
+    const row = card.split("\n").find((line) => line.includes(`widget: "${name}"`));
+    assert.match(row, /group: "advanced", when: cropSettingsOpen, mute: pickedContext/);
+  }
 });
 
 test("a frame already at the picture's edges answers a drag inward at once", () => {

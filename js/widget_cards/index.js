@@ -34,7 +34,9 @@ import { CROP_NOTE, SEARCH_NOTE, cropHint, keepRunNote, wiredSearchText } from "
 import { methodUses, runUses, vaeOptions } from "../shared/upscale_choices.mjs";
 
 // Crop For Inpaint: its own two numbers count only while Context is custom.
-const ownContext = (values) => values.context === "custom";
+// They dim instead of leaving, so the node keeps its height.
+const pickedContext = (values) => values.context !== "custom";
+const PICKED_CONTEXT = "Set Context to custom to type your own number.";
 const cropSettingsOpen = (_values, node) => Boolean(node.properties?.ausboss_show_settings);
 
 // The Source lists preview the hovered file straight from ComfyUI's /view.
@@ -314,8 +316,6 @@ const CARDS = {
       { group: "settings", label: "More", note: (node, values) => (cropSettingsOpen(values, node) ? "" : cropHint(node, values)),
         noteTitle: "The model got a small picture, which often comes back jagged or blurry. Open this and set Target to 1 MP or more." },
       { widget: "context", label: "Context", group: "settings" },
-      { widget: "context_factor", label: "Context scale", suffix: "×", when: ownContext, group: "settings" },
-      { widget: "context_pixels", label: "Extra context", suffix: "px", when: ownContext, group: "settings" },
       { widget: "keep_inside", label: "Stay in picture", group: "settings" },
       { widget: "blend_pixels", label: "Blend", suffix: "px", group: "settings" },
       { widget: "output_multiple", label: "Multiple", group: "settings" },
@@ -324,6 +324,8 @@ const CARDS = {
       { widget: "invert_mask", label: "Invert mask", group: "settings" },
       { group: "advanced", label: "Target size, extend", note: cropHint, when: cropSettingsOpen,
         noteTitle: "The model got a small picture, which often comes back jagged or blurry. Open this and set Target to 1 MP or more." },
+      { widget: "context_pixels", label: "Extra context", suffix: "px", group: "advanced", when: cropSettingsOpen, mute: pickedContext, muteTitle: PICKED_CONTEXT },
+      { widget: "context_factor", label: "Context scale", suffix: "×", group: "advanced", when: cropSettingsOpen, mute: pickedContext, muteTitle: PICKED_CONTEXT },
       { widget: "target_width", label: "Target width", suffix: "px", group: "advanced", when: cropSettingsOpen },
       { widget: "target_height", label: "Target height", suffix: "px", group: "advanced", when: cropSettingsOpen },
       { widget: "target_megapixels", label: "Target", suffix: "MP", group: "advanced", when: cropSettingsOpen },

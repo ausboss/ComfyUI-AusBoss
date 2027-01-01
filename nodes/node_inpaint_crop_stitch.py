@@ -326,7 +326,7 @@ class AusBossCropForInpaint:
                             "How much of the picture around the painted part "
                             "the model sees. Tight gives the painted part the "
                             "most detail, wide helps it match the scene. "
-                            "Custom uses your own numbers."
+                            "Custom keeps the area you have now as your own."
                         ),
                     },
                 ),
