@@ -228,8 +228,8 @@ function keepInsideDefaults() {
 // its fifteen settings, then the card's own empty value.
 const CROP_BEFORE_KEEP_INSIDE = [2, 16, 8, 0, 0, 0, 0, false, 0, 0, "bilinear", 0, 0, 0, 0, ""];
 const CROP_TYPES = { invert_mask: "toggle", keep_inside: "toggle", rescale_algorithm: "combo", context: "combo", preview: "toggle" };
-// Context and Preview came later still; each save here predates them.
-const CROP_LATER = ["context", "preview"];
+// Context, Preview and the four sides came later still; each save here predates them.
+const CROP_LATER = ["context", "preview", "context_left", "context_right", "context_up", "context_down"];
 
 test("Crop For Inpaint saved before Stay in picture opens with it on, as an API prompt without it runs", () => {
   const names = widgetNames("AUSBOSS_NODES_CropForInpaint", ["image", "mask"]);
@@ -238,7 +238,7 @@ test("Crop For Inpaint saved before Stay in picture opens with it on, as an API 
   assert.equal(keepInside.value, "", "the old save hands keep_inside the card's empty value");
 
   assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_CropForInpaint")), ["keep_inside", ...CROP_LATER]);
-  assert.deepEqual(widgets.slice(-3, -1).map((widget) => widget.value), ["custom", false], "its own numbers, and no panel");
+  assert.deepEqual(widgets.slice(-7, -1).map((widget) => widget.value), ["custom", false, 0, 0, 0, 0], "its own numbers, and no panel");
   const defaults = keepInsideDefaults();
   assert.equal(keepInside.value, true);
   assert.equal(keepInside.value, defaults.widget, "a new node's default");

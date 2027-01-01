@@ -23,6 +23,7 @@ VIEW_VALUES = (
     "context", "context_factor", "context_pixels", "blend_pixels", "output_multiple",
     "target_width", "target_height", "target_megapixels", "mask_grow", "mask_blur",
     "invert_mask", "extend_left", "extend_right", "extend_up", "extend_down", "keep_inside",
+    "context_left", "context_right", "context_up", "context_down",
 )
 
 

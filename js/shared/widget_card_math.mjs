@@ -224,14 +224,6 @@ export function keepOldValues(widgets, saved, values = {}) {
   return set;
 }
 
-// The fold properties a saved node has never heard of: it was saved while
-// those rows were always on show, so the card opens them. A node with no
-// saved values is a bare one, not an older save.
-export function foldsToOpen(saved, properties) {
-  if (!saved?.widgets_values || typeof saved.widgets_values !== "object") return [];
-  return properties.filter((name) => saved.properties?.[name] === undefined);
-}
-
 // The same for a prompt in API format, once its nodes are on the graph.
 // `keep` is { node type: values }. ComfyUI gives each node its id from the
 // prompt; an id from inside a subgraph ("4:7") becomes "4_7".

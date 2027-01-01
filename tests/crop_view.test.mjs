@@ -8,7 +8,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-import { boxesFromAlpha, contextRoom, cropView, customNumbers, roomAfterDrag, roomAtStart, shareOf, stageBox, namePlace } from "../js/shared/crop_math.mjs";
+import { boxesFromAlpha, contextRoom, cropView, customNumbers, namePlace, pastEdge, roomToEdge, roomsAfterDrag, roomsAtStart, scaleRooms, shareOf, stageBox } from "../js/shared/crop_math.mjs";
+import { OLD_FACE, markOldFace, showsOldFace, startValues } from "../js/shared/crop_face.mjs";
 import { visibleRows } from "../js/shared/widget_card_math.mjs";
 import { planPaintedMask } from "../js/shared/live_sources.mjs";
 
@@ -50,15 +51,68 @@ test("a fold inside a fold goes away with it, header and rows", () => {
 const VALUES = { ...CASES[0].values, context: "normal", blend_pixels: 0, output_multiple: 8, target_megapixels: 1, mask_grow: 0, mask_blur: 0, invert_mask: false, keep_inside: true };
 const VIEW = { width: 1000, height: 1000, box: [400, 400, 200, 200], rest: [0, 0, 1000, 1000] };
 
-test("a drag starts from the room there is and moves with the pointer", () => {
+// The crop after a drag, as the stage writes it.
+const dragged = (view, crop, values, sides, x, y, every) => {
+  const rooms = roomsAfterDrag(roomsAtStart(crop), sides, { x, y }, roomToEdge(crop), every);
+  const own = Object.fromEntries(Object.entries(rooms).map(([side, room]) => [`context_${side}`, room]));
+  return cropView(view, { ...values, context: "custom", context_factor: 1, context_pixels: 0, ...own });
+};
+const edges = ({ asked: [x, y, w, h] }) => ({ left: x, up: y, right: x + w, down: y + h });
+
+test("an edge moves its own side and a corner the two beside it", () => {
   const crop = cropView(VIEW, VALUES);
-  const room = roomAtStart(crop, VALUES, "right");
-  assert.equal(room, contextRoom(VIEW.box, "normal"));
-  assert.equal(roomAfterDrag(room, "right", 40), Math.round((room + 40) / 8) * 8);
-  assert.equal(roomAfterDrag(room, "left", 40), Math.round((room - 40) / 8) * 8);
-  assert.equal(roomAfterDrag(room, "top", -40), Math.round((room + 40) / 8) * 8);
-  assert.equal(roomAfterDrag(room, "bottom", -5000), 0);
-  assert.equal(roomAfterDrag(room, "bottom", 5000, 1000), 1000);
+  const before = edges(crop);
+  assert.deepEqual(roomsAtStart(crop), { left: 64, right: 64, up: 64, down: 64 });
+  for (const [sides, x, y] of [[["left"], -40, 90], [["right"], 40, 90], [["up"], 90, -40], [["down"], 90, 40], [["up", "left"], -40, -80], [["down", "right"], 40, -24]]) {
+    const after = edges(dragged(VIEW, crop, VALUES, sides, x, y));
+    for (const side of Object.keys(before)) {
+      const moved = sides.includes(side) ? (["left", "right"].includes(side) ? x : y) : 0;
+      assert.equal(after[side], before[side] + moved, `${sides}: ${side}`);
+    }
+  }
+});
+
+test("Alt on a corner moves all four sides the same, by the larger of its two moves", () => {
+  const crop = cropView(VIEW, VALUES);
+  const grown = (x, y) => edges(dragged(VIEW, crop, VALUES, ["down", "right"], x, y, true));
+  assert.deepEqual(grown(40, 16), { left: 296, up: 296, right: 704, down: 704 });
+  assert.deepEqual(grown(-8, -40), { left: 376, up: 376, right: 624, down: 624 });
+});
+
+test("a side stops at the picture's edge and at the painted part", () => {
+  const start = { left: 104, right: 104, up: 104, down: 104 };
+  const most = { left: 400, right: 400, up: 50, down: 400 };
+  assert.equal(roomsAfterDrag(start, ["left"], { x: -5000, y: 0 }, most).left, 400);
+  assert.equal(roomsAfterDrag(start, ["left"], { x: 5000, y: 0 }, most).left, 0);
+  assert.equal(roomsAfterDrag(start, ["up"], { x: 0, y: -80 }, most).up, 50);
+});
+
+test("a wired Context scale keeps its part of the area", () => {
+  const crop = cropView(VIEW, { ...VALUES, context: "custom", context_factor: 1.5, context_pixels: 0 });
+  assert.deepEqual(scaleRooms(crop.box, 1.5), roomsAtStart(crop));
+});
+
+test("the stage knows when the outline runs past the picture", () => {
+  assert.equal(pastEdge(cropView(VIEW, VALUES)), 0);
+  assert.ok(pastEdge(cropView(VIEW, { ...VALUES, context: "custom", context_factor: 1, context_pixels: 600, keep_inside: false })) >= 200);
+});
+
+test("a node saved before the picture existed keeps its old face until Preview is on", () => {
+  const plain = { context: "custom", preview: false };
+  const node = { properties: {} };
+  assert.equal(markOldFace(node, { widgets_values: [2, 16], properties: {} }), true);
+  assert.equal(showsOldFace(plain, node), true);
+  assert.equal(showsOldFace({ ...plain, preview: true }, node), false);
+  assert.equal(showsOldFace({ ...plain, context_left: 40 }, node), false, "the old rows have no place for a side");
+  for (const saved of [{ widgets_values: [2], properties: { [OLD_FACE]: false } }, { widgets_values: [2], properties: { ausboss_show_settings: false } }, { properties: {} }]) {
+    assert.equal(markOldFace({ properties: {} }, saved), false);
+  }
+  assert.equal(showsOldFace(plain, { properties: {} }), false);
+});
+
+test("Reset reads each input's start from the node, and leaves the picture switch", () => {
+  const data = { input: { required: { image: ["IMAGE"], a: ["INT", { default: 16 }] }, optional: { b: ["BOOLEAN", { default: false }], preview: ["BOOLEAN", { default: true }] } } };
+  assert.deepEqual(startValues(data, ["preview"]), { a: 16, b: false });
 });
 
 test("picking custom keeps the crop a pick gave, to the pixel", () => {
@@ -81,11 +135,15 @@ test("picking custom keeps the crop a pick gave, to the pixel", () => {
   near.rect.forEach((value, index) => assert.ok(Math.abs(value - exact.rect[index]) <= 16, `${near.rect} / ${exact.rect}`));
 });
 
-test("Crop For Inpaint keeps its height whatever Context is", () => {
+test("Crop For Inpaint gives every setting a row in both of its faces", () => {
   const card = read("js/widget_cards/index.js").split("AUSBOSS_NODES_CropForInpaint: {")[1].split("AUSBOSS_NODES_RefineMask")[0];
-  for (const name of ["context_factor", "context_pixels"]) {
-    const row = card.split("\n").find((line) => line.includes(`widget: "${name}"`));
-    assert.match(row, /group: "advanced", when: cropSettingsOpen, mute: pickedContext/);
+  const rows = card.split("\n").filter((line) => line.includes("{ widget: "));
+  const named = (old) => rows.filter((line) => line.includes("when: showsOldFace") === old).map((line) => line.match(/widget: "(\w+)"/)[1]);
+  const all = CASES[0].values;
+  const settings = Object.keys(all).filter((name) => !["context", "context_left", "context_right", "context_up", "context_down"].includes(name));
+  for (const name of settings) {
+    assert.ok(named(true).includes(name), `${name} on the old face`);
+    assert.ok(named(false).includes(name), `${name} on the new face`);
   }
 });
 
@@ -93,10 +151,8 @@ test("a frame already at the picture's edges answers a drag inward at once", () 
   const values = { ...VALUES, context: "custom", context_factor: 1, context_pixels: 4000 };
   const crop = cropView(VIEW, values);
   assert.deepEqual(crop.rect, [0, 0, 1000, 1000]);
-  const start = roomAtStart(crop, values, "left");
-  assert.equal(start, 400);
-  const after = cropView(VIEW, { ...values, context_pixels: roomAfterDrag(start, "left", 80) });
-  assert.ok(after.rect[0] > 60 && after.rect[0] < 100, `the edge followed: ${after.rect}`);
+  assert.equal(roomsAtStart(crop).left, 400);
+  assert.equal(edges(dragged(VIEW, crop, values, ["left"], 80, 0)).left, 80);
 });
 
 test("the stage shows a frame that runs past the picture, and the share counts only picture", () => {

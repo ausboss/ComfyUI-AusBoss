@@ -53,7 +53,7 @@ class AusBossCropForInpaint:
         "before cropping. Context picks how much of the picture around it "
         "the model sees: tight, normal, wide, or custom for your own "
         "numbers; the node shows your picture with that part in blue, "
-        "and dragging an edge sets custom. It stops at the picture's "
+        "and each edge drags on its own. It stops at the picture's "
         "edges unless keep_inside is off. target_megapixels rescales the crop to a sampler-"
         "friendly area, and the extend inputs grow the frame itself for "
         "outpainting. By default the sampling mask stays hard-edged; "
@@ -98,9 +98,9 @@ class AusBossCropForInpaint:
                         "max": 10.0,
                         "step": 0.05,
                         "tooltip": (
-                            "Used when Context is custom. Makes the part the "
-                            "model sees this many times the size of what you "
-                            "painted."
+                            "How big the blue area is next to what you painted. "
+                            "1.5 means one and a half times its size. Used when "
+                            "Context is custom."
                         ),
                     },
                 ),
@@ -112,10 +112,9 @@ class AusBossCropForInpaint:
                         "max": 256,
                         "step": 1,
                         "tooltip": (
-                            "Feather width for pasting the result back: the paste "
-                            "mask is widened by this many pixels and blurred. "
-                            "It never touches the sampling mask (mask_blur "
-                            "softens that). 0 pastes hard."
+                            "Softens the seam where the new part meets your "
+                            "picture. Raise it if you can see a hard edge. 0 "
+                            "pastes with a sharp edge."
                         ),
                     },
                 ),
@@ -127,9 +126,8 @@ class AusBossCropForInpaint:
                         "max": 128,
                         "step": 1,
                         "tooltip": (
-                            "The crop's size is rounded up to a multiple of "
-                            "this. 32 suits most models; a smaller step can "
-                            "come back trimmed and look slightly bigger."
+                            "Rounds the size up to a number your model accepts. "
+                            "32 suits most models, so you can usually leave it."
                         ),
                     },
                 ),
@@ -143,9 +141,8 @@ class AusBossCropForInpaint:
                         "max": 16384,
                         "step": 8,
                         "tooltip": (
-                            "Rescale the crop to this width for the sampler; 0 "
-                            "keeps the native crop width (or follows "
-                            "target_height at the crop's aspect ratio)."
+                            "The exact width the model gets, if your model needs "
+                            "one. 0 is off. It is used instead of Target."
                         ),
                     },
                 ),
@@ -157,9 +154,8 @@ class AusBossCropForInpaint:
                         "max": 16384,
                         "step": 8,
                         "tooltip": (
-                            "Rescale the crop to this height for the sampler; 0 "
-                            "keeps the native crop height (or follows "
-                            "target_width at the crop's aspect ratio)."
+                            "The exact height the model gets, if your model needs "
+                            "one. 0 is off. It is used instead of Target."
                         ),
                     },
                 ),
@@ -171,11 +167,9 @@ class AusBossCropForInpaint:
                         "max": 256,
                         "step": 1,
                         "tooltip": (
-                            "Dilate the sampling mask by this many pixels "
-                            "(negative shrinks) so the inpainter repaints "
-                            "past the drawn edge. Reshapes what gets "
-                            "painted, unlike blend_pixels which only "
-                            "feathers the paste-back."
+                            "Repaints a little past the edge of your mask. Raise "
+                            "it if a thin line of the old part is left around the "
+                            "new one. Below 0 makes the mask smaller."
                         ),
                     },
                 ),
@@ -187,9 +181,9 @@ class AusBossCropForInpaint:
                         "max": 64.0,
                         "step": 0.5,
                         "tooltip": (
-                            "Gaussian sigma softening the sampling mask's "
-                            "edge for models that honor soft masks. 0 keeps "
-                            "the hard edge."
+                            "Softens the edge of the mask the model gets, for "
+                            "models that can use a soft mask. To hide the seam, "
+                            "use Blend."
                         ),
                     },
                 ),
@@ -198,8 +192,7 @@ class AusBossCropForInpaint:
                     {
                         "default": False,
                         "tooltip": (
-                            "Inpaint the black area instead of the white "
-                            "area — everything outside the drawn region."
+                            "Keep what you painted and repaint everything else."
                         ),
                     },
                 ),
@@ -211,9 +204,8 @@ class AusBossCropForInpaint:
                         "max": 4096,
                         "step": 8,
                         "tooltip": (
-                            "Used when Context is custom. Adds this many "
-                            "pixels on every side, on top of Context scale. "
-                            "Dragging an edge of the blue area sets it."
+                            "Adds this many pixels of picture on every side. Used "
+                            "when Context is custom."
                         ),
                     },
                 ),
@@ -228,9 +220,9 @@ class AusBossCropForInpaint:
                         "max": 64.0,
                         "step": 0.05,
                         "tooltip": (
-                            "How big a picture the model gets, in megapixels. "
-                            "1 suits most models. 0 sends the crop at its own "
-                            "size. Target width or height overrides this."
+                            "How big a picture the model gets. 1 suits most "
+                            "models. Raise it for more detail, lower it to save "
+                            "memory. 0 sends the piece at its own size."
                         ),
                     },
                 ),
@@ -239,10 +231,9 @@ class AusBossCropForInpaint:
                     {
                         "default": "bilinear",
                         "tooltip": (
-                            "Resize filter for the sampler round trip. "
-                            "bilinear is the safe default, bicubic keeps "
-                            "upscales a touch crisper, area suits heavy "
-                            "downscales, nearest never invents pixels."
+                            "How the piece is resized on the way to the model and "
+                            "back. Bilinear is fine for most pictures, bicubic is "
+                            "a little sharper."
                         ),
                     },
                 ),
@@ -254,9 +245,8 @@ class AusBossCropForInpaint:
                         "max": 8192,
                         "step": 8,
                         "tooltip": (
-                            "Outpainting: grow the frame this many pixels "
-                            "leftward. The new band is added to the mask and "
-                            "becomes part of the stitched output."
+                            "Makes the picture bigger on the left by this many "
+                            "pixels. The model paints the new space."
                         ),
                     },
                 ),
@@ -268,9 +258,8 @@ class AusBossCropForInpaint:
                         "max": 8192,
                         "step": 8,
                         "tooltip": (
-                            "Outpainting: grow the frame this many pixels "
-                            "rightward. The new band is added to the mask and "
-                            "becomes part of the stitched output."
+                            "Makes the picture bigger on the right by this many "
+                            "pixels. The model paints the new space."
                         ),
                     },
                 ),
@@ -282,9 +271,8 @@ class AusBossCropForInpaint:
                         "max": 8192,
                         "step": 8,
                         "tooltip": (
-                            "Outpainting: grow the frame this many pixels "
-                            "upward. The new band is added to the mask and "
-                            "becomes part of the stitched output."
+                            "Makes the picture bigger at the top by this many "
+                            "pixels. The model paints the new space."
                         ),
                     },
                 ),
@@ -296,9 +284,8 @@ class AusBossCropForInpaint:
                         "max": 8192,
                         "step": 8,
                         "tooltip": (
-                            "Outpainting: grow the frame this many pixels "
-                            "downward. The new band is added to the mask and "
-                            "becomes part of the stitched output."
+                            "Makes the picture bigger at the bottom by this many "
+                            "pixels. The model paints the new space."
                         ),
                     },
                 ),
@@ -307,11 +294,9 @@ class AusBossCropForInpaint:
                     {
                         "default": True,
                         "tooltip": (
-                            "Keep the crop inside the picture. On: the "
-                            "context stops at the picture's edges, so the "
-                            "model sees only real picture. Off: the crop can "
-                            "run past the edges, filled with stretched copies "
-                            "of the edge pixels (the old behavior)."
+                            "On: the model only sees your real picture. Off: the "
+                            "blue area can run past the edge, and the space there "
+                            "is filled with stretched edge pixels."
                         ),
                     },
                 ),
@@ -323,10 +308,10 @@ class AusBossCropForInpaint:
                     {
                         "default": "normal",
                         "tooltip": (
-                            "How much of the picture around the painted part "
-                            "the model sees. Tight gives the painted part the "
-                            "most detail, wide helps it match the scene. "
-                            "Custom keeps the area you have now as your own."
+                            "How much of the picture around the painted part the "
+                            "model sees. Tight gives the painted part the most "
+                            "detail, wide helps it match the scene. Custom keeps "
+                            "the area you have now as your own."
                         ),
                     },
                 ),
@@ -338,6 +323,62 @@ class AusBossCropForInpaint:
                             "Show your picture on the node. Green gets "
                             "repainted, blue is the context the model sees "
                             "around it."
+                        ),
+                    },
+                ),
+                "context_left": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": 0,
+                        "max": 8192,
+                        "step": 1,
+                        "tooltip": (
+                            "More picture on the left only, in pixels. "
+                            "Dragging the left edge of the blue area sets it. "
+                            "Used when Context is custom."
+                        ),
+                    },
+                ),
+                "context_right": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": 0,
+                        "max": 8192,
+                        "step": 1,
+                        "tooltip": (
+                            "More picture on the right only, in pixels. "
+                            "Dragging the right edge of the blue area sets it. "
+                            "Used when Context is custom."
+                        ),
+                    },
+                ),
+                "context_up": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": 0,
+                        "max": 8192,
+                        "step": 1,
+                        "tooltip": (
+                            "More picture at the top only, in pixels. "
+                            "Dragging the top edge of the blue area sets it. "
+                            "Used when Context is custom."
+                        ),
+                    },
+                ),
+                "context_down": (
+                    "INT",
+                    {
+                        "default": 0,
+                        "min": 0,
+                        "max": 8192,
+                        "step": 1,
+                        "tooltip": (
+                            "More picture at the bottom only, in pixels. "
+                            "Dragging the bottom edge of the blue area sets it. "
+                            "Used when Context is custom."
                         ),
                     },
                 ),
@@ -394,6 +435,10 @@ class AusBossCropForInpaint:
         extend_down=0,
         keep_inside=True,
         context=CONTEXT_CUSTOM,
+        context_left=0,
+        context_right=0,
+        context_up=0,
+        context_down=0,
     ):
         return build_crop(
             image,
@@ -415,6 +460,10 @@ class AusBossCropForInpaint:
             int(extend_down),
             bool(keep_inside),
             CONTEXT_CUSTOM if context in _UNSET_CONTEXT else str(context),
+            int(context_left or 0),
+            int(context_right or 0),
+            int(context_up or 0),
+            int(context_down or 0),
         )
 
 

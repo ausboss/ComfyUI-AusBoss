@@ -1,7 +1,9 @@
 // The picture on Crop For Inpaint: green is the mask, the part that gets
 // repainted, and the blue area with a dotted edge is the context, what the
-// model sees around it. Drag an edge to give it more or less of the picture;
-// that sets Context to custom. Picking custom keeps the area as it is.
+// model sees around it. Drag an edge to move that side, or a corner for the
+// two sides beside it; Alt on a corner moves all four, as on the Crop +
+// Rotate + Pad nodes. A drag sets Context to custom, and picking custom keeps
+// the area as it is.
 //
 // It lives inside the node's preview panel (js/input_preview/index.js) and
 // owns its stage. The picture and the mask come straight from a core Load
@@ -9,11 +11,11 @@
 // left in ComfyUI's temp folder (nodes/_crop_view_helpers.py). The maths is
 // crop_math.mjs.
 //
-// Only the four edges of the frame take the pointer. Everywhere else the
+// Only the frame's edges and corners take the pointer. Everywhere else the
 // node drags and the wheel zooms, as on the other previews.
 import { FONT_UI, RADIUS_XS, THEME as T } from "./theme.mjs";
 import { chainCallback, notifyAusbossChange } from "./index.mjs";
-import { CONTEXT_CUSTOM, CONTEXT_SHARES, boxesFromAlpha, cropView, customNumbers, namePlace, roomAfterDrag, roomAtStart, shareOf, stageBox } from "./crop_math.mjs";
+import { CONTEXT_CUSTOM, CONTEXT_SHARES, boxesFromAlpha, cropView, customNumbers, namePlace, pastEdge, roomToEdge, roomsAfterDrag, roomsAtStart, scaleRooms, shareOf, stageBox } from "./crop_math.mjs";
 import { connectionKey, keptQuery, loadPixels, planInput, planPaintedMask } from "./live_sources.mjs";
 import { inputLinked, wiredNumber } from "./transform_wired.mjs";
 import { commitWidgetValue } from "./widget_card_math.mjs";
@@ -22,21 +24,36 @@ const CSS_ID = "ausboss-crop-stage-css";
 const CONNECT = "Connect an image and a mask";
 const RUN_ONCE = "Run once to see the context";
 const NO_MASK = "No mask painted";
-const SIDES = ["left", "right", "top", "bottom"];
+// Past this many pixels over the picture's edge the stage says so; rounding
+// the size can take a few.
+const PAST = "Runs past your picture";
+const PAST_FROM = 16;
+// What each handle moves, by its class. Corners last, so they lie on top.
+const GRABS = {
+  left: ["left"], right: ["right"], top: ["up"], bottom: ["down"],
+  "corner top left": ["up", "left"], "corner top right": ["up", "right"],
+  "corner bottom left": ["down", "left"], "corner bottom right": ["down", "right"],
+};
+const EDGE_TITLE = "Drag to move this side.";
+const CORNER_TITLE = "Drag to move these two sides. Hold Alt to move all four.";
+const SIDE_INPUTS = ["context_left", "context_right", "context_up", "context_down"];
 const INPUTS = ["image", "mask"];
 // The settings the frame depends on (VIEW_VALUES in the Python).
 export const CROP_VALUES = [
   "context", "context_factor", "context_pixels", "blend_pixels", "output_multiple",
   "target_width", "target_height", "target_megapixels", "mask_grow", "mask_blur",
   "invert_mask", "extend_left", "extend_right", "extend_up", "extend_down", "keep_inside",
+  "context_left", "context_right", "context_up", "context_down",
 ];
 const GRAB = 14;
+const CORNER = 16;
 // Around the picture, so an edge that lies on its border can be taken hold of.
 const PAD = 5;
 // Green and blue, like the mask and image dots on the node.
 const MASK = "#4fd45c";
 const CONTEXT = "#3d9bf5";
 const CONTEXT_EDGE = "#7cc0ff";
+const CONTEXT_CORNER = "#fff";
 
 function ensureCss() {
   if (document.getElementById(CSS_ID)) return;
@@ -61,6 +78,12 @@ function ensureCss() {
 .ausboss-crop-grab.left{left:-${GRAB / 2 + 1}px}.ausboss-crop-grab.right{right:-${GRAB / 2 + 1}px}.ausboss-crop-grab.top{top:-${GRAB / 2 + 1}px}.ausboss-crop-grab.bottom{bottom:-${GRAB / 2 + 1}px}
 .ausboss-crop-grab.left::after,.ausboss-crop-grab.right::after{width:5px;height:min(26px,40%)}
 .ausboss-crop-grab.top::after,.ausboss-crop-grab.bottom::after{height:5px;width:min(26px,40%)}
+.ausboss-crop-grab.corner{left:auto;right:auto;top:auto;bottom:auto;width:${CORNER}px;height:${CORNER}px}
+.ausboss-crop-grab.corner::after{box-sizing:border-box;width:auto;height:auto;border:0 solid ${CONTEXT_CORNER};border-radius:0;background:none}
+.ausboss-crop-grab.corner.left{left:-4px}.ausboss-crop-grab.corner.right{right:-4px}.ausboss-crop-grab.corner.top{top:-4px}.ausboss-crop-grab.corner.bottom{bottom:-4px}
+.ausboss-crop-grab.corner.left::after{border-left-width:4px;margin-right:5px}.ausboss-crop-grab.corner.right::after{border-right-width:4px;margin-left:5px}
+.ausboss-crop-grab.corner.top::after{border-top-width:4px;margin-bottom:5px}.ausboss-crop-grab.corner.bottom::after{border-bottom-width:4px;margin-top:5px}
+.ausboss-crop-grab.corner.top.left,.ausboss-crop-grab.corner.bottom.right{cursor:nwse-resize}.ausboss-crop-grab.corner.top.right,.ausboss-crop-grab.corner.bottom.left{cursor:nesw-resize}
 .ausboss-crop-view.can-drag .ausboss-crop-grab{pointer-events:auto}
 .ausboss-crop-view:not(.can-drag) .ausboss-crop-grab{display:none}
 .ausboss-crop-tag{display:none;position:absolute;left:50%;bottom:6px;z-index:4;transform:translateX(-50%);padding:3px 9px;border-radius:999px;background:${T.card};color:${T.inkSoft};font:600 10.5px/1.3 ${FONT_UI};pointer-events:none;white-space:nowrap}
@@ -87,16 +110,17 @@ export function cropValues(node, used = null) {
   return values;
 }
 
-// An edge can be dragged while the numbers it sets are the person's own.
-export const canDrag = (node) => !inputLinked(node, "context") && !inputLinked(node, "context_pixels");
+// The frame can be dragged while the numbers a drag sets are the person's own.
+export const canDrag = (node) => !["context", "context_pixels", ...SIDE_INPUTS].some((name) => inputLinked(node, name));
 
-// What a drag writes for this much room on every side. A wired Context scale
-// keeps its part of the room, and Extra context takes the rest.
-export function dragValues(node, crop, values, room) {
-  if (!inputLinked(node, "context_factor")) return { context_factor: 1, context_pixels: room, context: CONTEXT_CUSTOM };
-  const part = (Math.max(1, Number(values.context_factor) || 1) - 1) / 2;
-  const own = Math.round(part * Math.min(crop.box[2], crop.box[3]));
-  return { context_pixels: Math.max(0, room - own), context: CONTEXT_CUSTOM };
+// What a drag writes for this much room on each side: the four sides, with
+// the two all-round numbers out of the way. A wired Context scale keeps its
+// part of the room, and the sides take the rest.
+export function dragValues(node, crop, values, rooms) {
+  const wired = inputLinked(node, "context_factor");
+  const own = scaleRooms(crop.box, wired ? values.context_factor : 1);
+  const sides = Object.fromEntries(Object.keys(rooms).map((side) => [`context_${side}`, Math.max(0, rooms[side] - own[side])]));
+  return { ...(wired ? {} : { context_factor: 1 }), context_pixels: 0, ...sides, context: CONTEXT_CUSTOM };
 }
 
 // What picking custom writes: the area `pick` gave, as the person's own
@@ -104,11 +128,10 @@ export function dragValues(node, crop, values, room) {
 export function keepValues(node, pick, shown = null) {
   if (!(pick in CONTEXT_SHARES) || inputLinked(node, "context_pixels")) return {};
   const box = shown?.crop.box ?? null;
-  const own = customNumbers(pick, box);
-  if (!inputLinked(node, "context_factor")) return own;
+  if (!inputLinked(node, "context_factor")) return customNumbers(pick, box);
   if (!box) return {};
-  const { context_pixels } = dragValues(node, shown.crop, shown.values, own.context_pixels);
-  return { context_pixels };
+  const { context, ...own } = dragValues(node, shown.crop, shown.values, roomsAtStart(shown.crop));
+  return own;
 }
 
 export function mountCropStage(state, hooks) {
@@ -132,11 +155,11 @@ export function mountCropStage(state, hooks) {
   const crop = { state, node, hooks, alive: true, view, picture, area, mask, bands, frame, name, tag, size, boxes: null, loading: "", broken: "", run: null, shown: null, drag: null, raf: 0 };
   state.crop = crop;
 
-  for (const side of SIDES) {
-    const grab = make("div", `ausboss-crop-grab ${side}`);
-    grab.title = "Drag to give the model more or less of the picture.";
+  for (const [place, sides] of Object.entries(GRABS)) {
+    const grab = make("div", `ausboss-crop-grab ${place}`);
+    grab.title = sides.length > 1 ? CORNER_TITLE : EDGE_TITLE;
     frame.append(grab);
-    watchGrab(crop, grab, side, abort.signal);
+    watchGrab(crop, grab, sides, abort.signal);
   }
   const redraw = () => schedule(crop);
   // Context as it was before the change now coming in.
@@ -170,6 +193,7 @@ export function mountCropStage(state, hooks) {
   }
   crop.dispose = () => {
     crop.alive = false;
+    endDrag(crop);
     cancelAnimationFrame(crop.raf);
   };
   return crop;
@@ -190,43 +214,65 @@ function writeValues(crop, values) {
   }
 }
 
-function watchGrab(crop, grab, side, signal) {
-  const across = side === "left" || side === "right";
+// Write what the drag comes to, from where it began, so Alt can go down or up
+// midway and the area follows at once.
+function applyDrag(crop, every) {
+  const { drag, shown, node } = crop;
+  if (!drag || !shown?.crop.box) return;
+  drag.every = every;
+  const moved = { x: (drag.now.x - drag.at.x) * drag.scale, y: (drag.now.y - drag.at.y) * drag.scale };
+  // A click that does not move changes nothing.
+  if (!drag.changed && Math.max(Math.abs(moved.x), Math.abs(moved.y)) < 4) return;
+  drag.changed = true;
+  const rooms = roomsAfterDrag(drag.start, drag.sides, moved, roomToEdge(shown.crop), every);
+  writeValues(crop, dragValues(node, shown.crop, shown.values, rooms));
+  node.__ausbossCard?.refresh?.();
+  node.setDirtyCanvas?.(true, true);
+  schedule(crop);
+}
+
+function endDrag(crop) {
+  const { drag } = crop;
+  crop.drag = null;
+  drag?.keys.abort();
+  return Boolean(drag?.changed);
+}
+
+function watchGrab(crop, grab, sides, signal) {
+  const corner = sides.length > 1;
   grab.addEventListener("pointerdown", (event) => {
     const shown = crop.shown;
     if (event.button !== 0 || !shown?.crop.box) return;
     event.preventDefault();
     event.stopPropagation();
+    endDrag(crop);
     grab.setPointerCapture?.(event.pointerId);
-    crop.drag = {
-      side, at: across ? event.clientX : event.clientY,
-      start: roomAtStart(shown.crop, shown.values, side),
+    const at = { x: event.clientX, y: event.clientY };
+    const drag = {
+      grab, sides, at, now: at, start: roomsAtStart(shown.crop), every: false, changed: false, keys: new AbortController(),
       // Screen pixels to picture pixels: the graph can be zoomed.
       scale: shown.stage[2] / (crop.view.getBoundingClientRect().width || 1),
-      first: true,
     };
+    crop.drag = drag;
+    if (!corner) return;
+    const toggle = (press) => {
+      if (press.key !== "Alt" || crop.drag !== drag) return;
+      press.preventDefault();
+      const every = press.type === "keydown";
+      if (drag.every !== every) applyDrag(crop, every);
+    };
+    for (const type of ["keydown", "keyup"]) window.addEventListener(type, toggle, { signal: drag.keys.signal, capture: true });
   }, { signal });
   grab.addEventListener("pointermove", (event) => {
-    const { drag, shown, node } = crop;
-    if (!drag || drag.side !== side || !shown?.crop.box) return;
+    if (crop.drag?.grab !== grab) return;
     event.stopPropagation();
-    const moved = ((across ? event.clientX : event.clientY) - drag.at) * drag.scale;
-    // A click that does not move changes nothing.
-    if (drag.first && Math.abs(moved) < 4) return;
-    drag.first = false;
-    const most = Math.max(shown.crop.width, shown.crop.height, 8);
-    const room = roomAfterDrag(drag.start, side, moved, Math.min(4096, Math.ceil(most / 8) * 8));
-    writeValues(crop, dragValues(node, shown.crop, shown.values, room));
-    node.__ausbossCard?.refresh?.();
-    node.setDirtyCanvas?.(true, true);
-    schedule(crop);
+    crop.drag.now = { x: event.clientX, y: event.clientY };
+    applyDrag(crop, corner && event.altKey);
   }, { signal });
   const end = (event) => {
-    if (!crop.drag) return;
-    const changed = !crop.drag.first;
-    crop.drag = null;
+    if (crop.drag?.grab !== grab) return;
     grab.releasePointerCapture?.(event.pointerId);
-    if (changed) notifyAusbossChange();
+    if (endDrag(crop)) notifyAusbossChange();
   };
   grab.addEventListener("pointerup", end, { signal });
   grab.addEventListener("pointercancel", end, { signal });
@@ -299,7 +345,7 @@ async function readPainted(crop, key, url) {
 export function showCrop(state) {
   const crop = state.crop;
   const { node, hooks } = crop;
-  if (crop.drag && !canDrag(node)) crop.drag = null;
+  if (crop.drag && !canDrag(node)) endDrag(crop);
   const image = planInput(node, "image");
   const mask = planPaintedMask(node, "mask");
   if (image.state === "none" || mask.state === "none") return say(crop, CONNECT);
@@ -397,7 +443,8 @@ function draw(crop, view, used, direct, painted) {
     crop.bands.style.maskComposite = "exclude";
   }
   crop.view.classList.toggle("can-drag", outlined && Boolean(found.box) && canDrag(node));
-  crop.tag.textContent = unpainted ? NO_MASK : found ? "" : RUN_ONCE;
+  const past = outlined && pastEdge(found) > PAST_FROM;
+  crop.tag.textContent = unpainted ? NO_MASK : past ? PAST : found ? "" : RUN_ONCE;
   crop.size.textContent = outlined ? `Context ${shareOf(found)}% · ${found.size[0]} × ${found.size[1]}` : "";
   crop.size.title = outlined ? "How much of your picture the model gets, and the size it gets it at." : "";
   crop.shown = outlined ? { crop: found, values, stage: from } : null;

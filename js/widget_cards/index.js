@@ -4,12 +4,14 @@
 // mirrors them, so the backend, saved workflows and widget-to-input links
 // are untouched. Rows with `when` appear only while they mean something,
 // and a `group` row folds the rarely-touched settings behind one click.
-import { PANEL_LABELS } from "../shared/panel_controls.mjs";
+import { PANEL_LABELS, panelSwitch } from "../shared/panel_controls.mjs";
 import { api } from "../../../scripts/api.js";
 import { app } from "../../../scripts/app.js";
 import { chainCallback, notifyAusbossChange } from "../shared/index.mjs";
 import { formatWidgetVisibility } from "../shared/save_video_formats.mjs";
-import { hideInputsInDef } from "../shared/widget_visibility.mjs";
+import { FACE_HEIGHT, OLD_FACE, markOldFace, showsOldFace, startValues } from "../shared/crop_face.mjs";
+import { inputLinked } from "../shared/transform_wired.mjs";
+import { hideInputsInDef, setWidgetVisible } from "../shared/widget_visibility.mjs";
 import { castChipNames, castChips } from "../shared/h3_cast_chips.mjs";
 import { FULL, fullPromptBox, isEdited, promptTab, promptTabs, simpleEditedNote } from "../shared/h3_full_prompt.mjs";
 import { cameraChoiceLabel, clipSetsDuration } from "../shared/h3_duration.mjs";
@@ -21,7 +23,7 @@ import { mountWidgetCard } from "../shared/widget_card.mjs";
 import { GRAPH_HEIGHT, videoControlGraph } from "../shared/video_control_graph.mjs";
 import { copiesGrain, grainFromLinked } from "../shared/grain_auto.mjs";
 import { FONT_UI, THEME } from "../shared/theme.mjs";
-import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE, commitWidgetValue, foldsToOpen, keepOldPromptValues, keepOldValues, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
+import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE, commitWidgetValue, keepOldPromptValues, keepOldValues, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
 import { mediaViewQuery } from "../shared/media_list.mjs";
 import { readsFill, readsFit } from "../shared/image_resize_rows.mjs";
 import { gearIconSvg, openSettingsMenu } from "../shared/settings_menu.mjs";
@@ -33,11 +35,53 @@ import { isForeignRun } from "../shared/prompt_scope.mjs";
 import { CROP_NOTE, SEARCH_NOTE, cropHint, keepRunNote, wiredSearchText } from "../shared/run_notes.mjs";
 import { methodUses, runUses, vaeOptions } from "../shared/upscale_choices.mjs";
 
-// Crop For Inpaint: its own two numbers count only while Context is custom.
-// They dim instead of leaving, so the node keeps its height.
-const pickedContext = (values) => values.context !== "custom";
-const PICKED_CONTEXT = "Set Context to custom to type your own number.";
-const cropSettingsOpen = (_values, node) => Boolean(node.properties?.ausboss_show_settings);
+// Crop For Inpaint: which of its two faces a row belongs to.
+const newCropFace = (values, node) => !showsOldFace(values, node);
+const customCrop = (values, node) => newCropFace(values, node) && values.context === "custom";
+// The old face's Preview switch. While it shows, the preview panel, which
+// has a switch of its own, is out of the way.
+function cropPreviewSwitch(node) {
+  const button = panelSwitch("Preview", "Show your picture on the node, with the part the model sees in blue.");
+  // Not through the card's own setter: that fits the node to the row it
+  // changed, and here the preview panel sets the height.
+  button.addEventListener("click", () => {
+    commitWidgetValue(node, node.widgets.find((widget) => widget.name === "preview"), true, app.canvas);
+    notifyAusbossChange();
+  });
+  const panel = () => node.widgets?.find((widget) => widget.name === "ausboss_input_preview");
+  return {
+    element: button,
+    sync: (values) => {
+      const old = showsOldFace(values, node);
+      button.hidden = !old;
+      setWidgetVisible(panel(), !old);
+    },
+  };
+}
+// Everything but the picture switch back to what a new node starts with. A
+// setting that comes in on a wire stays.
+function resetButton(node) {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.className = "ausboss-card-btn";
+  element.style.width = "100%";
+  element.textContent = "Reset to defaults";
+  element.title = "Put every setting back to how a new node starts.";
+  element.addEventListener("click", () => {
+    const card = node.__ausbossCard;
+    card.byHand = true;
+    try {
+      for (const [name, value] of Object.entries(startValues(node.constructor.nodeData, ["preview"]))) {
+        const widget = node.widgets?.find((entry) => entry.name === name);
+        if (widget && widget.value !== value && !inputLinked(node, name)) commitWidgetValue(node, widget, value, app.canvas);
+      }
+    } finally {
+      card.byHand = false;
+    }
+    notifyAusbossChange();
+  });
+  return { element };
+}
 
 // The Source lists preview the hovered file straight from ComfyUI's /view.
 const viewUrl = (value) => api.apiURL(`/view?${mediaViewQuery(value)}`);
@@ -298,42 +342,72 @@ const CARDS = {
       { widget: "empty_mask", label: "Empty mask", labels: { "keep picture": "keep" } },
     ],
   },
+  // The picture is the first thing on the node (js/input_preview), then the
+  // settings people change from picture to picture. What is set once for a
+  // model is under More. A node saved before the picture existed keeps the
+  // rows it had (shared/crop_face.mjs) until its Preview is turned on.
   AUSBOSS_NODES_CropForInpaint: {
-    minWidth: 320, first: true, runNote: CROP_NOTE,
-    // Room for the outlined picture on a new node.
-    openTaller: 160,
-    // A new node shows its picture and one fold. A workflow saved before the
-    // fold existed opens with it open, as its settings were always on show.
-    openOld: ["settings"],
-    // A workflow saved before Stay in picture existed holds the card's own
-    // empty value in the slot keep_inside now takes; it loads on, the node's
-    // default and what an API prompt without keep_inside runs with.
-    resetUnknown: { keep_inside: true, context: "custom", preview: false },
+    minWidth: 320, runNote: CROP_NOTE,
+    openHeight: FACE_HEIGHT,
+    oldFace: true,
+    hide: ["preview"],
+    above: cropPreviewSwitch,
+    // A workflow saved before an input existed holds the card's own empty
+    // value in its slot; each loads as what an API prompt without it runs with.
+    resetUnknown: { keep_inside: true, context: "custom", preview: false, context_left: 0, context_right: 0, context_up: 0, context_down: 0 },
     // A new node starts on normal with its picture on show; a workflow saved
     // before the picks existed keeps its own numbers, and its size.
     keepOld: { context: "custom", preview: false },
     rows: [
-      { group: "settings", label: "More", note: (node, values) => (cropSettingsOpen(values, node) ? "" : cropHint(node, values)),
+      { widget: "context", label: "Context", when: newCropFace },
+      { widget: "target_megapixels", label: "Target", suffix: "MP", when: newCropFace },
+      { widget: "mask_grow", label: "Grow", suffix: "px", when: newCropFace },
+      { widget: "blend_pixels", label: "Blend", suffix: "px", when: newCropFace },
+      { widget: "invert_mask", label: "Invert mask", when: newCropFace },
+      { group: "settings", label: "More", note: cropHint, when: newCropFace,
+        noteTitle: "The model got a small picture, which often comes back jagged or blurry. Set Target to 1 MP or more." },
+      { section: "Custom context", when: customCrop },
+      { widget: "context_left", label: "Context left", suffix: "px", step: 8, group: "settings", when: customCrop },
+      { widget: "context_right", label: "Context right", suffix: "px", step: 8, group: "settings", when: customCrop },
+      { widget: "context_up", label: "Context up", suffix: "px", step: 8, group: "settings", when: customCrop },
+      { widget: "context_down", label: "Context down", suffix: "px", step: 8, group: "settings", when: customCrop },
+      { widget: "context_pixels", label: "Extra context", suffix: "px", group: "settings", when: customCrop },
+      { widget: "context_factor", label: "Context scale", suffix: "×", group: "settings", when: customCrop },
+      { section: "Size", when: newCropFace },
+      { widget: "target_width", label: "Target width", suffix: "px", group: "settings", when: newCropFace },
+      { widget: "target_height", label: "Target height", suffix: "px", group: "settings", when: newCropFace },
+      { widget: "output_multiple", label: "Multiple", group: "settings", when: newCropFace },
+      { widget: "rescale_algorithm", label: "Rescale", kind: "segment", group: "settings", when: newCropFace },
+      { widget: "keep_inside", label: "Stay in picture", group: "settings", when: newCropFace },
+      { section: "Mask edge", when: newCropFace },
+      { widget: "mask_blur", label: "Blur", group: "settings", when: newCropFace },
+      { section: "Extend the picture", when: newCropFace },
+      { widget: "extend_left", label: "Extend left", suffix: "px", group: "settings", when: newCropFace },
+      { widget: "extend_right", label: "Extend right", suffix: "px", group: "settings", when: newCropFace },
+      { widget: "extend_up", label: "Extend up", suffix: "px", group: "settings", when: newCropFace },
+      { widget: "extend_down", label: "Extend down", suffix: "px", group: "settings", when: newCropFace },
+      { panel: resetButton, inGroup: "settings", when: newCropFace },
+
+      { widget: "context_factor", label: "Context", suffix: "×", when: showsOldFace,
+        title: "How big the area the model sees is next to what you painted. 1.5 means one and a half times its size." },
+      { widget: "keep_inside", label: "Stay in picture", when: showsOldFace },
+      { widget: "blend_pixels", label: "Blend", suffix: "px", when: showsOldFace },
+      { widget: "output_multiple", label: "Multiple", when: showsOldFace },
+      { widget: "mask_grow", label: "Grow", suffix: "px", when: showsOldFace },
+      { widget: "mask_blur", label: "Blur", when: showsOldFace },
+      { widget: "invert_mask", label: "Invert mask", when: showsOldFace },
+      { group: "advanced", label: "Target size, extend", note: cropHint, when: showsOldFace,
         noteTitle: "The model got a small picture, which often comes back jagged or blurry. Open this and set Target to 1 MP or more." },
-      { widget: "context", label: "Context", group: "settings" },
-      { widget: "keep_inside", label: "Stay in picture", group: "settings" },
-      { widget: "blend_pixels", label: "Blend", suffix: "px", group: "settings" },
-      { widget: "output_multiple", label: "Multiple", group: "settings" },
-      { widget: "mask_grow", label: "Grow", suffix: "px", group: "settings" },
-      { widget: "mask_blur", label: "Blur", group: "settings" },
-      { widget: "invert_mask", label: "Invert mask", group: "settings" },
-      { group: "advanced", label: "Target size, extend", note: cropHint, when: cropSettingsOpen,
-        noteTitle: "The model got a small picture, which often comes back jagged or blurry. Open this and set Target to 1 MP or more." },
-      { widget: "context_pixels", label: "Extra context", suffix: "px", group: "advanced", when: cropSettingsOpen, mute: pickedContext, muteTitle: PICKED_CONTEXT },
-      { widget: "context_factor", label: "Context scale", suffix: "×", group: "advanced", when: cropSettingsOpen, mute: pickedContext, muteTitle: PICKED_CONTEXT },
-      { widget: "target_width", label: "Target width", suffix: "px", group: "advanced", when: cropSettingsOpen },
-      { widget: "target_height", label: "Target height", suffix: "px", group: "advanced", when: cropSettingsOpen },
-      { widget: "target_megapixels", label: "Target", suffix: "MP", group: "advanced", when: cropSettingsOpen },
-      { widget: "rescale_algorithm", label: "Rescale", kind: "segment", group: "advanced", when: cropSettingsOpen },
-      { widget: "extend_left", label: "Extend left", suffix: "px", group: "advanced", when: cropSettingsOpen },
-      { widget: "extend_right", label: "Extend right", suffix: "px", group: "advanced", when: cropSettingsOpen },
-      { widget: "extend_up", label: "Extend up", suffix: "px", group: "advanced", when: cropSettingsOpen },
-      { widget: "extend_down", label: "Extend down", suffix: "px", group: "advanced", when: cropSettingsOpen },
+      { widget: "context_pixels", label: "Extra context", suffix: "px", group: "advanced", when: showsOldFace,
+        title: "Adds this many pixels of picture on every side." },
+      { widget: "target_width", label: "Target width", suffix: "px", group: "advanced", when: showsOldFace },
+      { widget: "target_height", label: "Target height", suffix: "px", group: "advanced", when: showsOldFace },
+      { widget: "target_megapixels", label: "Target", suffix: "MP", group: "advanced", when: showsOldFace },
+      { widget: "rescale_algorithm", label: "Rescale", kind: "segment", group: "advanced", when: showsOldFace },
+      { widget: "extend_left", label: "Extend left", suffix: "px", group: "advanced", when: showsOldFace },
+      { widget: "extend_right", label: "Extend right", suffix: "px", group: "advanced", when: showsOldFace },
+      { widget: "extend_up", label: "Extend up", suffix: "px", group: "advanced", when: showsOldFace },
+      { widget: "extend_down", label: "Extend down", suffix: "px", group: "advanced", when: showsOldFace },
     ],
   },
   AUSBOSS_NODES_RefineMask: {
@@ -922,17 +996,12 @@ app.registerExtension({
         keepOldValues(this.widgets, saved, config.keepOld);
       });
     }
-    if (config.openOld) {
-      // A fold added after a release. A new node notes that it knows the fold,
-      // so a saved one without the note is from before it.
-      const fold = (name) => `ausboss_show_${name}`;
+    if (config.oldFace) {
       chainCallback(nodeType.prototype, "onNodeCreated", function () {
         this.properties ??= {};
-        for (const name of config.openOld) this.properties[fold(name)] ??= false;
+        this.properties[OLD_FACE] ??= false;
       });
-      chainCallback(nodeType.prototype, "onConfigure", function (saved) {
-        for (const name of foldsToOpen(saved, config.openOld.map(fold))) this.properties[name] = true;
-      });
+      chainCallback(nodeType.prototype, "onConfigure", function (saved) { markOldFace(this, saved); });
     }
     if (config.runNote) {
       // `runNote`: what the last run told this card (shared/run_notes.mjs).
@@ -968,7 +1037,7 @@ app.registerExtension({
       if (this.__ausbossCard) return;
       mountWidgetCard(this, config);
       const width = Math.max(this.size?.[0] || 0, config.minWidth ?? 300);
-      this.setSize?.([width, (this.computeSize?.()[1] || this.size?.[1] || 0) + (config.openTaller ?? 0)]);
+      this.setSize?.([width, Math.max(config.openHeight ?? 0, this.computeSize?.()[1] || this.size?.[1] || 0)]);
     });
   },
 });

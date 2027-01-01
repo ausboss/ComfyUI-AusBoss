@@ -415,6 +415,10 @@ def build_crop(
     extend_down: int = 0,
     keep_inside: bool = False,
     context: str = CONTEXT_CUSTOM,
+    context_left: int = 0,
+    context_right: int = 0,
+    context_up: int = 0,
+    context_down: int = 0,
 ) -> tuple[torch.Tensor, torch.Tensor, dict]:
     """Crop the masked region plus context; return (image, mask, stitcher).
 
@@ -425,6 +429,9 @@ def build_crop(
     adds flat pixels of context on top of the ``context_factor`` growth.
     ``context`` tight, normal or wide replaces both with a share of the mask
     box's own size (``context_room``).
+    ``context_left``, ``_right``, ``_up`` and ``_down`` add to one side each,
+    on custom only. With any of them set, a side that reaches the picture's
+    edge stops there and the other sides stay where they are.
     An empty mask selects the full image without context growth, so the
     graph keeps running; its blend mask is empty, so stitching returns
     the original untouched.
@@ -511,6 +518,12 @@ def build_crop(
                 rect[2] + 2 * context_px,
                 rect[3] + 2 * context_px,
             )
+        sides = [max(0, int(side)) for side in (context_left, context_up, context_right, context_down)]
+        if not picked and any(sides):
+            x0, y0 = max(0, rect[0] - sides[0]), max(0, rect[1] - sides[1])
+            x1 = min(width, rect[0] + rect[2] + sides[2])
+            y1 = min(height, rect[1] + rect[3] + sides[3])
+            rect = (x0, y0, x1 - x0, y1 - y0)
         if blend_px:
             # Feathering dilates by blend_px, then blurs over another
             # ceil(3 * sigma) pixels. Keep all of that support in the crop.
