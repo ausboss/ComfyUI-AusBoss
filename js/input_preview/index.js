@@ -1,5 +1,6 @@
 // The in-node preview panel for LaMa Inpaint, Mask Refine, Mask by Name,
-// Select Frame, Save Image, Film Grain, Cut Out and Keep Detail.
+// Select Frame, Save Image, Film Grain, Cut Out, Keep Detail and Crop For
+// Inpaint.
 //
 // It shows this node's own result once it has one, and falls back to a
 // thumbnail of whatever feeds its IMAGE/MASK input before the graph has run.
@@ -29,6 +30,7 @@ import { hideInputsInDef, hideWidget, setWidgetVisible } from "../shared/widget_
 import { makePictureStepper } from "../shared/picture_stepper.mjs";
 import { ALL, allLabel, gridShape, heldPlaces, keepIndex, keepWords, stepIndex, stepWithAll } from "../shared/picture_steps.mjs";
 import { mountLive, takeStage } from "../shared/live_stage.mjs";
+import { mountCropStage, showCrop } from "../shared/crop_stage.mjs";
 import { addStepConsumer, mountStepOverlay, showsStepsOn, stepRun, stopStepRun, watchSteps } from "../shared/step_preview.mjs";
 import {
   describeNodePreview,
@@ -130,6 +132,14 @@ const NODE_CONFIG = {
   AUSBOSS_NODES_FilmGrain: { inputName: "image", noun: "an image", live: "grain" },
   AUSBOSS_NODES_CutOut: { inputName: "image", noun: "an image", checker: true, live: "cutout" },
   AUSBOSS_NODES_KeepDetail: { inputName: "image", noun: "an image", live: "detail" },
+  // Shows the whole picture with a frame around the part the model gets, and
+  // its edges drag (shared/crop_stage.mjs).
+  AUSBOSS_NODES_CropForInpaint: {
+    inputName: "image",
+    noun: "an image",
+    crop: true,
+    switchTitle: "Show your picture here with an outline around the part the model gets.",
+  },
   // Its result is the file it just saved; the card sits above the panel.
   // SAVE shows only for a run made with Auto save off, which holds its
   // pictures until this button keeps them.
@@ -867,6 +877,10 @@ function refresh(state) {
   // Film Grain, Keep Detail and Cut Out draw their own picture while a value
   // is dragged; the stage is theirs for as long as they can.
   if (state.live && takeStage(state)) return;
+  if (state.crop) {
+    showCrop(state);
+    return;
+  }
   const count = resultCount(state);
   const hidden = state.stepper.root.hidden;
   state.index = keepIndex(state.index, count);
@@ -1079,6 +1093,15 @@ function buildPanel(node, config) {
     });
   }
 
+  if (config.crop) {
+    mountCropStage(state, {
+      refresh: () => refresh(state),
+      record: () => (state.stale ? null : outputRecord(node) ?? null),
+      viewUrl: (query) => api.apiURL(`/view?${query}`),
+      canvas: () => app.canvas,
+    });
+  }
+
   // The grid is laid out for the stage's shape, so a resized node lays it out again.
   if (typeof ResizeObserver === "function") {
     const watcher = new ResizeObserver(() => { if (state.alive && state.gridKey) layoutGrid(state); });
@@ -1194,6 +1217,7 @@ app.registerExtension({
       state.timer = 0;
       state.abort?.abort();
       state.live?.dispose();
+      state.crop?.dispose();
       unwatchSource(state);
       clearMedia(state);
       for (const forget of state.forgetSteps ?? []) forget();

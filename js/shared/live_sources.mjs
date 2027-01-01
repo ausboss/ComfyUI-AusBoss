@@ -36,6 +36,19 @@ export function planInput(node, name) {
   return { state: "run", key: `link:${link.id}:${link.origin_id}:${link.origin_slot}` };
 }
 
+// The same for a mask painted on a core Load Image, which hands it on as its
+// second output: the see-through part of the same file.
+export function planPaintedMask(node, name) {
+  const link = inputLink(node, name);
+  const plan = planInput(node, name);
+  const origin = link ? node.graph?.getNodeById?.(link.origin_id) ?? null : null;
+  if (!origin || !DIRECT_TYPES.has(origin.type) || Number(link.origin_slot) !== 1) return plan.state === "direct" ? { state: "run", key: plan.key } : plan;
+  const widget = sourceFileWidget(origin);
+  if (widget?.name !== "image" || typeof widget.value !== "string" || !widget.value) return plan;
+  const query = viewQueryForFile(widget.value);
+  return { state: "direct", query, key: `view:${query}` };
+}
+
 // How many channels a source is read with. A Load Image's file is read as
 // colour only, as ComfyUI's Load Image hands its see-through part to the
 // mask and not to the picture; a picture a run kept carries its alpha.

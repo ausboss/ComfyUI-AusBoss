@@ -227,7 +227,9 @@ function keepInsideDefaults() {
 // Crop For Inpaint as the LaMa Object Removal example saved it before 2.4.0:
 // its fifteen settings, then the card's own empty value.
 const CROP_BEFORE_KEEP_INSIDE = [2, 16, 8, 0, 0, 0, 0, false, 0, 0, "bilinear", 0, 0, 0, 0, ""];
-const CROP_TYPES = { invert_mask: "toggle", keep_inside: "toggle", rescale_algorithm: "combo" };
+const CROP_TYPES = { invert_mask: "toggle", keep_inside: "toggle", rescale_algorithm: "combo", context: "combo", preview: "toggle" };
+// Context and Preview came later still; each save here predates them.
+const CROP_LATER = ["context", "preview"];
 
 test("Crop For Inpaint saved before Stay in picture opens with it on, as an API prompt without it runs", () => {
   const names = widgetNames("AUSBOSS_NODES_CropForInpaint", ["image", "mask"]);
@@ -235,13 +237,14 @@ test("Crop For Inpaint saved before Stay in picture opens with it on, as an API 
   const keepInside = widgets.find((widget) => widget.name === "keep_inside");
   assert.equal(keepInside.value, "", "the old save hands keep_inside the card's empty value");
 
-  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_CropForInpaint")), ["keep_inside"]);
+  assert.deepEqual(resetUnknownValues(widgets, cardFallbacks("AUSBOSS_NODES_CropForInpaint")), ["keep_inside", ...CROP_LATER]);
+  assert.deepEqual(widgets.slice(-3, -1).map((widget) => widget.value), ["custom", false], "its own numbers, and no panel");
   const defaults = keepInsideDefaults();
   assert.equal(keepInside.value, true);
   assert.equal(keepInside.value, defaults.widget, "a new node's default");
   assert.equal(keepInside.value, defaults.argument, "what an API prompt without keep_inside runs with");
   // Every other setting keeps what was saved.
-  const others = widgets.filter((widget) => widget.name !== "keep_inside" && widget.name !== "ausboss_widget_card");
+  const others = widgets.filter((widget) => !["keep_inside", ...CROP_LATER, "ausboss_widget_card"].includes(widget.name));
   assert.deepEqual(others.map((widget) => widget.value), CROP_BEFORE_KEEP_INSIDE.slice(0, 15));
 });
 
@@ -250,7 +253,7 @@ test("Crop For Inpaint saved since keeps its Stay in picture", () => {
   const fallbacks = cardFallbacks("AUSBOSS_NODES_CropForInpaint");
   for (const choice of [true, false]) {
     const widgets = restoreByPosition(names, [...CROP_BEFORE_KEEP_INSIDE.slice(0, 15), choice, ""], CROP_TYPES);
-    assert.deepEqual(resetUnknownValues(widgets, fallbacks), []);
+    assert.deepEqual(resetUnknownValues(widgets, fallbacks), CROP_LATER);
     assert.equal(widgets.find((widget) => widget.name === "keep_inside").value, choice);
   }
   // Saved again on 2.4.0 while it still showed the stale value: on as well.

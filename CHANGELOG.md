@@ -4,6 +4,11 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **Crop For Inpaint 🆎 shows you the part of the picture the model gets, and
+  you can drag it.** Your picture is on the node with an outline around that
+  part. Pick how much it takes in with Context: tight, normal or wide. Or
+  drag an edge. Saved workflows keep their own numbers, as custom; turn on
+  Preview there to see the outline.
 - **Save Image 🆎 and Save Video 🆎 can keep your file's own name, without its
   ending in the middle.** Type `%Load Image.image%-upscaled` in Filename, with
   the title of the node that loads your picture, and `cat.png` is saved as

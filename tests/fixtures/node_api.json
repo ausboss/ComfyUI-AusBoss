@@ -234,7 +234,9 @@
       "extend_right",
       "extend_up",
       "extend_down",
-      "keep_inside"
+      "keep_inside",
+      "context",
+      "preview"
     ],
     "outputs": [
       [
