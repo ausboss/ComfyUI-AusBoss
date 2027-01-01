@@ -36,6 +36,7 @@ BASE = {
     "output_multiple": 32, "target_width": 0, "target_height": 0, "target_megapixels": 1.0,
     "mask_grow": 0, "mask_blur": 0.0, "invert_mask": False, "extend_left": 0,
     "extend_right": 0, "extend_up": 0, "extend_down": 0, "keep_inside": True,
+    "context_left": 0, "context_right": 0, "context_up": 0, "context_down": 0,
 }
 
 
@@ -55,6 +56,13 @@ def answer(width, height, box, values):
     left, top = stitcher["canvas_to_original"][:2]
     x, y, w, h = stitcher["crop_to_canvas"]
     return [x - left, y - top, w, h], [int(crop.shape[2]), int(crop.shape[1])]
+
+
+def make_case(width, height, box, values):
+    rect, size = answer(width, height, box, values)
+    view = crop_view(torch.zeros(1, height, width, 3), painted(width, height, box), values, "unused")
+    rest = view["ausboss_crop_view"][0]["rest"] if view else None
+    return {"width": width, "height": height, "box": box, "rest": rest, "values": values, "rect": rect, "size": size}
 
 
 def make_cases():
@@ -86,10 +94,28 @@ def make_cases():
             values["invert_mask"] = True
         if index % 29 == 6:
             box = None
-        rect, size = answer(width, height, box, values)
-        view = crop_view(torch.zeros(1, height, width, 3), painted(width, height, box), values, "unused")
-        rest = view["ausboss_crop_view"][0]["rest"] if view else None
-        cases.append({"width": width, "height": height, "box": box, "rest": rest, "values": values, "rect": rect, "size": size})
+        cases.append(make_case(width, height, box, values))
+    # Each side on its own: some past the picture's edge, some with the two
+    # all-round numbers, and a few on a pick, which reads none of them.
+    for index in range(60):
+        width, height = sizes[index % len(sizes)]
+        w, h = draw.randint(4, 120), draw.randint(4, 120)
+        box = [draw.randint(0, width - w), draw.randint(0, height - h), w, h]
+        values = dict(BASE, context="wide" if index % 12 == 7 else "custom", context_factor=1.0)
+        for name in ("context_left", "context_right", "context_up", "context_down"):
+            values[name] = draw.choice([0, 1, 40, 97, 200, 700])
+        if index % 4 == 1:
+            values["context_factor"] = 1.6
+            values["context_pixels"] = 24
+        values["blend_pixels"] = draw.choice([0, 16])
+        values["output_multiple"] = draw.choice([1, 16, 32])
+        values["target_megapixels"] = draw.choice([0.0, 0.5])
+        values["keep_inside"] = index % 5 != 2
+        if index % 10 == 3:
+            values["target_width"] = values["target_height"] = 256
+        if index % 9 == 4:
+            values["extend_right"] = 64
+        cases.append(make_case(width, height, box, values))
     return cases
 
 
@@ -129,6 +155,18 @@ class CropViewTests(unittest.TestCase):
         one = answer(640, 640, box, dict(BASE, context="tight"))
         other = answer(640, 640, box, dict(BASE, context="tight", context_factor=4.0, context_pixels=300))
         self.assertEqual(one, other)
+
+    def test_one_side_moves_only_that_side(self):
+        box = [400, 300, 200, 300]
+        plain = dict(BASE, context_factor=1.0, blend_pixels=0, output_multiple=1, target_megapixels=0.0)
+        rect, _size = answer(1000, 1000, box, dict(plain, context_right=120))
+        self.assertEqual(rect, [400, 300, 320, 300])
+        rect, _size = answer(1000, 1000, box, dict(plain, context_right=900, context_up=50))
+        self.assertEqual(rect, [400, 250, 600, 350], "a side stops at the picture's edge and moves nothing else")
+        rect, _size = answer(1000, 1000, box, dict(plain, context_pixels=10, context_down=40))
+        self.assertEqual(rect, [390, 290, 220, 360], "on top of the number for every side")
+        same = answer(1000, 1000, box, dict(plain, context="normal"))
+        self.assertEqual(same, answer(1000, 1000, box, dict(plain, context="normal", context_left=300)), "a pick reads none")
 
     def test_a_prompt_without_context_crops_as_before(self):
         picture, mask = torch.rand(1, 480, 320, 3), painted(320, 480, [100, 100, 60, 90])

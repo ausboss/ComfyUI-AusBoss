@@ -56,6 +56,12 @@ const WRAPPER_INSET = 16;
 // widget's layout y (DomWidgets: margin 10 per side).
 const WRAPPER_TOP = 10;
 
+// The height of one input or output row on a node.
+const SLOT_HEIGHT = 20;
+// Nodes 2.0 lists each wired setting in a row of its own between the outputs
+// and the card.
+const VUE_WIRED_ROW = 24;
+
 const FONT = FONT_UI;
 // A boolean pill's state labels must fit half a control; longer text is a
 // tooltip, and the pill says on / off.
@@ -89,6 +95,10 @@ export function ensureCardCss() {
 .ausboss-card-range{margin-left:6px;color:${T.faint};font-size:10px;font-weight:600;letter-spacing:.02em;white-space:nowrap}
 .ausboss-card.has-corner .ausboss-card-control{margin-right:var(--ausboss-card-corner,0px)}
 .ausboss-card-corner{position:absolute;top:${CARD_PADDING}px;right:8px;height:${ROW_HEIGHT}px;display:flex;align-items:center;justify-content:flex-end;gap:5px;pointer-events:auto}
+.ausboss-card.has-above{overflow:visible}
+.ausboss-card-above{position:absolute;left:7px;bottom:calc(100% + 11px);height:${SLOT_HEIGHT}px;display:flex;align-items:center;pointer-events:auto}
+[data-node-id] .ausboss-card-above{left:-3px;bottom:calc(100% + 6px + var(--ausboss-card-wired,0) * ${VUE_WIRED_ROW}px)}
+.ausboss-card-above[hidden]{display:none}
 .ausboss-card-gear{width:24px;height:24px;flex:none;display:grid;place-items:center;padding:0;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:${T.fill};color:${T.label};cursor:pointer}
 .ausboss-card-gear:hover{background:${T.fillHover};color:${T.inkHover}}
 .ausboss-card-chip{height:20px;flex:none;padding:0 9px;border:none;border-radius:999px;background:${T.brandSoft};color:${T.brandInk};font:600 10px/1 ${FONT};letter-spacing:.02em;font-variant-numeric:tabular-nums;white-space:nowrap;cursor:pointer}
@@ -244,10 +254,11 @@ function isFloatWidget(widget) {
 // hover hint (a setting the current mode does not use).
 // Options: minWidth (node floor), first (place the card ahead of the node's
 // other DOM widgets), hide (extra widgets to hide), corner (small tools in
-// the card's top-right corner, see below), look (a function of the node that
+// the card's top-right corner, see below), above (one small control in the
+// empty space over the card, level with the node's last output), look (a function of the node that
 // names the card's look, a display choice kept on the node; the card carries
 // it as a `look-<name>` class and rows take their `looks` entry for it).
-export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hide = [], corner = null, look: lookOf = null } = {}) {
+export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hide = [], corner = null, above = null, look: lookOf = null } = {}) {
   ensureCardCss();
   const root = el("div", "ausboss-card");
   const managed = [];
@@ -260,8 +271,9 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
   // What the person changes on the card itself. A row it brings in or takes
   // out moves the node's height with it (nodeHeightAfterCardChange).
   const byHand = (run) => {
+    const outer = state.byHand;
     state.byHand = true;
-    try { return run(); } finally { state.byHand = false; }
+    try { return run(); } finally { state.byHand = outer; }
   };
   const setGroupOpen = (name, open) => {
     node.properties ??= {};
@@ -662,6 +674,15 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
     root.append(holder);
   }
 
+  // `above(node, { values, setWidget })` returns { element, sync(values) },
+  // for a node with more outputs than inputs; it costs the node no height.
+  const over = typeof above === "function" ? above(node, { values, setWidget }) : null;
+  if (over?.element) {
+    over.element.classList.add("ausboss-card-above");
+    root.classList.add("has-above");
+    root.append(over.element);
+  }
+
   // Clicks on controls stay out of the graph's drag; empty card space falls through.
   root.addEventListener("pointerdown", (event) => {
     if (event.target.closest("button,input,select,textarea,.ausboss-scrub")) event.stopPropagation();
@@ -846,6 +867,8 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
     // A row folded under a closed group: its socket rides the header.
     for (const entry of state.rows) {
       if (!entry.names || visibleSet.has(entry.row) || !entry.row.inGroup) continue;
+      // A widget can have a row in each of a card's faces.
+      if (entry.names.some((name) => state.rowTop.has(name))) continue;
       const headerTop = state.rowTop.get(`group:${entry.row.inGroup}`);
       if (headerTop === undefined) continue;
       for (const name of entry.names) { state.rowTop.set(name, headerTop); state.rowSpan.set(name, GROUP_HEIGHT); }
@@ -874,6 +897,10 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
       for (const sync of entry.syncs) sync(vals, linked);
     }
     if (tools?.sync) root.style.setProperty("--ausboss-card-corner", `${Math.max(0, Number(tools.sync(vals)) || 0)}px`);
+    if (over) {
+      over.sync?.(vals);
+      root.style.setProperty("--ausboss-card-wired", String((node.inputs ?? []).filter((input) => input?.widget && input.link != null).length));
+    }
     const height = cardHeight(visible, look, state.given);
     if (height !== state.height) {
       const first = !state.height;
@@ -936,5 +963,6 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
   state.refresh = refresh; state.setGroupOpen = setGroupOpen; state.groupOpen = groupOpen;
   // A panel that changes the card's rows itself (a tab) redraws it as a change by hand.
   state.refreshByHand = () => byHand(refresh);
+  state.byHandRun = byHand;
   return state;
 }

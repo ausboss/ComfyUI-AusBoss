@@ -26,12 +26,13 @@ export function contextRoom(box, context) {
   return Math.max(CONTEXT_LEAST[context], Math.floor((CONTEXT_SHARES[context] * side) / 8 + 0.5) * 8);
 }
 
-// The two numbers that give the same area as a pick, so that choosing custom
+// The numbers that give the same area as a pick, so that choosing custom
 // keeps what is there. Before the painted part is known (no run yet, or the
 // picture is off) a scale stands in: the same room on a square mask.
 export function customNumbers(context, box = null) {
-  if (box) return { context_factor: 1, context_pixels: contextRoom(box, context) };
-  return { context_factor: 1 + 2 * CONTEXT_SHARES[context], context_pixels: 0 };
+  const even = { context_left: 0, context_right: 0, context_up: 0, context_down: 0 };
+  if (box) return { context_factor: 1, context_pixels: contextRoom(box, context), ...even };
+  return { context_factor: 1 + 2 * CONTEXT_SHARES[context], context_pixels: 0, ...even };
 }
 
 // Shift a box into the picture; one too big for it is centred.
@@ -99,8 +100,8 @@ export function paintedBox(view, values) {
   return { box, width, height, left, up };
 }
 
-// What the crop is: { rect, size: [w, h] the model gets, painted, width,
-// height, left, up }. `rect` can reach past the picture while Stay in
+// What the crop is: { rect, asked, size: [w, h] the model gets, box, width,
+// height, left, up }. `asked` is the area before it is rounded to that size. `rect` can reach past the picture while Stay in
 // picture is off.
 export function cropView(view, values) {
   const frame = paintedBox(view, values);
@@ -129,7 +130,17 @@ export function cropView(view, values) {
       if (rect[3] > H) [rect[1], rect[3]] = [0, H];
     }
     rect = fit(rect, W, H);
+    if (!picked) {
+      const own = (side) => whole(values[`context_${side}`]);
+      let [x0, y0, x1, y1] = [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]];
+      x0 = Math.min(x0, Math.max(0, x0 - own("left")));
+      y0 = Math.min(y0, Math.max(0, y0 - own("up")));
+      x1 = Math.max(x1, Math.min(W, x1 + own("right")));
+      y1 = Math.max(y1, Math.min(H, y1 + own("down")));
+      rect = [x0, y0, x1 - x0, y1 - y0];
+    }
   }
+  const asked = rect;
   let tw = whole(values.target_width);
   let th = whole(values.target_height);
   const area = Math.max(0, Number(values.target_megapixels) || 0);
@@ -151,35 +162,68 @@ export function cropView(view, values) {
     [tw, th] = [w, h];
   }
   // + 0 turns the minus zero a centred box can hold into a plain one.
-  return { ...frame, rect: rect.map((value) => value + 0), size: [tw, th] };
+  return { ...frame, asked, rect: rect.map((value) => value + 0), size: [tw, th] };
 }
 
-// ---------- dragging an edge ----------
+// ---------- dragging ----------
 
-const SIDES = { left: [0, -1], right: [0, 1], top: [1, -1], bottom: [1, 1] };
+// The blue area's four sides: [axis, which way is outward].
+const SIDES = { left: [0, -1], right: [0, 1], up: [1, -1], down: [1, 1] };
+const eachSide = (make) => Object.fromEntries(Object.keys(SIDES).map((side) => [side, make(side)]));
 
-// The room a side has when a drag starts on it, from the settings as they
-// are, but no more than shows: past the picture's edge there is nothing to
-// take hold of, and a drag inward must answer at once.
-export function roomAtStart(crop, values, side) {
-  const [axis] = SIDES[side];
-  const { box, rect } = crop;
-  const picked = values.context in CONTEXT_SHARES;
-  const size = box[axis + 2];
-  const grown = picked ? 0 : (least1(size * Math.max(1, Number(values.context_factor) || 1)) - size) / 2;
-  const asked = grown + (picked ? contextRoom(box, values.context) : whole(values.context_pixels));
-  const shown = Math.max(
-    box[0] - rect[0], rect[0] + rect[2] - box[0] - box[2],
-    box[1] - rect[1], rect[1] + rect[3] - box[1] - box[3],
-  );
-  return Math.min(asked, Math.max(0, shown));
+// How far each side can go before it meets the picture's edge.
+export const roomToEdge = ({ box, width, height }) => ({
+  left: box[0], right: width - box[0] - box[2], up: box[1], down: height - box[1] - box[3],
+});
+
+// The room on each side when a drag starts, before the size is rounded for
+// the model. No more than the picture holds: past its edge there is nothing
+// to take hold of, and a drag inward must answer at once.
+export function roomsAtStart(crop) {
+  const { box, asked } = crop;
+  const has = { left: box[0] - asked[0], right: asked[0] + asked[2] - box[0] - box[2], up: box[1] - asked[1], down: asked[1] + asked[3] - box[1] - box[3] };
+  const most = roomToEdge(crop);
+  return eachSide((side) => Math.min(most[side], Math.max(0, has[side])));
 }
 
-// Extra context for an edge dragged `moved` picture pixels to the right or
-// down since the drag began, in steps of 8.
-export function roomAfterDrag(start, side, moved, most = 4096) {
-  const room = start + SIDES[side][1] * moved;
-  return Math.min(most, Math.max(0, Math.round(room / 8) * 8));
+// The rooms once the sides in hand moved `moved` ({ x, y }, picture pixels)
+// since the drag began, in steps of 8. Only those sides change. With `every`
+// (Alt on a corner) all four take the larger of the corner's two moves.
+export function roomsAfterDrag(start, sides, moved, most, every = false) {
+  const out = (side) => SIDES[side][1] * (SIDES[side][0] ? moved.y : moved.x);
+  const further = Math.max(...sides.map(out));
+  const nearer = Math.min(...sides.map(out));
+  const same = further >= -nearer ? further : nearer;
+  return eachSide((side) => {
+    if (!every && !sides.includes(side)) return start[side];
+    const room = start[side] + (every ? same : out(side));
+    return Math.min(most[side], Math.max(0, Math.round(room / 8) * 8));
+  });
+}
+
+// The room there is before the four sides add theirs, once a drag has put
+// the all-round numbers away: what Blend keeps around the painted part, and
+// what Context scale gives when it comes in on a wire.
+export const roomsBeforeSides = (view, values, factor = 1) => roomsAtStart(cropView(view, {
+  ...values, context: "custom", context_factor: factor, context_pixels: 0, context_left: 0, context_right: 0, context_up: 0, context_down: 0,
+}));
+
+// The four sides' own numbers for this much room on each. What is there
+// without them stays out, so a side nobody moved holds no number it does not
+// need. `held` names the sides in hand: the others keep their number when it
+// alone made their room, also where the picture's edge cuts it short.
+export function sideNumbers(view, values, rooms, { factor = 1, held = null } = {}) {
+  const base = roomsBeforeSides(view, values, factor);
+  const alone = values.context === "custom" && !whole(values.context_pixels) && Number(values.context_factor) === Number(factor);
+  return Object.fromEntries(Object.keys(rooms).map((side) => {
+    const name = `context_${side}`;
+    return [name, held && alone && !held.includes(side) ? whole(values[name]) : Math.max(0, rooms[side] - base[side])];
+  }));
+}
+
+// How far the outline runs past the picture on its worst side, in pixels.
+export function pastEdge({ rect, width, height }) {
+  return Math.max(0, -rect[0], -rect[1], rect[0] + rect[2] - width, rect[1] + rect[3] - height);
 }
 
 // Share of the picture the outline takes in, in whole percent.
@@ -220,9 +264,9 @@ const NAME_ROOM = 20;
 const NAME_WIDTH = 60;
 
 // The word sits above the area, else below it, so it never covers a small
-// mask. Only an area as tall as the picture has it inside, in its corner.
+// mask. Only an area as tall as the picture has it inside, clear of the corner handle.
 export function namePlace([left, top, width, height], viewWidth, viewHeight) {
   const inside = top < NAME_ROOM && viewHeight - top - height < NAME_ROOM;
-  const y = inside ? top + 4 : top >= NAME_ROOM ? top - NAME_ROOM : top + height + 4;
-  return [Math.max(0, Math.min(left + (inside ? 4 : 0), viewWidth - NAME_WIDTH)), y];
+  const y = inside ? top + 8 : top >= NAME_ROOM ? top - NAME_ROOM : top + height + 4;
+  return [Math.max(0, Math.min(left + (inside ? 14 : 0), viewWidth - NAME_WIDTH)), y];
 }

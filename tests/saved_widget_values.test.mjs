@@ -23,7 +23,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { savedWorkflowPolicy } from "../js/shared/resolution_math.mjs";
-import { foldsToOpen, keepOldPromptValues, keepOldValues, resetUnknownValues } from "../js/shared/widget_card_math.mjs";
+import { keepOldPromptValues, keepOldValues, resetUnknownValues } from "../js/shared/widget_card_math.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const JS_ROOT = join(ROOT, "js");
@@ -163,7 +163,8 @@ const LAST_GUARDED_INPUT = {
 const APPENDED_SINCE = {
   AUSBOSS_NODES_Resolution: { workflow_sizes: "workflow-policy" },
   // Added in 2.4.0; 2.0.0 - 2.3.0 saves hold the card's value there.
-  AUSBOSS_NODES_CropForInpaint: { keep_inside: "toggle", context: "combo", preview: "toggle" },
+  AUSBOSS_NODES_CropForInpaint: { keep_inside: "toggle", context: "combo", preview: "toggle",
+    context_left: "number", context_right: "number", context_up: "number", context_down: "number" },
   AUSBOSS_NODES_StitchInpaint: { seam: "combo", paste_onto: "combo", follow_changes: "toggle", seamless_edges: "toggle", empty_mask: "combo" },
   // Added in 2.0.0; 1.x saves hold the preview panel's value there (Select
   // Frame's from 1.2.0), or the LoRA panel's. Mask Refine's max_hole_size
@@ -294,14 +295,6 @@ test("a workflow saved before Empty mask existed keeps its picture; a new save i
   assert.equal(opened({ widgets_values: [0, "paste all"] }), "paste all");
   assert.equal(opened({ widgets_values: [0, "paste all"], widgets_values_named: { color_match: 0, empty_mask: "paste all" } }), "paste all");
   assert.equal(opened({}), "paste all");
-});
-
-test("a workflow saved before a fold existed opens with it open; a new save keeps its own", () => {
-  const fold = ["ausboss_show_settings"];
-  assert.deepEqual(foldsToOpen({ widgets_values: [2, 16] }, fold), fold);
-  assert.deepEqual(foldsToOpen({ widgets_values: [2, 16], properties: { ausboss_show_advanced: true } }, fold), fold);
-  assert.deepEqual(foldsToOpen({ widgets_values: [2, 16], properties: { ausboss_show_settings: false } }, fold), []);
-  assert.deepEqual(foldsToOpen({ properties: {} }, fold), [], "a bare node is not an older save");
 });
 
 test("an API prompt that leaves the input out opens on the old value too", () => {

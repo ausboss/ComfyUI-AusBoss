@@ -415,6 +415,10 @@ def build_crop(
     extend_down: int = 0,
     keep_inside: bool = False,
     context: str = CONTEXT_CUSTOM,
+    context_left: int = 0,
+    context_right: int = 0,
+    context_up: int = 0,
+    context_down: int = 0,
 ) -> tuple[torch.Tensor, torch.Tensor, dict]:
     """Crop the masked region plus context; return (image, mask, stitcher).
 
@@ -425,6 +429,9 @@ def build_crop(
     adds flat pixels of context on top of the ``context_factor`` growth.
     ``context`` tight, normal or wide replaces both with a share of the mask
     box's own size (``context_room``).
+    ``context_left``, ``_right``, ``_up`` and ``_down`` add to one side each,
+    on custom only. With any of them set, a side that reaches the picture's
+    edge stops there and the other sides stay where they are.
     An empty mask selects the full image without context growth, so the
     graph keeps running; its blend mask is empty, so stitching returns
     the original untouched.
@@ -525,6 +532,16 @@ def build_crop(
         if keep_inside:
             rect = clamp_rect_to_bounds(rect, width, height)
         rect = fit_rect(rect, width, height)
+        if not picked:
+            # Each side's own number comes last, so it only ever adds picture
+            # on that side, up to the picture's edge.
+            x0, y0 = rect[0], rect[1]
+            x1, y1 = x0 + rect[2], y0 + rect[3]
+            x0 = min(x0, max(0, x0 - max(0, int(context_left))))
+            y0 = min(y0, max(0, y0 - max(0, int(context_up))))
+            x1 = max(x1, min(width, x1 + max(0, int(context_right))))
+            y1 = max(y1, min(height, y1 + max(0, int(context_down))))
+            rect = (x0, y0, x1 - x0, y1 - y0)
     if not use_target and megapixels > 0.0:
         # Megapixel sizing: scale the crop so its area lands on the target;
         # explicit target_width/height always wins over this.

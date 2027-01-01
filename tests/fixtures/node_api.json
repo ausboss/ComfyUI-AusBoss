@@ -236,7 +236,11 @@
       "extend_down",
       "keep_inside",
       "context",
-      "preview"
+      "preview",
+      "context_left",
+      "context_right",
+      "context_up",
+      "context_down"
     ],
     "outputs": [
       [

@@ -5,11 +5,14 @@ All notable changes to ComfyUI-AusBoss are documented here.
 ## Unreleased
 
 - **Crop For Inpaint 🆎 shows you what the model gets, and you can drag it.**
-  Your picture is on the node: green gets repainted, blue is the context the
-  model sees around it. Drag a dotted edge, or pick tight, normal or wide
-  for Context under More, where the other settings now are. Custom keeps the
-  area you have. Saved workflows keep their own numbers and open with More
-  open; turn on Preview there to see the picture.
+  Your picture is at the top of the node: green gets repainted, blue is the
+  context the model sees around it. Drag an edge to move that side, a corner
+  for two sides, or Alt and a corner for all four. Or pick tight, normal or
+  wide.
+- **Crop For Inpaint 🆎 has its everyday settings on show and the rest under
+  More.** More is sorted into groups and has a button that puts every setting
+  back. Saved workflows look and run as they did. Turn on the small Preview
+  switch on the node to get the picture.
 - **Save Image 🆎 and Save Video 🆎 can keep your file's own name, without its
   ending in the middle.** Type `%Load Image.image%-upscaled` in Filename, with
   the title of the node that loads your picture, and `cat.png` is saved as
