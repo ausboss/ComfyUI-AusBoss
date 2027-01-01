@@ -5,6 +5,17 @@ the model repaints just that part at full detail instead of the whole picture
 shrunk down. Use it with **Stitch Inpaint 🆎**, which pastes the result back
 exactly where it came from.
 
+**Context** is how much of the picture around your mask the model sees. Pick
+**tight**, **normal** or **wide**. Tight gives the painted part the most
+detail. Wide shows the model more of the scene, so the new part fits in
+better.
+
+Your picture shows on the node with a teal outline around the part the model
+gets. Drag an edge of the outline to change it, and Context turns to
+**custom**. With a mask painted on a Load Image the outline is there right
+away. With a mask from another node, or with this node inside a subgraph, run
+once to see it.
+
 The model gets a picture of about 1 megapixel, however small the masked part
 is, so lips or an eye come back clean. That is **Target**, under **Target
 size, extend**. For a large area in a big photo, raise it to 2 to keep more of
@@ -28,10 +39,21 @@ side of the picture, which is how the pair outpaints.
   one (core Load Image sends a small blank stand-in in that case). A mask
   of another size than the picture also stops the run, and the message
   gives both sizes.
-- **Context** (`context_factor`): Grows the mask bounding box
-  symmetrically by this factor. The grown window is shifted back inside the
-  frame first. When it's bigger than the picture, **Stay in picture**
-  decides what happens.
+- **Context** (`context`): How much picture to keep around the painted part,
+  the same on every side. **tight**, **normal** and **wide** follow the size
+  of what you painted. **custom** uses your own two numbers, below. The crop
+  moves over when it would pass the picture's edge. When it's bigger than the
+  picture, **Stay in picture** decides what happens.
+- **Context scale** (`context_factor`, shown on custom): Makes the crop this
+  many times the size of what you painted. A tall mask gets more room above
+  and below than at its sides.
+- **Extra context** (`context_pixels`, shown on custom): Adds this many
+  pixels on every side, on top of Context scale. Dragging an edge of the
+  outline sets this, and puts Context scale at 1.
+- **Preview** (`preview`): Shows your picture with the outline. The line on
+  the left says how much of your picture the model gets, and at what size. Off makes the node shorter.
+  The edges can't be dragged while Context or Extra context comes in on a
+  wire.
 - **Stay in picture** (`keep_inside`, on by default): Keeps the crop inside
   the picture. When the context would reach past an edge (a big mask, or a
   small picture), the crop stops at that edge, so the model sees only real
@@ -76,8 +98,6 @@ side of the picture, which is how the pair outpaints.
 On the card, the **Target size, extend** fold holds these rows,
 **Target width / Target height** and the **Extend** rows.
 
-- **Extra context** (`context_pixels`): Flat extra context in pixels added
-  around the mask box after `context_factor`'s growth.
 - **Target** (`target_megapixels`): Rescale the crop for the sampler so its
   area is about this many megapixels. A new node starts at `1.0`, which
   suits most models; `0` keeps the native crop size, and is what an API
@@ -125,7 +145,17 @@ parts back.
 
 ## Technical details
 
-- Starting values: Context `1.2`, Blend `16` px, Multiple `32`, Target
+- Tight, normal and wide add 10%, 25% and 60% of the painted part's mean side
+  (the square root of its width × height), in steps of 8 and never under 16,
+  64 and 128 pixels. The crop always keeps twice **Blend** around the painted part too.
+- A workflow saved before these picks existed opens on **custom** with its own
+  numbers and the preview off, so it crops as it did. An API prompt without
+  `context` runs as custom.
+- The preview draws the crop from the node's settings in the browser, with
+  the same maths as the node. Values that come in on a wire are read from the
+  last run. A negative **Grow** is exact for a solid shape; thin parts that
+  vanish show after a run.
+- Starting values: Context `normal`, Context scale `1.2`, Blend `16` px, Multiple `32`, Target
   `1` MP; Grow, Blur, Extra context, Target width and height and the Extend
   rows start at `0`.
 - With no Target size set, the crop is still rounded up to **Multiple**, so

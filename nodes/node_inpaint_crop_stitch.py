@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 from ._execution_helpers import ignore_extra_inputs
+from ._crop_view_helpers import VIEW_VALUES, crop_view
 from ._inpaint_crop_helpers import (
+    CONTEXT_CUSTOM,
+    CONTEXT_MODES,
     EMPTY_MASK_KEEP,
     EMPTY_MASK_MODES,
     EMPTY_MASK_PASTE,
@@ -22,6 +25,7 @@ from ._inpaint_crop_helpers import (
     pastes_nothing,
 )
 from ._follow_changes_helpers import follow_changes as _follow_changes
+from ._preview_helpers import temp_prefix
 from ._unpainted_helpers import unpainted_notice, unpainted_share
 
 # A workflow saved before Seam existed can hold the card's empty value in
@@ -29,6 +33,9 @@ from ._unpainted_helpers import unpainted_notice, unpainted_share
 _UNSET_SEAM = ("", None)
 # The same for Paste onto, the card's empty value one slot on.
 _UNSET_PASTE_ONTO = ("", None)
+
+# The same for Context, which a card's empty value can reach too.
+_UNSET_CONTEXT = ("", None)
 
 # Under this many pixels (512 x 512) a crop sent at its own size is smaller
 # than any of the usual models was made for, and comes back jagged.
@@ -43,9 +50,11 @@ class AusBossCropForInpaint:
         "an inpainter works at native resolution, and emits a stitcher that "
         "Stitch Inpaint 🆎 uses to paste the result back seamlessly. "
         "The selection can be inverted, grown or shrunk, and edge-softened "
-        "before cropping; context comes from a growth factor plus optional "
-        "flat pixels, and stops at the picture's edges unless keep_inside "
-        "is off. target_megapixels rescales the crop to a sampler-"
+        "before cropping. Context picks how much of the picture around it "
+        "the model sees: tight, normal, wide, or custom for your own "
+        "numbers; the node shows your picture with an outline around that "
+        "part, and dragging an edge sets custom. It stops at the picture's "
+        "edges unless keep_inside is off. target_megapixels rescales the crop to a sampler-"
         "friendly area, and the extend inputs grow the frame itself for "
         "outpainting. By default the sampling mask stays hard-edged; "
         "feathering lives in a separate blend mask used only while pasting. "
@@ -89,8 +98,9 @@ class AusBossCropForInpaint:
                         "max": 10.0,
                         "step": 0.05,
                         "tooltip": (
-                            "Grows the mask bounding box symmetrically by this "
-                            "factor so the inpainter sees surrounding context."
+                            "Used when Context is custom. Makes the part the "
+                            "model sees this many times the size of what you "
+                            "painted."
                         ),
                     },
                 ),
@@ -201,8 +211,9 @@ class AusBossCropForInpaint:
                         "max": 4096,
                         "step": 8,
                         "tooltip": (
-                            "Flat extra context in pixels added around the "
-                            "mask box after context_factor's growth."
+                            "Used when Context is custom. Adds this many "
+                            "pixels on every side, on top of Context scale. "
+                            "Dragging an edge of the outline sets it."
                         ),
                     },
                 ),
@@ -304,6 +315,31 @@ class AusBossCropForInpaint:
                         ),
                     },
                 ),
+                # A new node starts on normal. crop() keeps custom for an API
+                # prompt that leaves this out, and the card keeps it for a
+                # workflow saved before the picks existed, so neither changes.
+                "context": (
+                    list(CONTEXT_MODES),
+                    {
+                        "default": "normal",
+                        "tooltip": (
+                            "How much of the picture around the painted part "
+                            "the model sees. Tight gives the painted part the "
+                            "most detail, wide helps it match the scene. "
+                            "Custom uses your own numbers."
+                        ),
+                    },
+                ),
+                "preview": (
+                    "BOOLEAN",
+                    {
+                        "default": True,
+                        "tooltip": (
+                            "Show your picture on the node with an outline "
+                            "around the part the model gets."
+                        ),
+                    },
+                ),
             },
         }
 
@@ -317,8 +353,12 @@ class AusBossCropForInpaint:
     )
     FUNCTION = "run"
 
-    def run(self, **inputs):
-        """The crop, and its size for the note on the node's card."""
+    def __init__(self):
+        self._prefix = temp_prefix("crop_for_inpaint")
+
+    def run(self, preview=False, **inputs):
+        """The crop, its size for the note on the node's card, and the
+        picture its outline is drawn on."""
         result = self.crop(**inputs)
         height, width = result[0].shape[1:3]
         sized = any(float(inputs.get(name) or 0) > 0 for name in _TARGETS)
@@ -326,7 +366,11 @@ class AusBossCropForInpaint:
         # picture went through, and there is no small part to enlarge.
         small = not sized and width * height < SMALL_CROP and bool(result[2]["blend"].any())
         note = {"width": int(width), "height": int(height), "small": small}
-        return {"ui": {"ausboss_crop": [note]}, "result": result}
+        ui = {"ausboss_crop": [note]}
+        if preview:
+            used = {name: inputs[name] for name in VIEW_VALUES if name in inputs}
+            ui.update(crop_view(inputs["image"], inputs["mask"], used, self._prefix))
+        return {"ui": ui, "result": result}
 
     def crop(
         self,
@@ -348,6 +392,7 @@ class AusBossCropForInpaint:
         extend_up=0,
         extend_down=0,
         keep_inside=True,
+        context=CONTEXT_CUSTOM,
     ):
         return build_crop(
             image,
@@ -368,6 +413,7 @@ class AusBossCropForInpaint:
             int(extend_up),
             int(extend_down),
             bool(keep_inside),
+            CONTEXT_CUSTOM if context in _UNSET_CONTEXT else str(context),
         )
 
 

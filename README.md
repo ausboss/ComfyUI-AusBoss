@@ -348,7 +348,7 @@ Put `big-lama.pt` in `ComfyUI/models/lama/`. It works one frame at a time, so a 
 
 Crops the masked area plus some of what's around it, and can resize the crop to a target size or megapixel budget. It returns the cropped `image`, the `mask` the model paints in, and a `stitcher`. The card shows the usual mask and blend settings, and target size and canvas extension fold behind a disclosure.
 
-The mask and the blend are separate. Growing or blurring the mask changes what the model can repaint, and the blend margin changes how the result joins the original. Raise **Context** or **Extra context** when the model needs to see more around the area. **Stay in picture**, on by default, stops the crop at the picture's edges. The `extend_*` controls grow the canvas for outpainting.
+The mask and the blend are separate. Growing or blurring the mask changes what the model can repaint, and the blend margin changes how the result joins the original. **Context** sets how much of the picture around the area the model sees: tight, normal, wide or your own numbers. The node shows your picture with an outline around that part, and you can drag its edges. **Stay in picture**, on by default, stops the crop at the picture's edges. The `extend_*` controls grow the canvas for outpainting.
 
 ### Stitch Inpaint
 

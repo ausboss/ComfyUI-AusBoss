@@ -33,6 +33,9 @@ import { isForeignRun } from "../shared/prompt_scope.mjs";
 import { CROP_NOTE, SEARCH_NOTE, cropHint, keepRunNote, wiredSearchText } from "../shared/run_notes.mjs";
 import { methodUses, runUses, vaeOptions } from "../shared/upscale_choices.mjs";
 
+// Crop For Inpaint: its own two numbers count only while Context is custom.
+const ownContext = (values) => values.context === "custom";
+
 // The Source lists preview the hovered file straight from ComfyUI's /view.
 const viewUrl = (value) => api.apiURL(`/view?${mediaViewQuery(value)}`);
 
@@ -293,13 +296,20 @@ const CARDS = {
     ],
   },
   AUSBOSS_NODES_CropForInpaint: {
-    minWidth: 320, runNote: CROP_NOTE,
+    minWidth: 320, first: true, runNote: CROP_NOTE,
+    // Room for the outlined picture on a new node.
+    openTaller: 160,
     // A workflow saved before Stay in picture existed holds the card's own
     // empty value in the slot keep_inside now takes; it loads on, the node's
     // default and what an API prompt without keep_inside runs with.
-    resetUnknown: { keep_inside: true },
+    resetUnknown: { keep_inside: true, context: "custom", preview: false },
+    // A new node starts on normal with its picture on show; a workflow saved
+    // before the picks existed keeps its own numbers, and its size.
+    keepOld: { context: "custom", preview: false },
     rows: [
-      { widget: "context_factor", label: "Context", suffix: "×" },
+      { widget: "context", label: "Context" },
+      { widget: "context_factor", label: "Context scale", suffix: "×", when: ownContext },
+      { widget: "context_pixels", label: "Extra context", suffix: "px", when: ownContext },
       { widget: "keep_inside", label: "Stay in picture" },
       { widget: "blend_pixels", label: "Blend", suffix: "px" },
       { widget: "output_multiple", label: "Multiple" },
@@ -308,7 +318,6 @@ const CARDS = {
       { widget: "invert_mask", label: "Invert mask" },
       { group: "advanced", label: "Target size, extend", note: cropHint,
         noteTitle: "The model got a small picture, which often comes back jagged or blurry. Open this and set Target to 1 MP or more." },
-      { widget: "context_pixels", label: "Extra context", suffix: "px", group: "advanced" },
       { widget: "target_width", label: "Target width", suffix: "px", group: "advanced" },
       { widget: "target_height", label: "Target height", suffix: "px", group: "advanced" },
       { widget: "target_megapixels", label: "Target", suffix: "MP", group: "advanced" },
@@ -939,7 +948,7 @@ app.registerExtension({
       if (this.__ausbossCard) return;
       mountWidgetCard(this, config);
       const width = Math.max(this.size?.[0] || 0, config.minWidth ?? 300);
-      this.setSize?.([width, this.computeSize?.()[1] || this.size?.[1] || 0]);
+      this.setSize?.([width, (this.computeSize?.()[1] || this.size?.[1] || 0) + (config.openTaller ?? 0)]);
     });
   },
 });

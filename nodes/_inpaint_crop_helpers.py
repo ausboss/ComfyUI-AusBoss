@@ -53,6 +53,15 @@ PASTE_ONTO_MODES = (PASTE_ONTO_CROP, PASTE_ONTO_ORIGINAL)
 
 Rect = tuple[int, int, int, int]  # (x, y, w, h)
 
+# How much picture around the painted part the model sees: a share of the
+# painted part's own size, the same number of pixels on every side. "custom"
+# uses the two numbers (a multiplier and flat pixels) instead.
+CONTEXT_CUSTOM = "custom"
+CONTEXT_SHARES = {"tight": 0.10, "normal": 0.25, "wide": 0.60}
+CONTEXT_MODES = (*CONTEXT_SHARES, CONTEXT_CUSTOM)
+# Never less than this many pixels, so the three stay apart on a small mask.
+CONTEXT_LEAST = {"tight": 16, "normal": 64, "wide": 128}
+
 
 # --- pure geometry -----------------------------------------------------------
 
@@ -87,6 +96,16 @@ def grow_rect(rect: Rect, factor: float) -> Rect:
     new_w = max(1, round(w * float(factor)))
     new_h = max(1, round(h * float(factor)))
     return (x - (new_w - w) // 2, y - (new_h - h) // 2, new_w, new_h)
+
+
+def context_room(rect: Rect, context: str) -> int:
+    """Pixels a context pick adds on each side of the mask's box.
+
+    The share is taken of the box's mean side, so a long thin mask gets the
+    same room above it as beside it. Steps of 8, never under its CONTEXT_LEAST.
+    """
+    side = math.sqrt(rect[2] * rect[3])
+    return max(CONTEXT_LEAST[context], math.floor(CONTEXT_SHARES[context] * side / 8.0 + 0.5) * 8)
 
 
 def expand_rect_to_multiple(rect: Rect, multiple: int) -> Rect:
@@ -395,6 +414,7 @@ def build_crop(
     extend_up: int = 0,
     extend_down: int = 0,
     keep_inside: bool = False,
+    context: str = CONTEXT_CUSTOM,
 ) -> tuple[torch.Tensor, torch.Tensor, dict]:
     """Crop the masked region plus context; return (image, mask, stitcher).
 
@@ -403,6 +423,8 @@ def build_crop(
     softens its edge — both reshape the region the inpainter paints, unlike
     ``blend_pixels`` which only feathers the paste-back. ``context_pixels``
     adds flat pixels of context on top of the ``context_factor`` growth.
+    ``context`` tight, normal or wide replaces both with a share of the mask
+    box's own size (``context_room``).
     An empty mask selects the full image without context growth, so the
     graph keeps running; its blend mask is empty, so stitching returns
     the original untouched.
@@ -470,12 +492,18 @@ def build_crop(
             f"{RESIZE_ALGORITHMS}, not '{rescale_algorithm}'."
         )
 
+    if context not in CONTEXT_MODES:
+        raise ValueError(f"Crop For Inpaint context must be one of {CONTEXT_MODES}, not '{context}'.")
+
     bbox = mask_bbox(mask)
     keep_box = bbox
     if bbox is None:
         rect = (0, 0, width, height)
     else:
-        rect = grow_rect(bbox, max(1.0, float(context_factor)))
+        picked = context != CONTEXT_CUSTOM
+        if picked:
+            context_px = context_room(bbox, context)
+        rect = grow_rect(bbox, 1.0 if picked else max(1.0, float(context_factor)))
         if context_px:
             rect = (
                 rect[0] - context_px,
