@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 
 import { boxesFromAlpha, contextRoom, cropView, customNumbers, namePlace, pastEdge, roomToEdge, roomsAfterDrag, roomsAtStart, roomsBeforeSides, shareOf, stageBox } from "../js/shared/crop_math.mjs";
 import { OLD_FACE, markOldFace, showsOldFace, startValues } from "../js/shared/crop_face.mjs";
+import { dragValues } from "../js/shared/crop_stage.mjs";
 import { visibleRows } from "../js/shared/widget_card_math.mjs";
 import { planPaintedMask } from "../js/shared/live_sources.mjs";
 
@@ -91,6 +92,17 @@ test("a side stops at the picture's edge and at the painted part", () => {
 test("the room Blend keeps and a wired Context scale stay out of the four sides", () => {
   assert.deepEqual(roomsBeforeSides(VIEW, { ...VALUES, blend_pixels: 16 }), { left: 32, right: 32, up: 32, down: 32 });
   assert.deepEqual(roomsBeforeSides(VIEW, VALUES, 1.5), { left: 50, right: 50, up: 50, down: 50 });
+});
+
+test("a drag leaves the numbers of the sides it does not hold", () => {
+  const values = { ...VALUES, context: "custom", context_factor: 1, context_pixels: 0, context_left: 40, context_right: 8000, context_up: 160, context_down: 0 };
+  const shown = { view: VIEW, values, crop: cropView(VIEW, values) };
+  const rooms = roomsAfterDrag(roomsAtStart(shown.crop), ["left"], { x: -40, y: 0 }, roomToEdge(shown.crop));
+  const written = dragValues({ inputs: [] }, shown, rooms, ["left"]);
+  assert.deepEqual([written.context_left, written.context_right, written.context_up, written.context_down], [80, 8000, 160, 0]);
+  // From a pick the other sides take the room the pick gave.
+  const picked = { view: VIEW, values: { ...values, context: "normal" }, crop: cropView(VIEW, VALUES) };
+  assert.equal(dragValues({ inputs: [] }, picked, roomsAtStart(picked.crop), ["left"]).context_right, 64);
 });
 
 test("a side's number only ever adds picture on that side, near the edge too", () => {

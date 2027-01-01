@@ -117,11 +117,14 @@ export const canDrag = (node) => !["context", "context_pixels", ...SIDE_INPUTS].
 // What a drag writes for this much room on each side: the four sides, with
 // the two all-round numbers out of the way. What is there without them (a
 // wired Context scale, the room Blend keeps) stays out of the sides, so a
-// side nobody moved holds no number it does not need.
-export function dragValues(node, { view, values }, rooms) {
+// side nobody moved holds no number it does not need. `held` names the sides
+// in hand: the others keep their number when it alone made their room, also
+// where the picture's edge cuts it short.
+export function dragValues(node, { view, values }, rooms, held = null) {
   const wired = inputLinked(node, "context_factor");
+  const alone = values.context === CONTEXT_CUSTOM && !(Number(values.context_pixels) > 0) && (wired || Number(values.context_factor) === 1);
   const own = roomsBeforeSides(view, values, wired ? values.context_factor : 1);
-  const sides = Object.fromEntries(Object.keys(rooms).map((side) => [`context_${side}`, Math.max(0, rooms[side] - own[side])]));
+  const sides = Object.fromEntries(Object.keys(rooms).map((side) => [`context_${side}`, held && alone && !held.includes(side) ? values[`context_${side}`] : Math.max(0, rooms[side] - own[side])]));
   return { ...(wired ? {} : { context_factor: 1 }), context_pixels: 0, ...sides, context: CONTEXT_CUSTOM };
 }
 
@@ -233,7 +236,7 @@ function applyDrag(crop, every) {
   if (!drag.changed && Math.max(Math.abs(moved.x), Math.abs(moved.y)) < 4) return;
   drag.changed = true;
   const rooms = roomsAfterDrag(drag.start, drag.sides, moved, roomToEdge(shown.crop), every);
-  writeValues(crop, dragValues(node, shown, rooms));
+  writeValues(crop, dragValues(node, drag.from, rooms, every ? null : drag.sides));
   node.setDirtyCanvas?.(true, true);
   schedule(crop);
 }
@@ -253,36 +256,42 @@ function watchGrab(crop, grab, sides, signal) {
     event.preventDefault();
     event.stopPropagation();
     endDrag(crop);
-    grab.setPointerCapture?.(event.pointerId);
+    try { grab.setPointerCapture(event.pointerId); } catch { /* the window listeners below are enough */ }
     const at = { x: event.clientX, y: event.clientY };
+    const held = new AbortController();
     const drag = {
-      grab, sides, at, now: at, start: roomsAtStart(shown.crop), every: false, changed: false, keys: new AbortController(),
+      sides, from: shown, at, now: at, start: roomsAtStart(shown.crop), every: false, changed: false, keys: held,
       // Screen pixels to picture pixels: the graph can be zoomed.
       scale: shown.stage[2] / (crop.view.getBoundingClientRect().width || 1),
     };
     crop.drag = drag;
+    // On the window, so the drag goes on wherever the pointer is.
+    const on = (type, run) => window.addEventListener(type, run, { signal: held.signal, capture: true });
+    const end = (up) => {
+      if (up.pointerId !== event.pointerId) return;
+      try { grab.releasePointerCapture(event.pointerId); } catch { /* released already */ }
+      if (endDrag(crop)) notifyAusbossChange();
+    };
+    on("pointermove", (move) => {
+      if (move.pointerId !== event.pointerId) return;
+      // Let go where this page could not see it.
+      if (!(move.buttons & 1)) { end(move); return; }
+      move.stopPropagation();
+      drag.now = { x: move.clientX, y: move.clientY };
+      applyDrag(crop, corner && move.altKey);
+    });
+    on("pointerup", end);
+    on("pointercancel", end);
     if (!corner) return;
     const toggle = (press) => {
-      if (press.key !== "Alt" || crop.drag !== drag) return;
+      if (press.key !== "Alt") return;
       press.preventDefault();
       const every = press.type === "keydown";
       if (drag.every !== every) applyDrag(crop, every);
     };
-    for (const type of ["keydown", "keyup"]) window.addEventListener(type, toggle, { signal: drag.keys.signal, capture: true });
+    on("keydown", toggle);
+    on("keyup", toggle);
   }, { signal });
-  grab.addEventListener("pointermove", (event) => {
-    if (crop.drag?.grab !== grab) return;
-    event.stopPropagation();
-    crop.drag.now = { x: event.clientX, y: event.clientY };
-    applyDrag(crop, corner && event.altKey);
-  }, { signal });
-  const end = (event) => {
-    if (crop.drag?.grab !== grab) return;
-    grab.releasePointerCapture?.(event.pointerId);
-    if (endDrag(crop)) notifyAusbossChange();
-  };
-  grab.addEventListener("pointerup", end, { signal });
-  grab.addEventListener("pointercancel", end, { signal });
 }
 
 // What the last run left, while the wiring and the files are still the ones
