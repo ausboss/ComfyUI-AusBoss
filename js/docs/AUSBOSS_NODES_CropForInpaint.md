@@ -31,10 +31,10 @@ them.
   mask**.
 - **You want to make the picture bigger on one side:** use the **Extend** rows
   under **More**.
-- **The picture says "Runs past your picture":** the blue area is bigger than
-  the picture there, and the extra space is filled with stretched edge pixels.
-  Turn on **Stay in picture**, or set **Target width** and **Target height**
-  back to 0.
+- **The picture says "Runs past your picture":** the blue area goes over the
+  edge, and the extra space is filled with stretched edge pixels. Turn on
+  **Stay in picture**. If it is on, the size you asked for doesn't fit your
+  picture's shape: set **Target width** and **Target height** back to 0.
 - **You changed too much:** **Reset to defaults** is at the bottom of
   **More**. It leaves anything that comes in on a wire.
 
@@ -42,7 +42,9 @@ them.
 
 It looks and runs the way it did, with its own numbers. The one new thing is a
 small **Preview** switch beside the outputs. Turn it on to get the picture and
-the layout described here. Turn it off to go back.
+the layout described here. Turn it off to go back. Once you have dragged the
+blue area or picked another Context, it stays on the new layout, which has the
+rows for those.
 
 Its Target is often 0. When a small part is sent that way it often comes back
 with jagged edges, and the card says so after a run, for example "192 × 160,
@@ -152,8 +154,8 @@ parts back.
   (the square root of its width × height), in steps of 8 and never under 16,
   64 and 128 pixels. The crop always keeps twice **Blend** around the painted part too.
 - The crop moves over when the context would pass the picture's edge, and
-  keeps its size. Once one of the four sides is set it stays where it is and
-  each side stops at the edge.
+  keeps its size. The four sides are added after that, on top of the room
+  **Blend** keeps, and each stops at the picture's edge.
 - A model whose VAE trims a picture that is not a multiple of 16 or 32 gives
   back a slightly smaller one, and stretched over the crop it looks slightly
   bigger than the original. That is what **Multiple** prevents, and Stitch

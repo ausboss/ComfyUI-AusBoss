@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-import { boxesFromAlpha, contextRoom, cropView, customNumbers, namePlace, pastEdge, roomToEdge, roomsAfterDrag, roomsAtStart, scaleRooms, shareOf, stageBox } from "../js/shared/crop_math.mjs";
+import { boxesFromAlpha, contextRoom, cropView, customNumbers, namePlace, pastEdge, roomToEdge, roomsAfterDrag, roomsAtStart, roomsBeforeSides, shareOf, stageBox } from "../js/shared/crop_math.mjs";
 import { OLD_FACE, markOldFace, showsOldFace, startValues } from "../js/shared/crop_face.mjs";
 import { visibleRows } from "../js/shared/widget_card_math.mjs";
 import { planPaintedMask } from "../js/shared/live_sources.mjs";
@@ -37,7 +37,7 @@ test("the browser and the node read the same settings and the same shares", () =
 test("the word Context never covers a small mask and stays on the picture", () => {
   assert.deepEqual(namePlace([40, 100, 90, 90], 300, 400), [40, 80], "above");
   assert.deepEqual(namePlace([40, 10, 90, 90], 300, 400), [40, 104], "below when there is no room above");
-  assert.deepEqual(namePlace([0, 0, 300, 400], 300, 400), [4, 4], "inside an area as tall as the picture");
+  assert.deepEqual(namePlace([0, 0, 300, 400], 300, 400), [14, 8], "inside an area as tall as the picture");
   assert.deepEqual(namePlace([280, 100, 20, 20], 300, 400), [240, 80], "kept off the right edge");
 });
 
@@ -54,7 +54,8 @@ const VIEW = { width: 1000, height: 1000, box: [400, 400, 200, 200], rest: [0, 0
 // The crop after a drag, as the stage writes it.
 const dragged = (view, crop, values, sides, x, y, every) => {
   const rooms = roomsAfterDrag(roomsAtStart(crop), sides, { x, y }, roomToEdge(crop), every);
-  const own = Object.fromEntries(Object.entries(rooms).map(([side, room]) => [`context_${side}`, room]));
+  const base = roomsBeforeSides(view, values);
+  const own = Object.fromEntries(Object.entries(rooms).map(([side, room]) => [`context_${side}`, Math.max(0, room - base[side])]));
   return cropView(view, { ...values, context: "custom", context_factor: 1, context_pixels: 0, ...own });
 };
 const edges = ({ asked: [x, y, w, h] }) => ({ left: x, up: y, right: x + w, down: y + h });
@@ -87,9 +88,18 @@ test("a side stops at the picture's edge and at the painted part", () => {
   assert.equal(roomsAfterDrag(start, ["up"], { x: 0, y: -80 }, most).up, 50);
 });
 
-test("a wired Context scale keeps its part of the area", () => {
-  const crop = cropView(VIEW, { ...VALUES, context: "custom", context_factor: 1.5, context_pixels: 0 });
-  assert.deepEqual(scaleRooms(crop.box, 1.5), roomsAtStart(crop));
+test("the room Blend keeps and a wired Context scale stay out of the four sides", () => {
+  assert.deepEqual(roomsBeforeSides(VIEW, { ...VALUES, blend_pixels: 16 }), { left: 32, right: 32, up: 32, down: 32 });
+  assert.deepEqual(roomsBeforeSides(VIEW, VALUES, 1.5), { left: 50, right: 50, up: 50, down: 50 });
+});
+
+test("a side's number only ever adds picture on that side, near the edge too", () => {
+  const view = { ...VIEW, box: [20, 300, 200, 200] };
+  const values = { ...VALUES, context: "custom", context_factor: 2, context_pixels: 0 };
+  const before = edges(cropView(view, values));
+  for (const more of [8, 64, 400]) {
+    assert.deepEqual(edges(cropView(view, { ...values, context_right: more })), { ...before, right: before.right + more });
+  }
 });
 
 test("the stage knows when the outline runs past the picture", () => {

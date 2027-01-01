@@ -58,6 +58,9 @@ const WRAPPER_TOP = 10;
 
 // The height of one input or output row on a node.
 const SLOT_HEIGHT = 20;
+// Nodes 2.0 lists each wired setting in a row of its own between the outputs
+// and the card.
+const VUE_WIRED_ROW = 24;
 
 const FONT = FONT_UI;
 // A boolean pill's state labels must fit half a control; longer text is a
@@ -94,7 +97,7 @@ export function ensureCardCss() {
 .ausboss-card-corner{position:absolute;top:${CARD_PADDING}px;right:8px;height:${ROW_HEIGHT}px;display:flex;align-items:center;justify-content:flex-end;gap:5px;pointer-events:auto}
 .ausboss-card.has-above{overflow:visible}
 .ausboss-card-above{position:absolute;left:7px;bottom:calc(100% + 11px);height:${SLOT_HEIGHT}px;display:flex;align-items:center;pointer-events:auto}
-[data-node-id] .ausboss-card-above{bottom:calc(100% + 6px)}
+[data-node-id] .ausboss-card-above{left:-3px;bottom:calc(100% + 6px + var(--ausboss-card-wired,0) * ${VUE_WIRED_ROW}px)}
 .ausboss-card-above[hidden]{display:none}
 .ausboss-card-gear{width:24px;height:24px;flex:none;display:grid;place-items:center;padding:0;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:${T.fill};color:${T.label};cursor:pointer}
 .ausboss-card-gear:hover{background:${T.fillHover};color:${T.inkHover}}
@@ -268,8 +271,9 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
   // What the person changes on the card itself. A row it brings in or takes
   // out moves the node's height with it (nodeHeightAfterCardChange).
   const byHand = (run) => {
+    const outer = state.byHand;
     state.byHand = true;
-    try { return run(); } finally { state.byHand = false; }
+    try { return run(); } finally { state.byHand = outer; }
   };
   const setGroupOpen = (name, open) => {
     node.properties ??= {};
@@ -893,7 +897,10 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
       for (const sync of entry.syncs) sync(vals, linked);
     }
     if (tools?.sync) root.style.setProperty("--ausboss-card-corner", `${Math.max(0, Number(tools.sync(vals)) || 0)}px`);
-    over?.sync?.(vals);
+    if (over) {
+      over.sync?.(vals);
+      root.style.setProperty("--ausboss-card-wired", String((node.inputs ?? []).filter((input) => input?.widget && input.link != null).length));
+    }
     const height = cardHeight(visible, look, state.given);
     if (height !== state.height) {
       const first = !state.height;
@@ -956,5 +963,6 @@ export function mountWidgetCard(node, { rows, minWidth = 300, first = false, hid
   state.refresh = refresh; state.setGroupOpen = setGroupOpen; state.groupOpen = groupOpen;
   // A panel that changes the card's rows itself (a tab) redraws it as a change by hand.
   state.refreshByHand = () => byHand(refresh);
+  state.byHandRun = byHand;
   return state;
 }

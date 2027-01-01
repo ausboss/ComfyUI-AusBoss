@@ -15,7 +15,7 @@
 // node drags and the wheel zooms, as on the other previews.
 import { FONT_UI, RADIUS_XS, THEME as T } from "./theme.mjs";
 import { chainCallback, notifyAusbossChange } from "./index.mjs";
-import { CONTEXT_CUSTOM, CONTEXT_SHARES, boxesFromAlpha, cropView, customNumbers, namePlace, pastEdge, roomToEdge, roomsAfterDrag, roomsAtStart, scaleRooms, shareOf, stageBox } from "./crop_math.mjs";
+import { CONTEXT_CUSTOM, CONTEXT_SHARES, boxesFromAlpha, cropView, customNumbers, namePlace, pastEdge, roomToEdge, roomsAfterDrag, roomsAtStart, roomsBeforeSides, shareOf, stageBox } from "./crop_math.mjs";
 import { connectionKey, keptQuery, loadPixels, planInput, planPaintedMask } from "./live_sources.mjs";
 import { inputLinked, wiredNumber } from "./transform_wired.mjs";
 import { commitWidgetValue } from "./widget_card_math.mjs";
@@ -24,8 +24,8 @@ const CSS_ID = "ausboss-crop-stage-css";
 const CONNECT = "Connect an image and a mask";
 const RUN_ONCE = "Run once to see the context";
 const NO_MASK = "No mask painted";
-// Past this many pixels over the picture's edge the stage says so; rounding
-// the size can take a few.
+// Past this many pixels over the picture's edge the stage says so. Rounding
+// the size to Multiple can take a few, so no less than that.
 const PAST = "Runs past your picture";
 const PAST_FROM = 16;
 // What each handle moves, by its class. Corners last, so they lie on top.
@@ -88,6 +88,7 @@ function ensureCss() {
 .ausboss-crop-view:not(.can-drag) .ausboss-crop-grab{display:none}
 .ausboss-crop-tag{display:none;position:absolute;left:50%;bottom:6px;z-index:4;transform:translateX(-50%);padding:3px 9px;border-radius:999px;background:${T.card};color:${T.inkSoft};font:600 10.5px/1.3 ${FONT_UI};pointer-events:none;white-space:nowrap}
 .ausboss-input-preview-stage.crop-on .ausboss-crop-tag:not(:empty){display:block}
+.preview-off .ausboss-crop-size{visibility:hidden}
 .ausboss-crop-size{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:${T.label};font:600 10.5px/${20}px ${FONT_UI};font-variant-numeric:tabular-nums}
 `;
   document.head.append(style);
@@ -114,11 +115,12 @@ export function cropValues(node, used = null) {
 export const canDrag = (node) => !["context", "context_pixels", ...SIDE_INPUTS].some((name) => inputLinked(node, name));
 
 // What a drag writes for this much room on each side: the four sides, with
-// the two all-round numbers out of the way. A wired Context scale keeps its
-// part of the room, and the sides take the rest.
-export function dragValues(node, crop, values, rooms) {
+// the two all-round numbers out of the way. What is there without them (a
+// wired Context scale, the room Blend keeps) stays out of the sides, so a
+// side nobody moved holds no number it does not need.
+export function dragValues(node, { view, values }, rooms) {
   const wired = inputLinked(node, "context_factor");
-  const own = scaleRooms(crop.box, wired ? values.context_factor : 1);
+  const own = roomsBeforeSides(view, values, wired ? values.context_factor : 1);
   const sides = Object.fromEntries(Object.keys(rooms).map((side) => [`context_${side}`, Math.max(0, rooms[side] - own[side])]));
   return { ...(wired ? {} : { context_factor: 1 }), context_pixels: 0, ...sides, context: CONTEXT_CUSTOM };
 }
@@ -130,7 +132,7 @@ export function keepValues(node, pick, shown = null) {
   const box = shown?.crop.box ?? null;
   if (!inputLinked(node, "context_factor")) return customNumbers(pick, box);
   if (!box) return {};
-  const { context, ...own } = dragValues(node, shown.crop, shown.values, roomsAtStart(shown.crop));
+  const { context, ...own } = dragValues(node, shown, roomsAtStart(shown.crop));
   return own;
 }
 
@@ -171,7 +173,6 @@ export function mountCropStage(state, hooks) {
     if (crop.drag || before === crop.context || crop.context !== CONTEXT_CUSTOM) return;
     const shown = widgetOf(node, "preview")?.value === false ? null : crop.shown;
     writeValues(crop, keepValues(node, before, shown));
-    node.__ausbossCard?.refresh?.();
   };
   seeContext();
   picture.addEventListener("load", redraw, { signal: abort.signal });
@@ -207,11 +208,18 @@ function schedule(crop) {
   });
 }
 
+// The card fits the node to the rows these bring, so the picture keeps its
+// size when the custom numbers appear.
 function writeValues(crop, values) {
-  for (const [name, value] of Object.entries(values)) {
-    const widget = widgetOf(crop.node, name);
-    if (widget && widget.value !== value) commitWidgetValue(crop.node, widget, value, crop.hooks.canvas());
-  }
+  const write = () => {
+    for (const [name, value] of Object.entries(values)) {
+      const widget = widgetOf(crop.node, name);
+      if (widget && widget.value !== value) commitWidgetValue(crop.node, widget, value, crop.hooks.canvas());
+    }
+  };
+  const card = crop.node.__ausbossCard;
+  if (card?.byHandRun) card.byHandRun(write);
+  else write();
 }
 
 // Write what the drag comes to, from where it began, so Alt can go down or up
@@ -225,8 +233,7 @@ function applyDrag(crop, every) {
   if (!drag.changed && Math.max(Math.abs(moved.x), Math.abs(moved.y)) < 4) return;
   drag.changed = true;
   const rooms = roomsAfterDrag(drag.start, drag.sides, moved, roomToEdge(shown.crop), every);
-  writeValues(crop, dragValues(node, shown.crop, shown.values, rooms));
-  node.__ausbossCard?.refresh?.();
+  writeValues(crop, dragValues(node, shown, rooms));
   node.setDirtyCanvas?.(true, true);
   schedule(crop);
 }
@@ -443,11 +450,11 @@ function draw(crop, view, used, direct, painted) {
     crop.bands.style.maskComposite = "exclude";
   }
   crop.view.classList.toggle("can-drag", outlined && Boolean(found.box) && canDrag(node));
-  const past = outlined && pastEdge(found) > PAST_FROM;
+  const past = outlined && pastEdge(found) > Math.max(PAST_FROM, Number(values.output_multiple) || 0);
   crop.tag.textContent = unpainted ? NO_MASK : past ? PAST : found ? "" : RUN_ONCE;
   crop.size.textContent = outlined ? `Context ${shareOf(found)}% · ${found.size[0]} × ${found.size[1]}` : "";
   crop.size.title = outlined ? "How much of your picture the model gets, and the size it gets it at." : "";
-  crop.shown = outlined ? { crop: found, values, stage: from } : null;
+  crop.shown = outlined ? { crop: found, view, values, stage: from } : null;
   stage.classList.remove("show-image", "show-video", "show-grid");
   stage.classList.add("crop-on");
   return undefined;

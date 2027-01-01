@@ -69,15 +69,12 @@ function resetButton(node) {
   element.title = "Put every setting back to how a new node starts.";
   element.addEventListener("click", () => {
     const card = node.__ausbossCard;
-    card.byHand = true;
-    try {
+    card.byHandRun(() => {
       for (const [name, value] of Object.entries(startValues(node.constructor.nodeData, ["preview"]))) {
         const widget = node.widgets?.find((entry) => entry.name === name);
         if (widget && widget.value !== value && !inputLinked(node, name)) commitWidgetValue(node, widget, value, app.canvas);
       }
-    } finally {
-      card.byHand = false;
-    }
+    });
     notifyAusbossChange();
   });
   return { element };

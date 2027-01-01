@@ -518,12 +518,6 @@ def build_crop(
                 rect[2] + 2 * context_px,
                 rect[3] + 2 * context_px,
             )
-        sides = [max(0, int(side)) for side in (context_left, context_up, context_right, context_down)]
-        if not picked and any(sides):
-            x0, y0 = max(0, rect[0] - sides[0]), max(0, rect[1] - sides[1])
-            x1 = min(width, rect[0] + rect[2] + sides[2])
-            y1 = min(height, rect[1] + rect[3] + sides[3])
-            rect = (x0, y0, x1 - x0, y1 - y0)
         if blend_px:
             # Feathering dilates by blend_px, then blurs over another
             # ceil(3 * sigma) pixels. Keep all of that support in the crop.
@@ -538,6 +532,16 @@ def build_crop(
         if keep_inside:
             rect = clamp_rect_to_bounds(rect, width, height)
         rect = fit_rect(rect, width, height)
+        if not picked:
+            # Each side's own number comes last, so it only ever adds picture
+            # on that side, up to the picture's edge.
+            x0, y0 = rect[0], rect[1]
+            x1, y1 = x0 + rect[2], y0 + rect[3]
+            x0 = min(x0, max(0, x0 - max(0, int(context_left))))
+            y0 = min(y0, max(0, y0 - max(0, int(context_up))))
+            x1 = max(x1, min(width, x1 + max(0, int(context_right))))
+            y1 = max(y1, min(height, y1 + max(0, int(context_down))))
+            rect = (x0, y0, x1 - x0, y1 - y0)
     if not use_target and megapixels > 0.0:
         # Megapixel sizing: scale the crop so its area lands on the target;
         # explicit target_width/height always wins over this.

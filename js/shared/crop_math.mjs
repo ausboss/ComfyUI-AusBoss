@@ -117,12 +117,6 @@ export function cropView(view, values) {
     const gw = least1(box[2] * factor);
     const gh = least1(box[3] * factor);
     rect = [box[0] - Math.floor((gw - box[2]) / 2) - extra, box[1] - Math.floor((gh - box[3]) / 2) - extra, gw + 2 * extra, gh + 2 * extra];
-    const sides = ["left", "up", "right", "down"].map((side) => (picked ? 0 : whole(values[`context_${side}`])));
-    if (sides.some(Boolean)) {
-      const x0 = Math.max(0, rect[0] - sides[0]);
-      const y0 = Math.max(0, rect[1] - sides[1]);
-      rect = [x0, y0, Math.min(W, rect[0] + rect[2] + sides[2]) - x0, Math.min(H, rect[1] + rect[3] + sides[3]) - y0];
-    }
     const blend = whole(values.blend_pixels);
     if (blend) {
       const reach = blend * 2;
@@ -136,6 +130,15 @@ export function cropView(view, values) {
       if (rect[3] > H) [rect[1], rect[3]] = [0, H];
     }
     rect = fit(rect, W, H);
+    if (!picked) {
+      const own = (side) => whole(values[`context_${side}`]);
+      let [x0, y0, x1, y1] = [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]];
+      x0 = Math.min(x0, Math.max(0, x0 - own("left")));
+      y0 = Math.min(y0, Math.max(0, y0 - own("up")));
+      x1 = Math.max(x1, Math.min(W, x1 + own("right")));
+      y1 = Math.max(y1, Math.min(H, y1 + own("down")));
+      rect = [x0, y0, x1 - x0, y1 - y0];
+    }
   }
   const asked = rect;
   let tw = whole(values.target_width);
@@ -198,13 +201,12 @@ export function roomsAfterDrag(start, sides, moved, most, every = false) {
   });
 }
 
-// What Context scale alone adds on each side, which a drag leaves in place
-// while that number comes in on a wire.
-export function scaleRooms(box, factor) {
-  const more = [box[2], box[3]].map((side) => least1(side * Math.max(1, Number(factor) || 1)) - side);
-  const first = more.map((value) => Math.floor(value / 2));
-  return { left: first[0], right: more[0] - first[0], up: first[1], down: more[1] - first[1] };
-}
+// The room there is before the four sides add theirs, once a drag has put
+// the all-round numbers away: what Blend keeps around the painted part, and
+// what Context scale gives when it comes in on a wire.
+export const roomsBeforeSides = (view, values, factor = 1) => roomsAtStart(cropView(view, {
+  ...values, context: "custom", context_factor: factor, context_pixels: 0, context_left: 0, context_right: 0, context_up: 0, context_down: 0,
+}));
 
 // How far the outline runs past the picture on its worst side, in pixels.
 export function pastEdge({ rect, width, height }) {
@@ -249,9 +251,9 @@ const NAME_ROOM = 20;
 const NAME_WIDTH = 60;
 
 // The word sits above the area, else below it, so it never covers a small
-// mask. Only an area as tall as the picture has it inside, in its corner.
+// mask. Only an area as tall as the picture has it inside, clear of the corner handle.
 export function namePlace([left, top, width, height], viewWidth, viewHeight) {
   const inside = top < NAME_ROOM && viewHeight - top - height < NAME_ROOM;
-  const y = inside ? top + 4 : top >= NAME_ROOM ? top - NAME_ROOM : top + height + 4;
-  return [Math.max(0, Math.min(left + (inside ? 4 : 0), viewWidth - NAME_WIDTH)), y];
+  const y = inside ? top + 8 : top >= NAME_ROOM ? top - NAME_ROOM : top + height + 4;
+  return [Math.max(0, Math.min(left + (inside ? 14 : 0), viewWidth - NAME_WIDTH)), y];
 }
