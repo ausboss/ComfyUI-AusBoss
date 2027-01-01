@@ -13,7 +13,7 @@ most pictures need.
 Everything else is under **More**. **Context** there sets the blue area for
 you: **tight** gives the painted part the most detail, **wide** shows the
 model more of the scene, and **normal** is the start. Dragging an edge turns
-it to **custom**.
+it to **custom**. Picking **custom** yourself keeps the area just as it is.
 
 With a mask painted on a Load Image the colors are there right away. With a
 mask from another node, or with this node inside a subgraph, run once to see
@@ -48,13 +48,16 @@ before that fold existed opens with it open.
   gives both sizes.
 - **Context** (`context`): How much picture to keep around the painted part,
   the same on every side. **tight**, **normal** and **wide** follow the size
-  of what you painted. **custom** uses your own two numbers, below. The crop
+  of what you painted. **custom** is your own area: what you dragged, or what
+  the last pick gave you. Its two numbers are below. The crop
   moves over when it would pass the picture's edge. When it's bigger than the
   picture, **Stay in picture** decides what happens.
-- **Context scale** (`context_factor`, shown on custom): Makes the crop this
+- **Context scale** (`context_factor`, in the **Target size, extend** fold):
+  Counts on custom. Makes the crop this
   many times the size of what you painted. A tall mask gets more room above
   and below than at its sides.
-- **Extra context** (`context_pixels`, shown on custom): Adds this many
+- **Extra context** (`context_pixels`, in the same fold): Counts on
+  custom. Adds this many
   pixels on every side, on top of Context scale. Dragging an edge of the
   blue area sets this, and puts Context scale at 1.
 - **Preview** (`preview`): Shows your picture with the green and blue. The line on
@@ -159,6 +162,10 @@ parts back.
 - A workflow saved before these picks existed opens on **custom** with its own
   numbers and the preview off, so it crops as it did. An API prompt without
   `context` runs as custom.
+- Picking **custom** writes the area on show into the two numbers. With no
+  picture on show (**Preview** off, or a mask that needs a run first) it sets
+  Context scale to 1.2, 1.5 or 2.2 instead, which is the same area for a
+  square mask of a few hundred pixels and close for others.
 - The preview draws the crop from the node's settings in the browser, with
   the same maths as the node. Values that come in on a wire are read from the
   last run. A negative **Grow** is exact for a solid shape; thin parts that

@@ -26,6 +26,14 @@ export function contextRoom(box, context) {
   return Math.max(CONTEXT_LEAST[context], Math.floor((CONTEXT_SHARES[context] * side) / 8 + 0.5) * 8);
 }
 
+// The two numbers that give the same area as a pick, so that choosing custom
+// keeps what is there. Before the painted part is known (no run yet, or the
+// picture is off) a scale stands in: the same room on a square mask.
+export function customNumbers(context, box = null) {
+  if (box) return { context_factor: 1, context_pixels: contextRoom(box, context) };
+  return { context_factor: 1 + 2 * CONTEXT_SHARES[context], context_pixels: 0 };
+}
+
 // Shift a box into the picture; one too big for it is centred.
 const fit = ([x, y, w, h], W, H) => [
   w <= W ? Math.min(Math.max(x, 0), W - w) : -Math.floor((w - W) / 2),

@@ -1,7 +1,7 @@
 // The picture on Crop For Inpaint: green is the mask, the part that gets
 // repainted, and the blue area with a dotted edge is the context, what the
 // model sees around it. Drag an edge to give it more or less of the picture;
-// that sets Context to custom.
+// that sets Context to custom. Picking custom keeps the area as it is.
 //
 // It lives inside the node's preview panel (js/input_preview/index.js) and
 // owns its stage. The picture and the mask come straight from a core Load
@@ -13,7 +13,7 @@
 // node drags and the wheel zooms, as on the other previews.
 import { FONT_UI, RADIUS_XS, THEME as T } from "./theme.mjs";
 import { chainCallback, notifyAusbossChange } from "./index.mjs";
-import { CONTEXT_CUSTOM, boxesFromAlpha, cropView, namePlace, roomAfterDrag, roomAtStart, shareOf, stageBox } from "./crop_math.mjs";
+import { CONTEXT_CUSTOM, CONTEXT_SHARES, boxesFromAlpha, cropView, customNumbers, namePlace, roomAfterDrag, roomAtStart, shareOf, stageBox } from "./crop_math.mjs";
 import { connectionKey, keptQuery, loadPixels, planInput, planPaintedMask } from "./live_sources.mjs";
 import { inputLinked, wiredNumber } from "./transform_wired.mjs";
 import { commitWidgetValue } from "./widget_card_math.mjs";
@@ -99,6 +99,18 @@ export function dragValues(node, crop, values, room) {
   return { context_pixels: Math.max(0, room - own), context: CONTEXT_CUSTOM };
 }
 
+// What picking custom writes: the area `pick` gave, as the person's own
+// numbers. `shown` is what the stage last drew, null when it shows nothing.
+export function keepValues(node, pick, shown = null) {
+  if (!(pick in CONTEXT_SHARES) || inputLinked(node, "context_pixels")) return {};
+  const box = shown?.crop.box ?? null;
+  const own = customNumbers(pick, box);
+  if (!inputLinked(node, "context_factor")) return own;
+  if (!box) return {};
+  const { context_pixels } = dragValues(node, shown.crop, shown.values, own.context_pixels);
+  return { context_pixels };
+}
+
 export function mountCropStage(state, hooks) {
   ensureCss();
   const { node, stage, bar, abort } = state;
@@ -127,17 +139,30 @@ export function mountCropStage(state, hooks) {
     watchGrab(crop, grab, side, abort.signal);
   }
   const redraw = () => schedule(crop);
+  // Context as it was before the change now coming in.
+  const seeContext = () => { crop.context = widgetOf(node, "context")?.value; };
+  const pickContext = () => {
+    const before = crop.context;
+    seeContext();
+    // A drag writes its own numbers.
+    if (crop.drag || before === crop.context || crop.context !== CONTEXT_CUSTOM) return;
+    const shown = widgetOf(node, "preview")?.value === false ? null : crop.shown;
+    writeValues(crop, keepValues(node, before, shown));
+    node.__ausbossCard?.refresh?.();
+  };
+  seeContext();
   picture.addEventListener("load", redraw, { signal: abort.signal });
   const watch = () => {
     for (const name of CROP_VALUES) {
       const widget = widgetOf(node, name);
       if (!widget || widget.__ausbossCropWatch) continue;
       widget.__ausbossCropWatch = true;
+      if (name === "context") chainCallback(widget, "callback", pickContext);
       chainCallback(widget, "callback", redraw);
     }
   };
   watch();
-  chainCallback(node, "onConfigure", () => queueMicrotask(() => { if (crop.alive) { watch(); redraw(); } }));
+  chainCallback(node, "onConfigure", () => queueMicrotask(() => { if (crop.alive) { watch(); seeContext(); redraw(); } }));
   if (typeof ResizeObserver === "function") {
     const watcher = new ResizeObserver(redraw);
     watcher.observe(stage);
@@ -156,6 +181,13 @@ function schedule(crop) {
     crop.raf = 0;
     if (crop.alive) crop.hooks.refresh();
   });
+}
+
+function writeValues(crop, values) {
+  for (const [name, value] of Object.entries(values)) {
+    const widget = widgetOf(crop.node, name);
+    if (widget && widget.value !== value) commitWidgetValue(crop.node, widget, value, crop.hooks.canvas());
+  }
 }
 
 function watchGrab(crop, grab, side, signal) {
@@ -184,10 +216,7 @@ function watchGrab(crop, grab, side, signal) {
     drag.first = false;
     const most = Math.max(shown.crop.width, shown.crop.height, 8);
     const room = roomAfterDrag(drag.start, side, moved, Math.min(4096, Math.ceil(most / 8) * 8));
-    for (const [name, value] of Object.entries(dragValues(node, shown.crop, shown.values, room))) {
-      const widget = widgetOf(node, name);
-      if (widget && widget.value !== value) commitWidgetValue(node, widget, value, crop.hooks.canvas());
-    }
+    writeValues(crop, dragValues(node, shown.crop, shown.values, room));
     node.__ausbossCard?.refresh?.();
     node.setDirtyCanvas?.(true, true);
     schedule(crop);
