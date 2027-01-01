@@ -15,7 +15,7 @@
 // node drags and the wheel zooms, as on the other previews.
 import { FONT_UI, RADIUS_XS, THEME as T } from "./theme.mjs";
 import { chainCallback, notifyAusbossChange } from "./index.mjs";
-import { CONTEXT_CUSTOM, CONTEXT_SHARES, boxesFromAlpha, cropView, customNumbers, namePlace, pastEdge, roomToEdge, roomsAfterDrag, roomsAtStart, roomsBeforeSides, shareOf, stageBox } from "./crop_math.mjs";
+import { CONTEXT_CUSTOM, CONTEXT_SHARES, boxesFromAlpha, cropView, customNumbers, namePlace, pastEdge, roomToEdge, roomsAfterDrag, roomsAtStart, shareOf, sideNumbers, stageBox } from "./crop_math.mjs";
 import { connectionKey, keptQuery, loadPixels, planInput, planPaintedMask } from "./live_sources.mjs";
 import { inputLinked, wiredNumber } from "./transform_wired.mjs";
 import { commitWidgetValue } from "./widget_card_math.mjs";
@@ -115,16 +115,10 @@ export function cropValues(node, used = null) {
 export const canDrag = (node) => !["context", "context_pixels", ...SIDE_INPUTS].some((name) => inputLinked(node, name));
 
 // What a drag writes for this much room on each side: the four sides, with
-// the two all-round numbers out of the way. What is there without them (a
-// wired Context scale, the room Blend keeps) stays out of the sides, so a
-// side nobody moved holds no number it does not need. `held` names the sides
-// in hand: the others keep their number when it alone made their room, also
-// where the picture's edge cuts it short.
+// the two all-round numbers out of the way.
 export function dragValues(node, { view, values }, rooms, held = null) {
   const wired = inputLinked(node, "context_factor");
-  const alone = values.context === CONTEXT_CUSTOM && !(Number(values.context_pixels) > 0) && (wired || Number(values.context_factor) === 1);
-  const own = roomsBeforeSides(view, values, wired ? values.context_factor : 1);
-  const sides = Object.fromEntries(Object.keys(rooms).map((side) => [`context_${side}`, held && alone && !held.includes(side) ? values[`context_${side}`] : Math.max(0, rooms[side] - own[side])]));
+  const sides = sideNumbers(view, values, rooms, { factor: wired ? values.context_factor : 1, held });
   return { ...(wired ? {} : { context_factor: 1 }), context_pixels: 0, ...sides, context: CONTEXT_CUSTOM };
 }
 

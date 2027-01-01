@@ -208,6 +208,19 @@ export const roomsBeforeSides = (view, values, factor = 1) => roomsAtStart(cropV
   ...values, context: "custom", context_factor: factor, context_pixels: 0, context_left: 0, context_right: 0, context_up: 0, context_down: 0,
 }));
 
+// The four sides' own numbers for this much room on each. What is there
+// without them stays out, so a side nobody moved holds no number it does not
+// need. `held` names the sides in hand: the others keep their number when it
+// alone made their room, also where the picture's edge cuts it short.
+export function sideNumbers(view, values, rooms, { factor = 1, held = null } = {}) {
+  const base = roomsBeforeSides(view, values, factor);
+  const alone = values.context === "custom" && !whole(values.context_pixels) && Number(values.context_factor) === Number(factor);
+  return Object.fromEntries(Object.keys(rooms).map((side) => {
+    const name = `context_${side}`;
+    return [name, held && alone && !held.includes(side) ? whole(values[name]) : Math.max(0, rooms[side] - base[side])];
+  }));
+}
+
 // How far the outline runs past the picture on its worst side, in pixels.
 export function pastEdge({ rect, width, height }) {
   return Math.max(0, -rect[0], -rect[1], rect[0] + rect[2] - width, rect[1] + rect[3] - height);
