@@ -1,6 +1,7 @@
-// The outline on Crop For Inpaint: your picture on the node, the painted part
-// tinted, and a teal frame around what the model gets. Drag an edge of the
-// frame to give it more or less of the picture; that sets Context to custom.
+// The picture on Crop For Inpaint: green is the mask, the part that gets
+// repainted, and the blue area with a dotted edge is the context, what the
+// model sees around it. Drag an edge to give it more or less of the picture;
+// that sets Context to custom.
 //
 // It lives inside the node's preview panel (js/input_preview/index.js) and
 // owns its stage. The picture and the mask come straight from a core Load
@@ -12,14 +13,14 @@
 // node drags and the wheel zooms, as on the other previews.
 import { FONT_UI, RADIUS_XS, THEME as T } from "./theme.mjs";
 import { chainCallback, notifyAusbossChange } from "./index.mjs";
-import { CONTEXT_CUSTOM, boxesFromAlpha, cropView, roomAfterDrag, roomAtStart, shareOf, stageBox } from "./crop_math.mjs";
+import { CONTEXT_CUSTOM, boxesFromAlpha, cropView, namePlace, roomAfterDrag, roomAtStart, shareOf, stageBox } from "./crop_math.mjs";
 import { connectionKey, keptQuery, loadPixels, planInput, planPaintedMask } from "./live_sources.mjs";
 import { inputLinked, wiredNumber } from "./transform_wired.mjs";
 import { commitWidgetValue } from "./widget_card_math.mjs";
 
 const CSS_ID = "ausboss-crop-stage-css";
 const CONNECT = "Connect an image and a mask";
-const RUN_ONCE = "Run once to see the outline";
+const RUN_ONCE = "Run once to see the context";
 const NO_MASK = "No mask painted";
 const SIDES = ["left", "right", "top", "bottom"];
 const INPUTS = ["image", "mask"];
@@ -32,7 +33,10 @@ export const CROP_VALUES = [
 const GRAB = 14;
 // Around the picture, so an edge that lies on its border can be taken hold of.
 const PAD = 5;
-const TINT = [224, 96, 90, 0.5];
+// Green and blue, like the mask and image dots on the node.
+const MASK = "#4fd45c";
+const CONTEXT = "#3d9bf5";
+const CONTEXT_EDGE = "#7cc0ff";
 
 function ensureCss() {
   if (document.getElementById(CSS_ID)) return;
@@ -42,11 +46,16 @@ function ensureCss() {
 .ausboss-crop-view{display:none;position:absolute;clip-path:inset(-${PAD}px);pointer-events:none}
 .ausboss-input-preview-stage.crop-on .ausboss-crop-view{display:block}
 .ausboss-input-preview-stage.crop-on>img,.ausboss-input-preview-stage.crop-on>video,.ausboss-input-preview-stage.crop-on>.ausboss-input-preview-hint{display:none!important}
-.ausboss-input-preview-stage .ausboss-crop-view img,.ausboss-crop-view canvas{display:block;position:absolute;inset:auto;margin:0;max-width:none;max-height:none;object-fit:fill}
+.ausboss-input-preview-stage .ausboss-crop-view img{display:block;position:absolute;inset:auto;margin:0;max-width:none;max-height:none;object-fit:fill}
 .ausboss-crop-view [hidden]{display:none!important}
-.ausboss-crop-frame{box-sizing:border-box;position:absolute;border:2px solid ${T.brand};box-shadow:0 0 0 9999px rgba(8,10,12,.62)}
+.ausboss-crop-area,.ausboss-crop-mask,.ausboss-crop-bands{position:absolute}
+.ausboss-crop-area{background:${CONTEXT};opacity:.4}
+.ausboss-crop-mask{background:${MASK};opacity:.55}
+.ausboss-crop-bands{background:${MASK};filter:brightness(.6)}
+.ausboss-crop-frame{box-sizing:border-box;position:absolute;border:2px dotted ${CONTEXT_EDGE}}
+.ausboss-crop-name{position:absolute;padding:0 6px;border-radius:${RADIUS_XS}px;background:#1f6fc0;color:#fff;font:700 10.5px/16px ${FONT_UI};white-space:nowrap;pointer-events:none}
 .ausboss-crop-grab{position:absolute;touch-action:none}
-.ausboss-crop-grab::after{content:"";position:absolute;inset:0;margin:auto;border-radius:${RADIUS_XS}px;background:${T.brand}}
+.ausboss-crop-grab::after{content:"";position:absolute;inset:0;margin:auto;border-radius:${RADIUS_XS}px;background:${CONTEXT_EDGE}}
 .ausboss-crop-grab.left,.ausboss-crop-grab.right{top:0;bottom:0;width:${GRAB}px;cursor:ew-resize}
 .ausboss-crop-grab.top,.ausboss-crop-grab.bottom{left:0;right:0;height:${GRAB}px;cursor:ns-resize}
 .ausboss-crop-grab.left{left:-${GRAB / 2 + 1}px}.ausboss-crop-grab.right{right:-${GRAB / 2 + 1}px}.ausboss-crop-grab.top{top:-${GRAB / 2 + 1}px}.ausboss-crop-grab.bottom{bottom:-${GRAB / 2 + 1}px}
@@ -95,19 +104,20 @@ export function mountCropStage(state, hooks) {
   const { node, stage, bar, abort } = state;
   const view = make("div", "ausboss-crop-view");
   const picture = make("img", "ausboss-crop-picture");
-  const kept = make("img", "ausboss-crop-painted");
-  const tint = make("canvas", "ausboss-crop-painted");
+  const area = make("div", "ausboss-crop-area");
+  const mask = make("div", "ausboss-crop-mask");
+  const bands = make("div", "ausboss-crop-bands");
   const frame = make("div", "ausboss-crop-frame");
+  const name = make("div", "ausboss-crop-name");
+  name.textContent = "Context";
   const tag = make("div", "ausboss-crop-tag");
   const size = make("span", "ausboss-crop-size");
   picture.alt = "";
-  kept.alt = "";
   picture.draggable = false;
-  kept.draggable = false;
-  view.append(picture, kept, tint, frame);
+  view.append(picture, area, mask, bands, frame, name);
   stage.append(view, tag);
   bar.prepend(size);
-  const crop = { state, node, hooks, alive: true, view, picture, kept, tint, frame, tag, size, boxes: null, loading: "", broken: "", run: null, shown: null, drag: null, raf: 0 };
+  const crop = { state, node, hooks, alive: true, view, picture, area, mask, bands, frame, name, tag, size, boxes: null, loading: "", broken: "", run: null, shown: null, drag: null, raf: 0 };
   state.crop = crop;
 
   for (const side of SIDES) {
@@ -221,7 +231,10 @@ const setSource = (img, url) => {
   else img.removeAttribute("src");
 };
 
-function paintTint(canvas, { w, h, data }) {
+// The painted part of a Load Image's file as a picture that is solid where
+// it is painted, at most 1200 px long: the page colours through it.
+function paintedUrl({ w, h, data }) {
+  const canvas = document.createElement("canvas");
   const scale = Math.min(1, 1200 / Math.max(w, h));
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
@@ -230,14 +243,11 @@ function paintTint(canvas, { w, h, data }) {
     const sy = Math.min(h - 1, Math.floor((y + 0.5) / scale));
     for (let x = 0; x < canvas.width; x += 1) {
       const sx = Math.min(w - 1, Math.floor((x + 0.5) / scale));
-      const at = (y * canvas.width + x) * 4;
-      image.data[at] = TINT[0];
-      image.data[at + 1] = TINT[1];
-      image.data[at + 2] = TINT[2];
-      image.data[at + 3] = Math.round((255 - data[(sy * w + sx) * 4 + 3]) * TINT[3]);
+      image.data[(y * canvas.width + x) * 4 + 3] = 255 - data[(sy * w + sx) * 4 + 3];
     }
   }
   canvas.getContext("2d").putImageData(image, 0, 0);
+  return canvas.toDataURL("image/png");
 }
 
 // The mask painted on a Load Image, read from its file once.
@@ -246,8 +256,7 @@ async function readPainted(crop, key, url) {
   try {
     const pixels = await loadPixels(url);
     if (!crop.alive || crop.loading !== key) return;
-    paintTint(crop.tint, pixels);
-    crop.boxes = { key, width: pixels.w, height: pixels.h, ...boxesFromAlpha(pixels) };
+    crop.boxes = { key, width: pixels.w, height: pixels.h, painted: paintedUrl(pixels), ...boxesFromAlpha(pixels) };
   } catch {
     // A browser that hides pixels from the page: the last run knows too.
     if (crop.alive && crop.loading === key) crop.broken = key;
@@ -281,11 +290,9 @@ export function showCrop(state) {
     view = run.view;
   }
   setSource(crop.picture, file || (run ? hooks.viewUrl(run.query) : ""));
-  setSource(crop.kept, !direct && run?.painted ? hooks.viewUrl(run.painted) : "");
-  crop.tint.hidden = !direct;
-  crop.kept.hidden = direct || !run?.painted;
   if (!view && !file) return say(crop, RUN_ONCE);
-  return draw(crop, view, run?.view.used ?? null, direct);
+  const painted = direct ? view.painted : run?.painted ? hooks.viewUrl(run.painted) : "";
+  return draw(crop, view, run?.view.used ?? null, direct, painted);
 }
 
 function place(element, [x, y, w, h], from, scale) {
@@ -295,7 +302,21 @@ function place(element, [x, y, w, h], from, scale) {
   element.style.height = `${h * scale}px`;
 }
 
-function draw(crop, view, used, direct) {
+const SOLID = "linear-gradient(#000 0 0)";
+
+// Show an element only through the painted part, or (`out`) everywhere but
+// there. `box` is the painted picture's place, `own` the element's.
+function cutTo(element, url, out, box, own, scale) {
+  const style = element.style;
+  const image = `url("${url}")`;
+  style.maskImage = out ? `${image},${SOLID}` : image;
+  style.maskRepeat = "no-repeat";
+  style.maskPosition = `${(box[0] - own[0]) * scale}px ${(box[1] - own[1]) * scale}px,0 0`;
+  style.maskSize = `${box[2] * scale}px ${box[3] * scale}px,100% 100%`;
+  style.maskComposite = out ? "exclude" : "add";
+}
+
+function draw(crop, view, used, direct, painted) {
   const { node, state, picture } = crop;
   const { stage } = state;
   const width = view?.width ?? picture.naturalWidth;
@@ -317,12 +338,38 @@ function draw(crop, view, used, direct) {
   crop.view.style.left = `${(roomW - from[2] * scale) / 2}px`;
   crop.view.style.top = `${(roomH - from[3] * scale) / 2}px`;
   const at = [outlined ? found.left : 0, outlined ? found.up : 0, width, height];
-  for (const element of [picture, crop.kept, crop.tint]) place(element, at, from, scale);
+  for (const element of [picture, crop.mask]) place(element, at, from, scale);
+  const invert = Boolean(values.invert_mask);
   crop.frame.hidden = !outlined;
-  if (outlined) place(crop.frame, found.rect, from, scale);
+  crop.name.hidden = !outlined;
+  crop.area.hidden = !outlined || !painted;
+  crop.mask.hidden = !outlined || !painted;
+  // Extend's new space is always painted.
+  const grown = outlined && (found.width > width || found.height > height);
+  crop.bands.hidden = !grown;
+  if (outlined) {
+    for (const element of [crop.frame, crop.area]) place(element, found.rect, from, scale);
+    const [x, y, w, h] = found.rect;
+    const [left, top] = namePlace([(x - from[0]) * scale, (y - from[1]) * scale, w * scale, h * scale], from[2] * scale, from[3] * scale);
+    crop.name.style.left = `${left}px`;
+    crop.name.style.top = `${top}px`;
+    if (painted) {
+      cutTo(crop.area, painted, !invert, at, found.rect, scale);
+      cutTo(crop.mask, painted, invert, at, at, scale);
+    }
+  }
+  if (grown) {
+    const whole = [0, 0, found.width, found.height];
+    place(crop.bands, whole, from, scale);
+    crop.bands.style.maskImage = `${SOLID},${SOLID}`;
+    crop.bands.style.maskRepeat = "no-repeat";
+    crop.bands.style.maskPosition = `${at[0] * scale}px ${at[1] * scale}px,0 0`;
+    crop.bands.style.maskSize = `${at[2] * scale}px ${at[3] * scale}px,100% 100%`;
+    crop.bands.style.maskComposite = "exclude";
+  }
   crop.view.classList.toggle("can-drag", outlined && Boolean(found.box) && canDrag(node));
   crop.tag.textContent = unpainted ? NO_MASK : found ? "" : RUN_ONCE;
-  crop.size.textContent = outlined ? `Model gets ${shareOf(found)}% · ${found.size[0]} × ${found.size[1]}` : "";
+  crop.size.textContent = outlined ? `Context ${shareOf(found)}% · ${found.size[0]} × ${found.size[1]}` : "";
   crop.size.title = outlined ? "How much of your picture the model gets, and the size it gets it at." : "";
   crop.shown = outlined ? { crop: found, values, stage: from } : null;
   stage.classList.remove("show-image", "show-video", "show-grid");

@@ -23,7 +23,7 @@ const SEGMENT_MAX_CHARS = 26;
 export function visibleRows(rows, values, groups = {}, node = null) {
   return rows.filter((row) => {
     if (row.group !== undefined && row.widget === undefined && row.pair === undefined && row.section === undefined) {
-      return true; // the disclosure header itself
+      return !row.when || row.when(values, node) !== false; // the disclosure header itself
     }
     if (row.when && row.when(values, node) === false) return false;
     if (row.inGroup && !groups[row.inGroup]) return false;
@@ -222,6 +222,14 @@ export function keepOldValues(widgets, saved, values = {}) {
     set.push(name);
   }
   return set;
+}
+
+// The fold properties a saved node has never heard of: it was saved while
+// those rows were always on show, so the card opens them. A node with no
+// saved values is a bare one, not an older save.
+export function foldsToOpen(saved, properties) {
+  if (!saved?.widgets_values || typeof saved.widgets_values !== "object") return [];
+  return properties.filter((name) => saved.properties?.[name] === undefined);
 }
 
 // The same for a prompt in API format, once its nodes are on the graph.
