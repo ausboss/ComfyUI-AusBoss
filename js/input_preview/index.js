@@ -138,7 +138,7 @@ const NODE_CONFIG = {
     inputName: "image",
     noun: "an image",
     crop: true,
-    switchTitle: "Show your picture here with an outline around the part the model gets.",
+    switchTitle: "Show your picture here. Green gets repainted, blue is the context the model sees around it.",
   },
   // Its result is the file it just saved; the card sits above the panel.
   // SAVE shows only for a run made with Auto save off, which holds its

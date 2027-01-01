@@ -8,7 +8,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
-import { boxesFromAlpha, contextRoom, cropView, roomAfterDrag, roomAtStart, shareOf, stageBox } from "../js/shared/crop_math.mjs";
+import { boxesFromAlpha, contextRoom, cropView, roomAfterDrag, roomAtStart, shareOf, stageBox, namePlace } from "../js/shared/crop_math.mjs";
+import { visibleRows } from "../js/shared/widget_card_math.mjs";
 import { planPaintedMask } from "../js/shared/live_sources.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,6 +31,20 @@ test("the browser and the node read the same settings and the same shares", () =
   assert.deepEqual(names(js), names(py));
   assert.equal(contextRoom([0, 0, 400, 400], "normal"), 104);
   assert.deepEqual(["tight", "normal", "wide"].map((pick) => contextRoom([0, 0, 10, 10], pick)), [16, 64, 128], "apart on a small mask too");
+});
+
+test("the word Context never covers a small mask and stays on the picture", () => {
+  assert.deepEqual(namePlace([40, 100, 90, 90], 300, 400), [40, 80], "above");
+  assert.deepEqual(namePlace([40, 10, 90, 90], 300, 400), [40, 104], "below when there is no room above");
+  assert.deepEqual(namePlace([0, 0, 300, 400], 300, 400), [4, 4], "inside an area as tall as the picture");
+  assert.deepEqual(namePlace([280, 100, 20, 20], 300, 400), [240, 80], "kept off the right edge");
+});
+
+test("a fold inside a fold goes away with it, header and rows", () => {
+  const open = (values) => values.open === true;
+  const rows = [{ group: "a", label: "More" }, { widget: "x", group: "a", inGroup: "a" }, { group: "b", label: "Target", when: open }, { widget: "y", group: "b", inGroup: "b", when: open }];
+  assert.equal(visibleRows(rows, { open: false }, { a: false, b: true }).length, 1);
+  assert.equal(visibleRows(rows, { open: true }, { a: true, b: true }).length, 4);
 });
 
 const VALUES = { ...CASES[0].values, context: "normal", blend_pixels: 0, output_multiple: 8, target_megapixels: 1, mask_grow: 0, mask_blur: 0, invert_mask: false, keep_inside: true };

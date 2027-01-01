@@ -52,8 +52,8 @@ class AusBossCropForInpaint:
         "The selection can be inverted, grown or shrunk, and edge-softened "
         "before cropping. Context picks how much of the picture around it "
         "the model sees: tight, normal, wide, or custom for your own "
-        "numbers; the node shows your picture with an outline around that "
-        "part, and dragging an edge sets custom. It stops at the picture's "
+        "numbers; the node shows your picture with that part in blue, "
+        "and dragging an edge sets custom. It stops at the picture's "
         "edges unless keep_inside is off. target_megapixels rescales the crop to a sampler-"
         "friendly area, and the extend inputs grow the frame itself for "
         "outpainting. By default the sampling mask stays hard-edged; "
@@ -213,7 +213,7 @@ class AusBossCropForInpaint:
                         "tooltip": (
                             "Used when Context is custom. Adds this many "
                             "pixels on every side, on top of Context scale. "
-                            "Dragging an edge of the outline sets it."
+                            "Dragging an edge of the blue area sets it."
                         ),
                     },
                 ),
@@ -335,8 +335,9 @@ class AusBossCropForInpaint:
                     {
                         "default": True,
                         "tooltip": (
-                            "Show your picture on the node with an outline "
-                            "around the part the model gets."
+                            "Show your picture on the node. Green gets "
+                            "repainted, blue is the context the model sees "
+                            "around it."
                         ),
                     },
                 ),
@@ -358,7 +359,7 @@ class AusBossCropForInpaint:
 
     def run(self, preview=False, **inputs):
         """The crop, its size for the note on the node's card, and the
-        picture its outline is drawn on."""
+        picture its face draws on."""
         result = self.crop(**inputs)
         height, width = result[0].shape[1:3]
         sized = any(float(inputs.get(name) or 0) > 0 for name in _TARGETS)

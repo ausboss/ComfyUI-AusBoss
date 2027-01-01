@@ -21,7 +21,7 @@ import { mountWidgetCard } from "../shared/widget_card.mjs";
 import { GRAPH_HEIGHT, videoControlGraph } from "../shared/video_control_graph.mjs";
 import { copiesGrain, grainFromLinked } from "../shared/grain_auto.mjs";
 import { FONT_UI, THEME } from "../shared/theme.mjs";
-import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE, commitWidgetValue, keepOldPromptValues, keepOldValues, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
+import { SOCKETLESS_CHOICE, SOCKETLESS_TEXT, SOCKETLESS_TOGGLE, commitWidgetValue, foldsToOpen, keepOldPromptValues, keepOldValues, markSocketless, resetUnknownValues } from "../shared/widget_card_math.mjs";
 import { mediaViewQuery } from "../shared/media_list.mjs";
 import { readsFill, readsFit } from "../shared/image_resize_rows.mjs";
 import { gearIconSvg, openSettingsMenu } from "../shared/settings_menu.mjs";
@@ -35,6 +35,7 @@ import { methodUses, runUses, vaeOptions } from "../shared/upscale_choices.mjs";
 
 // Crop For Inpaint: its own two numbers count only while Context is custom.
 const ownContext = (values) => values.context === "custom";
+const cropSettingsOpen = (_values, node) => Boolean(node.properties?.ausboss_show_settings);
 
 // The Source lists preview the hovered file straight from ComfyUI's /view.
 const viewUrl = (value) => api.apiURL(`/view?${mediaViewQuery(value)}`);
@@ -299,6 +300,9 @@ const CARDS = {
     minWidth: 320, first: true, runNote: CROP_NOTE,
     // Room for the outlined picture on a new node.
     openTaller: 160,
+    // A new node shows its picture and one fold. A workflow saved before the
+    // fold existed opens with it open, as its settings were always on show.
+    openOld: ["settings"],
     // A workflow saved before Stay in picture existed holds the card's own
     // empty value in the slot keep_inside now takes; it loads on, the node's
     // default and what an API prompt without keep_inside runs with.
@@ -307,25 +311,27 @@ const CARDS = {
     // before the picks existed keeps its own numbers, and its size.
     keepOld: { context: "custom", preview: false },
     rows: [
-      { widget: "context", label: "Context" },
-      { widget: "context_factor", label: "Context scale", suffix: "×", when: ownContext },
-      { widget: "context_pixels", label: "Extra context", suffix: "px", when: ownContext },
-      { widget: "keep_inside", label: "Stay in picture" },
-      { widget: "blend_pixels", label: "Blend", suffix: "px" },
-      { widget: "output_multiple", label: "Multiple" },
-      { widget: "mask_grow", label: "Grow", suffix: "px" },
-      { widget: "mask_blur", label: "Blur" },
-      { widget: "invert_mask", label: "Invert mask" },
-      { group: "advanced", label: "Target size, extend", note: cropHint,
+      { group: "settings", label: "More", note: (node, values) => (cropSettingsOpen(values, node) ? "" : cropHint(node, values)),
         noteTitle: "The model got a small picture, which often comes back jagged or blurry. Open this and set Target to 1 MP or more." },
-      { widget: "target_width", label: "Target width", suffix: "px", group: "advanced" },
-      { widget: "target_height", label: "Target height", suffix: "px", group: "advanced" },
-      { widget: "target_megapixels", label: "Target", suffix: "MP", group: "advanced" },
-      { widget: "rescale_algorithm", label: "Rescale", kind: "segment", group: "advanced" },
-      { widget: "extend_left", label: "Extend left", suffix: "px", group: "advanced" },
-      { widget: "extend_right", label: "Extend right", suffix: "px", group: "advanced" },
-      { widget: "extend_up", label: "Extend up", suffix: "px", group: "advanced" },
-      { widget: "extend_down", label: "Extend down", suffix: "px", group: "advanced" },
+      { widget: "context", label: "Context", group: "settings" },
+      { widget: "context_factor", label: "Context scale", suffix: "×", when: ownContext, group: "settings" },
+      { widget: "context_pixels", label: "Extra context", suffix: "px", when: ownContext, group: "settings" },
+      { widget: "keep_inside", label: "Stay in picture", group: "settings" },
+      { widget: "blend_pixels", label: "Blend", suffix: "px", group: "settings" },
+      { widget: "output_multiple", label: "Multiple", group: "settings" },
+      { widget: "mask_grow", label: "Grow", suffix: "px", group: "settings" },
+      { widget: "mask_blur", label: "Blur", group: "settings" },
+      { widget: "invert_mask", label: "Invert mask", group: "settings" },
+      { group: "advanced", label: "Target size, extend", note: cropHint, when: cropSettingsOpen,
+        noteTitle: "The model got a small picture, which often comes back jagged or blurry. Open this and set Target to 1 MP or more." },
+      { widget: "target_width", label: "Target width", suffix: "px", group: "advanced", when: cropSettingsOpen },
+      { widget: "target_height", label: "Target height", suffix: "px", group: "advanced", when: cropSettingsOpen },
+      { widget: "target_megapixels", label: "Target", suffix: "MP", group: "advanced", when: cropSettingsOpen },
+      { widget: "rescale_algorithm", label: "Rescale", kind: "segment", group: "advanced", when: cropSettingsOpen },
+      { widget: "extend_left", label: "Extend left", suffix: "px", group: "advanced", when: cropSettingsOpen },
+      { widget: "extend_right", label: "Extend right", suffix: "px", group: "advanced", when: cropSettingsOpen },
+      { widget: "extend_up", label: "Extend up", suffix: "px", group: "advanced", when: cropSettingsOpen },
+      { widget: "extend_down", label: "Extend down", suffix: "px", group: "advanced", when: cropSettingsOpen },
     ],
   },
   AUSBOSS_NODES_RefineMask: {
@@ -912,6 +918,18 @@ app.registerExtension({
     if (config.keepOld) {
       chainCallback(nodeType.prototype, "onConfigure", function (saved) {
         keepOldValues(this.widgets, saved, config.keepOld);
+      });
+    }
+    if (config.openOld) {
+      // A fold added after a release. A new node notes that it knows the fold,
+      // so a saved one without the note is from before it.
+      const fold = (name) => `ausboss_show_${name}`;
+      chainCallback(nodeType.prototype, "onNodeCreated", function () {
+        this.properties ??= {};
+        for (const name of config.openOld) this.properties[fold(name)] ??= false;
+      });
+      chainCallback(nodeType.prototype, "onConfigure", function (saved) {
+        for (const name of foldsToOpen(saved, config.openOld.map(fold))) this.properties[name] = true;
       });
     }
     if (config.runNote) {

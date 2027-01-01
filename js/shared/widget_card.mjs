@@ -113,6 +113,7 @@ export function ensureCardCss() {
 .ausboss-card-section::after{content:"";flex:1;height:1px;margin-bottom:4px;background:${T.rule}}
 .ausboss-card-section.hidden{display:none}
 .ausboss-card-group{height:${GROUP_HEIGHT}px;flex:none;display:flex;align-items:center;gap:6px;padding:0 4px;border:1px solid transparent;border-radius:${RADIUS_CONTROL}px;background:transparent;color:${T.faint};font:600 10px/1 ${FONT};letter-spacing:.1em;text-transform:uppercase;cursor:pointer;text-align:left;pointer-events:auto}
+.ausboss-card-group.hidden{display:none}
 .ausboss-card-group:hover{color:${T.inkHover}}
 .ausboss-card-group-note{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right;color:${T.warn};letter-spacing:0;text-transform:none;font-variant-numeric:tabular-nums}
 .ausboss-card-group .glyph{display:inline-block;width:10px;transition:transform .12s}

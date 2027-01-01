@@ -205,3 +205,16 @@ export function boxesFromAlpha({ w, h, data }) {
   const [box, rest] = found.map(([x0, y0, x1, y1]) => (x1 < 0 ? null : [x0, y0, x1 - x0 + 1, y1 - y0 + 1]));
   return { box, rest };
 }
+
+// The word on the blue area: its height with the space to the edge, and the
+// width it may need (a little over what it takes in English).
+const NAME_ROOM = 20;
+const NAME_WIDTH = 60;
+
+// The word sits above the area, else below it, so it never covers a small
+// mask. Only an area as tall as the picture has it inside, in its corner.
+export function namePlace([left, top, width, height], viewWidth, viewHeight) {
+  const inside = top < NAME_ROOM && viewHeight - top - height < NAME_ROOM;
+  const y = inside ? top + 4 : top >= NAME_ROOM ? top - NAME_ROOM : top + height + 4;
+  return [Math.max(0, Math.min(left + (inside ? 4 : 0), viewWidth - NAME_WIDTH)), y];
+}

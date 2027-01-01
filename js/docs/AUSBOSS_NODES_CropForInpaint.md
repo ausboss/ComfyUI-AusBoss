@@ -5,21 +5,25 @@ the model repaints just that part at full detail instead of the whole picture
 shrunk down. Use it with **Stitch Inpaint 🆎**, which pastes the result back
 exactly where it came from.
 
-**Context** is how much of the picture around your mask the model sees. Pick
-**tight**, **normal** or **wide**. Tight gives the painted part the most
-detail. Wide shows the model more of the scene, so the new part fits in
-better.
+Your picture shows on the node. **Green** is your mask, the part that gets
+repainted. **Blue** is the context: what the model sees around it, so the new
+part fits in. Want it to see more or less? Drag a dotted edge. That is all
+most pictures need.
 
-Your picture shows on the node with a teal outline around the part the model
-gets. Drag an edge of the outline to change it, and Context turns to
-**custom**. With a mask painted on a Load Image the outline is there right
-away. With a mask from another node, or with this node inside a subgraph, run
-once to see it.
+Everything else is under **More**. **Context** there sets the blue area for
+you: **tight** gives the painted part the most detail, **wide** shows the
+model more of the scene, and **normal** is the start. Dragging an edge turns
+it to **custom**.
+
+With a mask painted on a Load Image the colors are there right away. With a
+mask from another node, or with this node inside a subgraph, run once to see
+them.
 
 The model gets a picture of about 1 megapixel, however small the masked part
-is, so lips or an eye come back clean. That is **Target**, under **Target
-size, extend**. For a large area in a big photo, raise it to 2 to keep more of
-the fine detail, or set it to 0 to send the crop at its own size.
+is, so lips or an eye come back clean. That is **Target**, under **More**,
+then **Target size, extend**. For a large area in a big photo, raise it to 2
+to keep more of the fine detail, or set it to 0 to send the crop at its own
+size.
 
 A workflow saved earlier keeps its own Target, often 0. When a small part is
 sent that way it often comes back with jagged edges, and the card says so
@@ -29,6 +33,9 @@ The **Extend** rows (`extend_*`) add new space on a
 side of the picture, which is how the pair outpaints.
 
 ## Controls
+
+All but the two inputs and **Preview** are under **More**. A workflow saved
+before that fold existed opens with it open.
 
 - **image**: BHWC image or video frames to crop around the mask.
 - **mask**: White marks the area to inpaint. A multi-frame mask is unioned
@@ -49,9 +56,10 @@ side of the picture, which is how the pair outpaints.
   and below than at its sides.
 - **Extra context** (`context_pixels`, shown on custom): Adds this many
   pixels on every side, on top of Context scale. Dragging an edge of the
-  outline sets this, and puts Context scale at 1.
-- **Preview** (`preview`): Shows your picture with the outline. The line on
-  the left says how much of your picture the model gets, and at what size. Off makes the node shorter.
+  blue area sets this, and puts Context scale at 1.
+- **Preview** (`preview`): Shows your picture with the green and blue. The line on
+  the left says how much of your picture the model gets, and at what size. Off
+  makes the node shorter.
   The edges can't be dragged while Context or Extra context comes in on a
   wire.
 - **Stay in picture** (`keep_inside`, on by default): Keeps the crop inside

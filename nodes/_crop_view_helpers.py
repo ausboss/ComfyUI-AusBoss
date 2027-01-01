@@ -16,9 +16,6 @@ from ._preview_helpers import save_live_sources
 
 # Longest side of the copies the face draws.
 VIEW_LONG = 1200
-# The painted part's tint, as the face shows it before a run too.
-TINT = (0.878, 0.376, 0.353)
-TINT_ALPHA = 0.5
 
 # The settings the outline depends on. What a run used goes back to the
 # face, which has no other way to know a number that came in on a wire.
@@ -60,9 +57,9 @@ def crop_view(image: torch.Tensor, mask: torch.Tensor, used: dict, prefix: str) 
         if scale < 1.0:
             picture = _resize_image(picture, small_w, small_h, "area")
             painted = _resize_image(painted, small_w, small_h, "area")
-        tint = painted.new_tensor(TINT).view(1, 1, 1, 3).expand(1, small_h, small_w, 3)
-        tinted = torch.cat((tint, painted.clamp(0.0, 1.0) * TINT_ALPHA), dim=-1)
-        found = save_live_sources(prefix, {"image": picture, "painted": tinted}, "Crop For Inpaint", keep_alpha=True)
+        # The mask as see-through: the face colours the page through it.
+        cut = torch.cat((torch.ones_like(painted).expand(-1, -1, -1, 3), painted.clamp(0.0, 1.0)), dim=-1)
+        found = save_live_sources(prefix, {"image": picture, "painted": cut}, "Crop For Inpaint", keep_alpha=True)
         if "image" not in found:
             return {}
         return {"ausboss_crop_view": [view], "ausboss_live": [found]}
