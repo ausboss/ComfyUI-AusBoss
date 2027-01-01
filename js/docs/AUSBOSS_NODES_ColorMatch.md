@@ -34,8 +34,9 @@ reduce color drift between frames.
     same size as the image.
 - **mask** (optional): Restricts the match to the white area — both the
   statistics measured on the image and where the correction lands. Black
-  pixels pass through **bit-identical**. Reference statistics always come
-  from the whole reference frame. Without a mask the whole image is
+  pixels pass through **bit-identical**. The reference is measured whole,
+  except with **kept**, which compares the same white area in both pictures.
+  Without a mask the whole image is
   matched. A mask of another size than the image stops the run.
 - **Invert mask** (`invert_mask`): Treats the mask's black area as the region
   to correct instead of the white area.
