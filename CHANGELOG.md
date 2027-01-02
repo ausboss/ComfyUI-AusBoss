@@ -4,6 +4,23 @@ All notable changes to ComfyUI-AusBoss are documented here.
 
 ## Unreleased
 
+- **Color Match 🆎 can leave the changed part of a picture out of its
+  measurement.** Wire the edit's mask into the new `exclude_mask`: the new
+  part no longer throws the colors off, and it still gets the correction.
+  Works with every method (issue #531).
+- **Color Match 🆎 has a new method, local, for edits whose tint is not the
+  same everywhere.** It follows a shift that is stronger on one side of the
+  picture, which one correction for the whole picture cannot fix.
+- **A new Color Match 🆎 picks its own method.** **auto** uses local when the
+  reference is your picture from before the edit and lab for any other
+  picture, and the node says which one it used. Saved workflows keep the
+  method they were saved with.
+- **Color Match 🆎's kept method no longer recolors new content when you wire
+  the edit's mask into `mask`.** It measured only the part that had changed.
+  It now measures the whole picture, unless just the masked part was pasted
+  in. The help page gave the wrong advice here and is corrected.
+- **Color Match 🆎's rgb method no longer paints speckles on a plain
+  picture.** Rounding noise was stretched to the reference's contrast.
 - **Crop For Inpaint 🆎 shows you what the model gets, and you can drag it.**
   Your picture is at the top of the node: green gets repainted, blue is the
   context the model sees around it. Drag an edge to move that side, a corner

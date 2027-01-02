@@ -160,7 +160,7 @@ Small picture jobs in one node, picked from a list. **split sheet at gaps** cuts
 
 ### Color Match
 
-Matches a picture's colors to a reference, with LAB, RGB, MKL or histogram transfer. Strength sets how much, and an optional mask (with invert) limits where. With `reference_mode` set to first frame, every frame of a batch matches the batch's first frame. That can cut down color drift in a clip, but it does not steady motion.
+Makes a picture's colors match another's. Wire in the picture from before an edit to undo the color shift the edit model left, or any other picture to copy its look. **auto** tells the two apart. New things in an edit keep their own colors, and a big new part can be left out of the measurement with `exclude_mask`. Strength sets how much, and an optional mask (with invert) limits where. With `reference_mode` set to first frame, every frame of a batch matches the batch's first frame. That can cut down color drift in a clip, but it does not steady motion.
 
 ### Film Grain
 

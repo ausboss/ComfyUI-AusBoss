@@ -180,6 +180,7 @@ const APPENDED_SINCE = {
   AUSBOSS_NODES_LoadImage: { flip: "combo" },
   AUSBOSS_NODES_Krea2Encode: { mask: "socket", reference_curve: "socket", reference_size: "combo" },
   // Sockets, which hold no saved value.
+  AUSBOSS_NODES_ColorMatch: { exclude_mask: "socket" },
   AUSBOSS_NODES_Compare: { filename: "socket" },
   AUSBOSS_NODES_LoadImagePad: { source_image: "socket" },
   AUSBOSS_NODES_SelectEveryNth: { fps: "socket" },

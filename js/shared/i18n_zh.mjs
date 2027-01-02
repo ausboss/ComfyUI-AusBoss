@@ -61,6 +61,18 @@ export const TABLE = {
   "on": "开", "off": "关", "On": "开", "Off": "关", "keep": "保留", "remove": "移除", "once per run": "每次运行一次", "every step": "每一步",
   "Pause": "暂停", "wait for me": "等我取景", "run through": "直接运行",
   "forward, back": "正放、倒放", "not used": "未使用", "by blend in": "（融合模式下）", "blend in": "融合", "blend": "混合",
+  // ---- Color Match
+  "local": "局部",
+  "kept": "保留部分",
+  "Picks for you: local for your own edit, lab for another picture.": "自动选择：自己的编辑用 local，其他图片用 lab。",
+  "Copies another picture's look. The gentle one.": "复制另一张图的观感，较柔和。",
+  "The same as lab, in plain red, green and blue.": "与 lab 相同，但直接用红绿蓝计算。",
+  "For colours that are turned, not just shifted.": "适合色相偏转，而不只是偏移的情况。",
+  "An exact match. The strongest, least subtle.": "完全匹配，效果最强、最不柔和。",
+  "For an edit: wire the picture from before the edit as reference.": "用于编辑：把编辑前的图片接到 reference。",
+  "For an edit, also when the tint differs across the picture.": "用于编辑，画面各处偏色不同时也适用。",
+  "Last run used local: it saw an edit of your reference.": "上次使用了 local：识别为参考图的编辑。",
+  "Last run used lab: it did not see an edit of your reference.": "上次使用了 lab：未识别为参考图的编辑。",
   // ---- choice labels
   "Width × height": "宽 × 高", "Longest edge": "最长边", "Shortest edge": "最短边", "Scale factor": "缩放倍数",
   "cover": "填满", "fit": "适应", "fit inside": "放入框内", "crop to fill": "裁剪填满", "crop to ratio": "按比例裁剪", "crop": "裁剪",
