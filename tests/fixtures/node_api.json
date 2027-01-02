@@ -185,7 +185,8 @@
       "method",
       "mask",
       "invert_mask",
-      "reference_mode"
+      "reference_mode",
+      "exclude_mask"
     ],
     "outputs": [
       [

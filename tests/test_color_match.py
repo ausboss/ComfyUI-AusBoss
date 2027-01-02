@@ -13,7 +13,7 @@ if "nodes" in sys.modules and not hasattr(sys.modules["nodes"], "__path__"):
     del sys.modules["nodes"]
 
 from nodes import _color_helpers
-from nodes._color_helpers import lab_to_rgb, match_colors, rgb_to_lab
+from nodes._color_helpers import lab_to_rgb, match_colors, pick_method, rgb_to_lab
 from nodes.node_color_match import AusBossColorMatch
 
 
@@ -330,6 +330,212 @@ class KeptMethodTests(unittest.TestCase):
     def test_needs_the_same_size_reference(self):
         with self.assertRaisesRegex(ValueError, "same size"):
             match_colors(rand_image(1, 16, 16), rand_image(1, 8, 8), 1.0, method="kept")
+
+
+class ExcludeMaskTests(unittest.TestCase):
+    """exclude_mask: left out of the measurement, still corrected (issue #531)."""
+
+    SIZE = 96
+
+    def setUp(self):
+        size = self.SIZE
+        y, x = torch.meshgrid(torch.linspace(0, 1, size), torch.linspace(0, 1, size), indexing="ij")
+        scene = torch.stack([0.25 + 0.3 * x, 0.3 + 0.3 * y, 0.35 + 0.3 * x * y], dim=-1)
+        scene = scene + (rand_image(1, size, size, seed=8)[0] - 0.5) * 0.1
+        self.changed = box_mask(size, size, 24, 72, 24, 72)
+        inside = self.changed[0, ..., None] > 0.5
+        noise = (rand_image(1, size, size, seed=9)[0] - 0.5) * 0.08
+        # Blue before the edit, warm skin after it: both far from the scene.
+        self.before = torch.where(inside, torch.tensor([0.15, 0.2, 0.7]) + noise, scene)[None]
+        self.wanted = torch.where(inside, torch.tensor([0.8, 0.6, 0.48]) + noise, scene)[None]
+        self.edited = self.wanted + torch.tensor([0.05, -0.03, -0.05])
+
+    def off(self, result, where, wanted=None):
+        gap = (result - (self.wanted if wanted is None else wanted)).abs().mean(-1)
+        return float((gap * where).sum() / where.sum()) * 255
+
+    def test_every_method_undoes_the_shift_on_both_parts(self):
+        for method in _color_helpers.COLOR_MATCH_METHODS:
+            fixed = match_colors(self.edited, self.before, 1.0, None, method, exclude_mask=self.changed)
+            self.assertLess(self.off(fixed, 1 - self.changed), 2.5, method)
+            self.assertLess(self.off(fixed, self.changed), 5.0, method)
+
+    def test_what_is_under_the_mask_never_steers_the_result(self):
+        other = torch.where(self.changed[..., None] > 0.5, torch.tensor([0.0, 1.0, 0.0]), self.before)
+        painted = torch.where(self.changed[..., None] > 0.5, torch.tensor([0.1, 0.9, 0.9]), self.edited)
+        outside = self.changed[0] < 0.5
+        for method in _color_helpers.COLOR_MATCH_METHODS:
+            one = match_colors(self.edited, self.before, 1.0, None, method, exclude_mask=self.changed)
+            two = match_colors(painted, other, 1.0, None, method, exclude_mask=self.changed)
+            self.assertTrue(torch.allclose(one[0][outside], two[0][outside], atol=1e-5), method)
+
+    def test_mask_still_decides_where_the_fix_lands(self):
+        left = box_mask(self.SIZE, self.SIZE, 0, self.SIZE, 0, 48)
+        for method in _color_helpers.COLOR_MATCH_METHODS:
+            for invert, mask in ((False, left), (True, 1 - left)):
+                fixed = match_colors(self.edited, self.before, 1.0, mask, method, invert, exclude_mask=self.changed)
+                self.assertTrue(torch.equal(fixed[:, :, 48:], self.edited[:, :, 48:]), method)
+                self.assertLess(self.off(fixed, left), 5.0, method)
+
+    def test_an_empty_mask_leaves_nothing_out(self):
+        empty = torch.zeros_like(self.changed)
+        for method in ("rgb", "lab", "mkl", "kept"):
+            plain = match_colors(self.edited, self.edited.flip(1), 1.0, None, method)
+            same = match_colors(self.edited, self.edited.flip(1), 1.0, None, method, exclude_mask=empty)
+            self.assertLess(float((plain - same).abs().max()), 0.01, method)
+
+    def test_nothing_left_to_measure_returns_the_picture(self):
+        everything = torch.ones_like(self.changed)
+        for method in _color_helpers.COLOR_MATCH_METHODS:
+            same = match_colors(self.edited, self.before, 1.0, None, method, exclude_mask=everything)
+            self.assertTrue(torch.equal(same, self.edited), method)
+
+    def test_one_mask_wired_into_both_inputs_learns_from_around_it(self):
+        for method in _color_helpers.COLOR_MATCH_METHODS:
+            fixed = match_colors(self.edited, self.before, 1.0, self.changed, method, exclude_mask=self.changed)
+            whole = match_colors(self.edited, self.before, 1.0, None, method, exclude_mask=self.changed)
+            self.assertLess(self.off(fixed, self.changed), 4.0, method)
+            self.assertLess(float(((fixed - whole).abs().mean(-1) * self.changed).max()), 0.01, method)
+            self.assertTrue(torch.equal(fixed[self.changed == 0], self.edited[self.changed == 0]), method)
+
+    def test_one_covered_frame_does_not_touch_the_others(self):
+        clip = self.edited.expand(3, -1, -1, -1)
+        masks = torch.cat([self.changed, torch.ones_like(self.changed), self.changed])
+        for method in _color_helpers.COLOR_MATCH_METHODS:
+            out = match_colors(clip, self.before, 1.0, None, method, exclude_mask=masks)
+            alone = match_colors(self.edited, self.before, 1.0, None, method, exclude_mask=self.changed)
+            self.assertTrue(torch.equal(out[1], clip[1]), method)
+            self.assertTrue(torch.allclose(out[0], alone[0], atol=1e-5), method)
+            self.assertTrue(torch.allclose(out[2], alone[0], atol=1e-5), method)
+
+    def test_a_plain_background_does_not_recolour_the_new_part(self):
+        # A gray wall says nothing about how strong a colour should be.
+        noise = (rand_image(1, self.SIZE, self.SIZE, seed=10) - 0.5) * 0.004
+        inside = self.changed[..., None] > 0.5
+        for wall in (torch.zeros_like(noise), noise):
+            before = 0.5 + wall
+            wanted = torch.where(inside, torch.tensor([0.8, 0.25, 0.2]), 0.5 + wall.flip(1) * 0.3)
+            edited = wanted + 0.04
+            for method in _color_helpers.COLOR_MATCH_METHODS:
+                fixed = match_colors(edited, before, 1.0, None, method, exclude_mask=self.changed)
+                self.assertLess(self.off(fixed, self.changed, wanted), 6.0, method)
+
+    def test_first_frame_leaves_out_both_places_of_a_moving_subject(self):
+        size = self.SIZE
+        scene = self.before * (1 - self.changed[..., None]) + 0.45 * self.changed[..., None]
+        here, there = box_mask(size, size, 30, 66, 4, 40), box_mask(size, size, 30, 66, 52, 88)
+        subject = torch.tensor([0.95, 0.1, 0.1])
+        frames = torch.cat([torch.where(m[..., None] > 0.5, subject, scene) for m in (here, there)])
+        drifted = torch.cat([frames[:1], frames[1:] + 0.06])
+        for method in _color_helpers.COLOR_MATCH_METHODS:
+            (out,) = AusBossColorMatch().match(
+                drifted, 1.0, method=method, reference_mode="first_frame", exclude_mask=torch.cat([here, there])
+            )
+            self.assertLess(float((out[1] - frames[1]).abs().mean()) * 255, 2.5, method)
+
+    def test_sizes_must_agree(self):
+        with self.assertRaisesRegex(ValueError, "same size"):
+            match_colors(self.edited, self.before[:, :50], 1.0, exclude_mask=self.changed)
+        with self.assertRaisesRegex(ValueError, "mask"):
+            match_colors(self.edited, self.before, 1.0, exclude_mask=self.changed[:, :50])
+        with self.assertRaisesRegex(ValueError, "batch"):
+            match_colors(self.edited, self.before, 1.0, exclude_mask=self.changed.expand(2, -1, -1))
+
+    def test_nearly_flat_rgb_is_not_blown_up(self):
+        flat = 0.5 + (rand_image(1, 32, 32, seed=11) - 0.5) * 1e-5
+        out = match_colors(flat, rand_image(1, 32, 32, seed=12), 1.0, method="rgb")
+        self.assertLess(float(out.std(dim=(1, 2)).max()), 0.01)
+
+
+class LocalAndAutoTests(unittest.TestCase):
+    """local follows a tint that differs across the picture; auto picks it for an edit."""
+
+    def setUp(self):
+        height, width = 160, 224
+        y, x = torch.meshgrid(torch.linspace(0, 1, height), torch.linspace(0, 1, width), indexing="ij")
+        detail = torch.nn.functional.interpolate(
+            torch.rand((1, 3, 20, 28), generator=torch.Generator().manual_seed(1)), size=(height, width), mode="bicubic"
+        )[0].permute(1, 2, 0)
+        self.before = (0.25 + 0.3 * detail + 0.2 * x[..., None]).clamp(0, 1)[None]
+        self.changed = box_mask(height, width, 60, 110, 80, 140)
+        self.wanted = torch.where(self.changed[..., None] > 0.5, torch.tensor([0.75, 0.3, 0.25]) + 0.1 * detail, self.before)
+        lab = rgb_to_lab(self.wanted)
+        uneven = torch.stack([6 * (x - 0.5), 8 * (y - 0.5), 8 * (x - y)], dim=-1)
+        self.edited = lab_to_rgb(lab + uneven)
+
+    def off(self, result, where):
+        gap = (rgb_to_lab(result) - rgb_to_lab(self.wanted)).norm(dim=-1)
+        return float((gap * where).sum() / where.sum())
+
+    def test_local_fixes_an_uneven_tint(self):
+        rest = 1 - self.changed
+        for excluded in (None, self.changed):
+            one_shift = match_colors(self.edited, self.before, 1.0, None, "kept", exclude_mask=excluded)
+            fixed = match_colors(self.edited, self.before, 1.0, None, "local", exclude_mask=excluded)
+            self.assertLess(self.off(fixed, rest), 1.5)
+            self.assertGreater(self.off(one_shift, rest), 2 * self.off(fixed, rest))
+            self.assertLess(self.off(fixed, self.changed), 3.0)
+
+    def test_local_is_not_fooled_by_a_big_new_part(self):
+        height, width = self.before.shape[1:3]
+        big = box_mask(height, width, 40, height, 0, width)
+        gray = self.before.mean(-1, keepdim=True)
+        # Most of the picture is something new, or the same things recoloured.
+        new = torch.tensor([0.85, 0.45, 0.1]) * (0.5 + gray.flip(1).flip(2))
+        recoloured = torch.tensor([0.78, 0.25, 0.2]) + (gray - 0.5) * 0.3
+        part = box_mask(height, width, 30, 130, 40, 190)
+        for changed, content in ((big, new), (part, recoloured)):
+            wanted = torch.where(changed[..., None] > 0.5, content, self.before).clamp(0, 1)
+            edited = lab_to_rgb(rgb_to_lab(wanted) + torch.tensor([-2.0, 4.0, 6.0]))
+            fixed = match_colors(edited, self.before, 1.0, None, "local")
+            gap = (rgb_to_lab(fixed) - rgb_to_lab(wanted)).norm(dim=-1)
+            self.assertLess(float(gap.mean()), 4.0)
+
+    def test_an_edits_mask_wired_into_mask_does_not_recolour_the_new_part(self):
+        for method, limit in (("kept", 12.0), ("local", 4.0)):
+            fixed = match_colors(self.edited, self.before, 1.0, self.changed, method)
+            self.assertLess(self.off(fixed, self.changed), limit, method)
+            self.assertTrue(torch.equal(fixed[self.changed == 0], self.edited[self.changed == 0]), method)
+
+    def test_a_pasted_piece_still_learns_inside_its_mask(self):
+        # Only the pasted box shifted; the picture around it is the original.
+        box = box_mask(160, 224, 20, 140, 30, 200)
+        shifted = lab_to_rgb(rgb_to_lab(self.wanted) + torch.tensor([7.0, 4.0, 9.0]))
+        pasted = torch.where(box[..., None] > 0.5, shifted, self.before)
+        for method in ("kept", "local"):
+            fixed = match_colors(pasted, self.before, 1.0, box, method)
+            self.assertLess(self.off(fixed, box * (1 - self.changed)), 2.0, method)
+
+    def test_local_leaves_an_unchanged_picture_alone(self):
+        same = match_colors(self.before, self.before, 1.0, None, "local")
+        self.assertLess(float((same - self.before).abs().max()), 0.01)
+
+    def test_auto_tells_an_edit_from_another_picture(self):
+        other = self.before.flip(1).flip(2)
+        self.assertEqual(pick_method(self.edited, self.before), "local")
+        self.assertEqual(pick_method(other, self.before), "lab")
+        self.assertEqual(pick_method(self.edited, self.before[:, :100]), "lab")
+        self.assertEqual(pick_method(self.edited, self.before, first_frame=True), "lab")
+        self.assertEqual(pick_method(other, self.before, excluding=True), "local")
+
+    def test_auto_runs_and_reports_what_it_picked(self):
+        node = AusBossColorMatch()
+        answer = node.match(self.edited, 1.0, reference=self.before, method="auto")
+        (plain,) = node.match(self.edited, 1.0, reference=self.before, method="local")
+        self.assertEqual(answer["ui"], {"ausboss_color_match": ["local"]})
+        self.assertTrue(torch.equal(answer["result"][0], plain))
+
+    def test_an_old_prompt_without_a_method_still_runs_lab(self):
+        node = AusBossColorMatch()
+        (old,) = node.match(self.edited, 1.0, reference=self.before)
+        (lab,) = node.match(self.edited, 1.0, reference=self.before, method="lab")
+        self.assertTrue(torch.equal(old, lab))
+
+    def test_tiny_and_gray_pictures_run(self):
+        for shape in ((1, 1, 1, 3), (1, 3, 200, 3), (2, 9, 9, 1)):
+            image = torch.rand(shape, generator=torch.Generator().manual_seed(2))
+            for method in ("local", pick_method(image, image)):
+                self.assertEqual(match_colors(image, image, 1.0, None, method).shape[:3], shape[:3])
 
 
 if __name__ == "__main__":

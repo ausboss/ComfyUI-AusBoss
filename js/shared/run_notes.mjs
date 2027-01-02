@@ -1,10 +1,12 @@
 // What a card says after a run, about that run: the word Mask by Name
-// searched for when it comes in on a wire, and Crop For Inpaint's hint that
-// the model got a small picture. No DOM and no ComfyUI imports, so node:test
-// covers it. The notes are kept on the node for this session only.
+// searched for when it comes in on a wire, Crop For Inpaint's hint that the
+// model got a small picture, and the method Color Match picked. No DOM and no
+// ComfyUI imports, so node:test covers it. The notes are kept on the node for
+// this session only.
 
 export const SEARCH_NOTE = "__ausbossSearched";
 export const CROP_NOTE = "__ausbossCrop";
+export const COLOR_NOTE = "__ausbossColorMatched";
 
 // The size the model gets, from the executed message, or null.
 export function cropFromExecuted(message) {
@@ -18,7 +20,13 @@ function searchFromExecuted(message) {
   return typeof name === "string" && name ? name : null;
 }
 
-const READERS = { [SEARCH_NOTE]: searchFromExecuted, [CROP_NOTE]: cropFromExecuted };
+// The method Color Match's auto went with.
+function colorFromExecuted(message) {
+  const used = message?.ausboss_color_match?.[0];
+  return typeof used === "string" && used ? used : null;
+}
+
+const READERS = { [SEARCH_NOTE]: searchFromExecuted, [CROP_NOTE]: cropFromExecuted, [COLOR_NOTE]: colorFromExecuted };
 
 export function keepRunNote(node, key, message) {
   node[key] = READERS[key](message);

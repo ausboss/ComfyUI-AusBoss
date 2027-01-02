@@ -32,7 +32,7 @@ import { NUMBER_LOOK_MENU, TEXT_LOOK_MENU, setTextLook, textLook, textLookCorner
 import { fineEdgeLabel } from "../shared/touch_math.mjs";
 import { valueToTake, wiredLimits } from "../shared/wired_limits.mjs";
 import { isForeignRun } from "../shared/prompt_scope.mjs";
-import { CROP_NOTE, SEARCH_NOTE, cropHint, keepRunNote, wiredSearchText } from "../shared/run_notes.mjs";
+import { COLOR_NOTE, CROP_NOTE, SEARCH_NOTE, cropHint, keepRunNote, wiredSearchText } from "../shared/run_notes.mjs";
 import { methodUses, runUses, vaeOptions } from "../shared/upscale_choices.mjs";
 
 // Crop For Inpaint: which of its two faces a row belongs to.
@@ -178,19 +178,28 @@ function seamCorner(node, card) {
 // Color Match: one line under Method that says what the picked method does,
 // so the short pill names need no trip to the tooltip.
 const COLOR_MATCH_METHOD_HINTS = {
-  lab: "Moves the colours to match. The safe default.",
+  auto: "Picks for you: local for your own edit, lab for another picture.",
+  lab: "Copies another picture's look. The gentle one.",
   rgb: "The same as lab, in plain red, green and blue.",
   mkl: "For colours that are turned, not just shifted.",
   histogram: "An exact match. The strongest, least subtle.",
   kept: "For an edit: wire the picture from before the edit as reference.",
+  local: "For an edit, also when the tint differs across the picture.",
 };
-function colorMatchMethodHint() {
+const COLOR_MATCH_PICKED = {
+  local: "Last run used local: it saw an edit of your reference.",
+  lab: "Last run used lab: it did not see an edit of your reference.",
+};
+function colorMatchMethodHint(node) {
   const element = document.createElement("div");
   element.style.cssText = "display:flex;align-items:center;height:100%;padding:0 2px;box-sizing:border-box;"
     + `color:${THEME.faint};font:11px/14px ${FONT_UI};`;
   return {
     element,
-    sync: (values) => { element.textContent = COLOR_MATCH_METHOD_HINTS[values.method] ?? ""; },
+    sync: (values) => {
+      const picked = values.method === "auto" ? COLOR_MATCH_PICKED[node?.[COLOR_NOTE]] : null;
+      element.textContent = picked ?? COLOR_MATCH_METHOD_HINTS[values.method] ?? "";
+    },
   };
 }
 // Text, Integer and Float: the gear in the card's corner picks the node's
@@ -294,10 +303,10 @@ const CARDS = {
     ],
   },
   AUSBOSS_NODES_ColorMatch: {
-    minWidth: 300,
+    minWidth: 300, runNote: COLOR_NOTE,
     rows: [
       { widget: "strength", label: "Strength" },
-      { widget: "method", label: "Method", kind: "segment", labels: { histogram: "hist" }, titles: { histogram: "histogram" } },
+      { widget: "method", label: "Method" },
       { panel: colorMatchMethodHint, height: 28 },
       { widget: "reference_mode", label: "Reference", kind: "segment", labels: { reference: "reference", first_frame: "first frame" } },
       { widget: "invert_mask", label: "Invert mask" },

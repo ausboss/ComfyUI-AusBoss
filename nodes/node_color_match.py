@@ -2,23 +2,20 @@
 
 from __future__ import annotations
 
-from ._color_helpers import COLOR_MATCH_METHODS, match_colors
+from ._color_helpers import COLOR_MATCH_METHODS, match_colors, pick_method
 
 
 class AusBossColorMatch:
     CATEGORY = "🆎 AusBoss/Image"
     DESCRIPTION = (
-        "Transfers the reference image's color statistics onto the input — "
-        "fixes the color shift on inpainted or stitched regions. Five "
-        "methods: lab and rgb move per-channel mean/std, mkl maps the full "
-        "color covariance, histogram matches each channel's distribution "
-        "exactly, and kept is for edits: it learns how the model shifted "
-        "the parts it was meant to keep and undoes that everywhere, so new "
-        "things keep their own colours. An optional mask restricts both the measurement and the "
-        "correction to its white area (invert_mask flips that), which is "
-        "why the node takes a mask but outputs none: the mask only scopes "
-        "the fix, and passes through your graph unchanged. Strength blends "
-        "between the original and the fully matched result. For video, "
+        "Makes one picture's colors match another's. Wire the picture from "
+        "before an edit as reference to undo the color shift an edit model "
+        "leaves, or any other picture to copy its look. Method auto picks "
+        "what suits the two pictures. New things in an edit keep their own "
+        "colors; paint them white in exclude_mask when they are big, and "
+        "they are left out of the measurement but still corrected. mask "
+        "limits where the correction lands. Strength blends between the "
+        "original and the fully matched result. For video, "
         "reference_mode: first_frame matches every frame to the batch's own "
         "first frame, which reduces colour drift between frames without a "
         "reference; it does not stabilise motion."
@@ -38,7 +35,7 @@ class AusBossColorMatch:
             "required": {
                 "image": (
                     "IMAGE",
-                    {"tooltip": "BHWC image whose colors get corrected."},
+                    {"tooltip": "The picture whose colors get corrected."},
                 ),
                 "strength": (
                     "FLOAT",
@@ -59,28 +56,24 @@ class AusBossColorMatch:
                     "IMAGE",
                     {
                         "tooltip": (
-                            "The image whose color statistics to copy — for "
-                            "an inpainted crop, feed the original image here. "
-                            "A single reference broadcasts across a batch. "
-                            "Required unless reference_mode is first_frame."
+                            "The picture to match. For an edit, wire the "
+                            "picture from before the edit. Needed unless "
+                            "reference_mode is first_frame."
                         )
                     },
                 ),
                 "method": (
-                    list(COLOR_MATCH_METHODS),
+                    ["auto", *COLOR_MATCH_METHODS],
                     {
-                        "default": "lab",
+                        "default": "auto",
                         "tooltip": (
-                            "How the colors move. lab: perceptual mean/std "
-                            "shift, the safe default. rgb: the same in raw "
-                            "channels. mkl: full covariance mapping, best "
-                            "when hues are rotated, not just shifted. "
-                            "histogram: exact per-channel distribution "
-                            "match, the strongest and least subtle. kept: "
-                            "for an edit, with the picture from before the "
-                            "edit as reference. Fixes the brightness, "
-                            "contrast and colour the model shifted, and "
-                            "leaves new things their own colours."
+                            "Leave it on auto: it uses local when the "
+                            "reference is your picture from before an edit, "
+                            "and lab for any other picture. local and kept "
+                            "undo an edit's color shift; local also when it "
+                            "differs across the picture. lab, rgb, mkl and "
+                            "histogram copy another picture's look, from "
+                            "gentle to exact."
                         ),
                     },
                 ),
@@ -88,13 +81,10 @@ class AusBossColorMatch:
                     "MASK",
                     {
                         "tooltip": (
-                            "Restricts the correction to the white area — both "
-                            "the statistics measured on the image and where the "
-                            "fix is applied; typical for recoloring just an "
-                            "inpainted region. Black pixels pass through "
-                            "bit-identical, so the mask itself never changes — "
-                            "wire your original mask onward. Without a mask "
-                            "the whole image is matched."
+                            "Only the white area gets the correction; black "
+                            "pixels stay exactly as they were. Without a mask "
+                            "the whole picture is matched. To leave something "
+                            "out of the measurement, use exclude_mask."
                         )
                     },
                 ),
@@ -122,6 +112,17 @@ class AusBossColorMatch:
                         ),
                     },
                 ),
+                "exclude_mask": (
+                    "MASK",
+                    {
+                        "tooltip": (
+                            "White = the part your edit changed. It is not "
+                            "measured, so it cannot throw the colors off, and "
+                            "it still gets the correction. Use the picture "
+                            "from before the edit as reference."
+                        )
+                    },
+                ),
             },
         }
 
@@ -141,6 +142,7 @@ class AusBossColorMatch:
         mask=None,
         invert_mask=False,
         reference_mode="reference",
+        exclude_mask=None,
     ):
         if reference_mode == "first_frame":
             reference = image[:1]
@@ -150,11 +152,26 @@ class AusBossColorMatch:
                 "reference_mode: first_frame to match against the batch's "
                 "own first frame."
             )
-        return (
+        first_frame = reference_mode == "first_frame"
+        used = str(method)
+        if used == "auto":
+            used = pick_method(image, reference, first_frame, exclude_mask is not None)
+        result = (
             match_colors(
-                image, reference, float(strength), mask, str(method), bool(invert_mask)
+                image,
+                reference,
+                float(strength),
+                mask,
+                used,
+                bool(invert_mask),
+                exclude_mask,
+                first_frame,
             ),
         )
+        if method == "auto":
+            # The node's face says which method auto went with.
+            return {"ui": {"ausboss_color_match": [used]}, "result": result}
+        return result
 
 
 NODE_CLASS_MAPPINGS = {"AUSBOSS_NODES_ColorMatch": AusBossColorMatch}
