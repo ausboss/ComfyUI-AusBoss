@@ -474,7 +474,7 @@ _LOCAL_SIDE = 512
 _LOCAL_CELLS = 16
 # How far an edit model usually moves colours, in LAB units.
 _LIKELY_SHIFT = 12.0
-_LOCAL_GAIN = {"lightness": (0.7, 1.4), "chroma": (0.6, 1.5)}
+_LOCAL_GAIN = {"lightness": (0.7, 1.4), "chroma": (0.8, 1.25)}
 
 
 def _blurred(field: torch.Tensor, sigma: float) -> torch.Tensor:
@@ -535,6 +535,35 @@ def _alike_tiles(ours: torch.Tensor, theirs: torch.Tensor) -> tuple[torch.Tensor
     return alike & detailed, detailed, tile
 
 
+def _recoloured_tiles(ours: torch.Tensor, theirs: torch.Tensor, tile: int) -> torch.Tensor:
+    """Tiles with clear colour detail that does not match, from two a/b bands."""
+    mean = [F.avg_pool2d(part, tile) for part in (ours, theirs)]
+    spread = [
+        (F.avg_pool2d(part**2, tile) - m**2).sum(1, keepdim=True).clamp_min(0) for part, m in zip((ours, theirs), mean)
+    ]
+    both = (F.avg_pool2d(ours * theirs, tile) - mean[0] * mean[1]).sum(1, keepdim=True)
+    return (torch.maximum(*spread) > 2.0) & (both / (spread[0] * spread[1]).sqrt().clamp_min(1e-6) < 0.6)
+
+
+def _typical_ratio(ours: torch.Tensor, theirs: torch.Tensor, weights: torch.Tensor, grain: float) -> float:
+    """How much stronger the detail is in the original, on the kept pixels.
+
+    The middle one of many tiles, so a few that hold something new do not
+    count; from all kept pixels at once when there are too few tiles.
+    """
+    inside = (weights > 0.5).to(ours.dtype)
+    power = [(part**2).sum(1, keepdim=True) * inside for part in (ours, theirs)]
+    tile = max(4, max(ours.shape[-2:]) // 24)
+    if min(ours.shape[-2:]) >= tile:
+        cover = F.avg_pool2d(inside, tile)
+        tiles = [F.avg_pool2d(part, tile) / cover.clamp_min(1e-6) for part in power]
+        clear = (cover > 0.5) & (torch.minimum(*tiles) > 4 * grain)
+        if int(clear.sum()) >= 12:
+            return float((tiles[1][clear] / tiles[0][clear]).sqrt().median())
+    total = [float(part.sum() / inside.sum()) + grain for part in power]
+    return (total[1] / total[0]) ** 0.5
+
+
 def _told_by_detail(source: torch.Tensor, target: torch.Tensor, weights: torch.Tensor):
     """(surely kept, surely new) pixels of two small LAB pictures, or None.
 
@@ -543,7 +572,12 @@ def _told_by_detail(source: torch.Tensor, target: torch.Tensor, weights: torch.T
     """
     if min(source.shape[-2:]) < 16:
         return None
-    alike, detailed, tile = _alike_tiles(*(_detail_band(lab, weights)[:, :1] for lab in (source, target)))
+    bands = [_detail_band(lab, weights) for lab in (source, target)]
+    alike, detailed, tile = _alike_tiles(*(band[:, :1] for band in bands))
+    # A thing recoloured where it stands keeps its light and dark detail; the
+    # detail in its colour gives it away.
+    recoloured = _recoloured_tiles(*(band[:, 1:] for band in bands), tile)
+    alike, detailed = alike & ~recoloured, detailed | recoloured
     if int(alike.sum()) < 8:
         return None
     return tuple(
@@ -604,10 +638,9 @@ def _local_fit(source: torch.Tensor, target: torch.Tensor, weights: torch.Tensor
     inside = weights[0, 0] > 0.5
     if int(inside.sum()) < 16:
         return None
-    ours, theirs = (_detail_band(lab, weights)[0].permute(1, 2, 0)[inside] for lab in (source, target))
-    spread = [band.var(dim=0, unbiased=False) for band in (ours, theirs)]
-    gain_l = float(((spread[1][0] + 0.25) / (spread[0][0] + 0.25)).sqrt())
-    gain_c = float(((spread[1][1:].sum() + 0.5) / (spread[0][1:].sum() + 0.5)).sqrt())
+    ours, theirs = (_detail_band(lab, weights) for lab in (source, target))
+    gain_l = _typical_ratio(ours[:, :1], theirs[:, :1], weights, 0.25)
+    gain_c = _typical_ratio(ours[:, 1:], theirs[:, 1:], weights, 0.5)
     gain_l = min(max(gain_l, _LOCAL_GAIN["lightness"][0]), _LOCAL_GAIN["lightness"][1])
     gain_c = min(max(gain_c, _LOCAL_GAIN["chroma"][0]), _LOCAL_GAIN["chroma"][1])
     gain = source.new_tensor([gain_l, gain_c, gain_c]).view(1, 3, 1, 1)

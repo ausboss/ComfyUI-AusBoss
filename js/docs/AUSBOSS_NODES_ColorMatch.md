@@ -90,8 +90,9 @@ left out of the measurement but still gets the correction.
   the tint on a grid of 16 cells along the long side. Cells with new content
   are filled in from around them.
 - **local** finds the unchanged parts by color and by detail. Two cases are
-  still hard without an **exclude_mask**: things recolored where they stand
-  (pink flowers turned yellow) can lose a little brightness, and when about
+  still hard without an **exclude_mask**: a large area recolored where it
+  stands (a field of pink flowers turned yellow) can lose some brightness and
+  color, and when about
   two thirds of the picture or more is new, too little may be left to learn
   from. **kept** goes by color alone and is fooled sooner.
 - **lab**, **rgb** and **mkl** need a careful **exclude_mask**: new content
